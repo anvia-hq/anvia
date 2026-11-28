@@ -1,3 +1,5 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { AnthropicVertex } from "@anthropic-ai/vertex-sdk";
 import { Agent } from "@anvia/core/agent";
 import {
   CompletionCapabilityError,
@@ -21,7 +23,7 @@ import {
   fromAnthropicStreamEvent,
   toAnthropicMessagesParams,
 } from "../src/anthropic/completion";
-import { AnthropicClient } from "../src/index";
+import { AnthropicClient, AnthropicVertexClient } from "../src/index";
 
 describe("Anthropic Messages mapping", () => {
   it("advertises and maps reasoning effort with canonical precedence", () => {
@@ -1462,7 +1464,623 @@ describe("Anthropic Messages mapping", () => {
       kind: "invalid-tool-call",
     });
   });
+
+  it("picks model-aware default max_tokens and honors explicit overrides", () => {
+    const baseRequest: CompletionRequest = {
+      chatHistory: [Message.user("hello")],
+      documents: [],
+      tools: [],
+    };
+
+    expect(toAnthropicMessagesParams("claude-sonnet-5-5", baseRequest).max_tokens).toBe(16_384);
+    expect(toAnthropicMessagesParams("claude-sonnet-5-5-20261101", baseRequest).max_tokens).toBe(
+      16_384,
+    );
+    expect(toAnthropicMessagesParams("claude-sonnet-4-5@20250929", baseRequest).max_tokens).toBe(
+      16_384,
+    );
+    expect(toAnthropicMessagesParams("claude-opus-4-1@20250805", baseRequest).max_tokens).toBe(
+      8_192,
+    );
+    expect(toAnthropicMessagesParams("claude-3-5-sonnet-20241022", baseRequest).max_tokens).toBe(
+      8_192,
+    );
+    expect(toAnthropicMessagesParams("claude-3-haiku-20240307", baseRequest).max_tokens).toBe(
+      4_096,
+    );
+    expect(toAnthropicMessagesParams("custom-messages-model", baseRequest).max_tokens).toBe(4_096);
+    expect(
+      toAnthropicMessagesParams("custom-messages-model", baseRequest, undefined, {
+        contextWindow: 200_000,
+        maxOutputTokens: 32_000,
+      }).max_tokens,
+    ).toBe(16_384);
+    expect(
+      toAnthropicMessagesParams("custom-messages-model", baseRequest, undefined, {
+        contextWindow: 200_000,
+        maxOutputTokens: 2_048,
+      }).max_tokens,
+    ).toBe(2_048);
+    expect(
+      toAnthropicMessagesParams("custom-messages-model", baseRequest, undefined, {
+        contextWindow: 200_000,
+        maxOutputTokens: 0.5,
+      }).max_tokens,
+    ).toBe(4_096);
+    expect(
+      toAnthropicMessagesParams("claude-sonnet-5-5", {
+        ...baseRequest,
+        providerOptions: { max_tokens: 3_000, stream: true },
+      }),
+    ).toMatchObject({ max_tokens: 3_000 });
+    expect(
+      Object.hasOwn(
+        toAnthropicMessagesParams("claude-sonnet-5-5", {
+          ...baseRequest,
+          providerOptions: { stream: true },
+        }),
+        "stream",
+      ),
+    ).toBe(false);
+    expect(
+      toAnthropicMessagesParams("claude-sonnet-5-5", {
+        ...baseRequest,
+        maxTokens: 256,
+        providerOptions: { max_tokens: 3_000 },
+      }).max_tokens,
+    ).toBe(256);
+  });
+
+  it("streams under the hood in completion() when maxTokens exceeds the SDK non-streaming cap", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const sdk = new Anthropic({
+      apiKey: "test-key",
+      maxRetries: 0,
+      fetch: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        bodies.push(body);
+
+        if (body.stream === true) {
+          return sseResponse([
+            {
+              event: "message_start",
+              data: {
+                type: "message_start",
+                message: {
+                  id: "msg_streamed",
+                  type: "message",
+                  role: "assistant",
+                  model: body.model,
+                  content: [],
+                  stop_reason: null,
+                  stop_sequence: null,
+                  usage: {
+                    input_tokens: 100,
+                    cache_read_input_tokens: 40,
+                    cache_creation_input_tokens: 10,
+                    output_tokens: 0,
+                  },
+                },
+              },
+            },
+            {
+              event: "content_block_start",
+              data: {
+                type: "content_block_start",
+                index: 0,
+                content_block: { type: "thinking", thinking: "" },
+              },
+            },
+            {
+              event: "content_block_delta",
+              data: {
+                type: "content_block_delta",
+                index: 0,
+                delta: { type: "thinking_delta", thinking: "Plan chart." },
+              },
+            },
+            {
+              event: "content_block_delta",
+              data: {
+                type: "content_block_delta",
+                index: 0,
+                delta: { type: "signature_delta", signature: "sig_1" },
+              },
+            },
+            {
+              event: "content_block_stop",
+              data: { type: "content_block_stop", index: 0 },
+            },
+            {
+              event: "content_block_start",
+              data: {
+                type: "content_block_start",
+                index: 1,
+                content_block: { type: "redacted_thinking", data: "opaque_1" },
+              },
+            },
+            {
+              event: "content_block_stop",
+              data: { type: "content_block_stop", index: 1 },
+            },
+            {
+              event: "content_block_start",
+              data: {
+                type: "content_block_start",
+                index: 2,
+                content_block: { type: "text", text: "" },
+              },
+            },
+            {
+              event: "content_block_delta",
+              data: {
+                type: "content_block_delta",
+                index: 2,
+                delta: { type: "text_delta", text: "All " },
+              },
+            },
+            {
+              event: "content_block_delta",
+              data: {
+                type: "content_block_delta",
+                index: 2,
+                delta: { type: "text_delta", text: "done." },
+              },
+            },
+            {
+              event: "content_block_stop",
+              data: { type: "content_block_stop", index: 2 },
+            },
+            {
+              event: "content_block_start",
+              data: {
+                type: "content_block_start",
+                index: 3,
+                content_block: { type: "tool_use", id: "toolu_1", name: "export_file", input: {} },
+              },
+            },
+            {
+              event: "content_block_delta",
+              data: {
+                type: "content_block_delta",
+                index: 3,
+                delta: { type: "input_json_delta", partial_json: '{"path":"chart.png"}' },
+              },
+            },
+            {
+              event: "content_block_stop",
+              data: { type: "content_block_stop", index: 3 },
+            },
+            {
+              event: "message_delta",
+              data: {
+                type: "message_delta",
+                delta: { stop_reason: "tool_use", stop_sequence: null },
+                usage: {
+                  input_tokens: 100,
+                  cache_read_input_tokens: 45,
+                  cache_creation_input_tokens: 15,
+                  output_tokens: 42,
+                },
+              },
+            },
+            {
+              event: "message_stop",
+              data: { type: "message_stop" },
+            },
+          ]);
+        }
+
+        return new Response(
+          JSON.stringify({
+            id: "msg_sync",
+            type: "message",
+            role: "assistant",
+            model: body.model,
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: "Sync response." }],
+            usage: { input_tokens: 10, output_tokens: 5 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+
+    const client = new AnthropicClient({ client: sdk });
+    const sonnet = client.completionModel({ modelId: "claude-sonnet-5-5" });
+    const baseRequest: CompletionRequest = {
+      chatHistory: [Message.user("generate a chart")],
+      documents: [],
+      tools: [],
+    };
+
+    const syncResult = await sonnet.completion({ ...baseRequest, maxTokens: 21_333 });
+    expect(syncResult.messageId).toBe("msg_sync");
+    expect(bodies[0]?.stream).toBeUndefined();
+
+    const streamedResult = await sonnet.completion({ ...baseRequest, maxTokens: 21_334 });
+    expect(streamedResult.messageId).toBe("msg_streamed");
+    expect(streamedResult.finishReason).toBe("tool-calls");
+    expect(streamedResult.usage).toMatchObject({
+      inputTokens: 160,
+      cachedInputTokens: 45,
+      cacheCreationInputTokens: 15,
+      outputTokens: 42,
+      totalTokens: 202,
+    });
+    expect(streamedResult.contextUsage).toMatchObject({
+      model: {
+        modelId: "claude-sonnet-5-5",
+        context: { contextWindow: 1_000_000, maxOutputTokens: 128_000 },
+      },
+      usedTokens: 160,
+    });
+    expect(streamedResult.choice).toEqual([
+      {
+        type: "reasoning",
+        text: "Plan chart.",
+        details: [{ type: "text", text: "Plan chart.", signature: "sig_1" }],
+      },
+      {
+        type: "reasoning",
+        text: "",
+        details: [{ type: "redacted", data: "opaque_1" }],
+      },
+      { type: "text", text: "All done." },
+      {
+        type: "tool-call",
+        toolCallId: "toolu_1",
+        callId: "toolu_1",
+        toolName: "export_file",
+        input: { path: "chart.png" },
+      },
+    ]);
+    expect(bodies[1]?.stream).toBe(true);
+    expect(bodies[1]?.max_tokens).toBe(21_334);
+    expect(sonnet.traceRequest?.({ ...baseRequest, maxTokens: 21_334 })).toMatchObject({
+      stream: true,
+      maxTokens: 21_334,
+    });
+
+    const providerOptSync = await sonnet.completion({
+      ...baseRequest,
+      providerOptions: { stream: true },
+    });
+    expect(providerOptSync.messageId).toBe("msg_sync");
+    expect(bodies[2]?.stream).toBeUndefined();
+    expect(
+      sonnet.traceRequest?.({
+        ...baseRequest,
+        providerOptions: { stream: true },
+      }),
+    ).toMatchObject({ stream: false });
+
+    const providerOptStreamed = await sonnet.completion({
+      ...baseRequest,
+      providerOptions: { max_tokens: 32_000, stream: false },
+    });
+    expect(providerOptStreamed.messageId).toBe("msg_streamed");
+    expect(bodies[3]?.stream).toBe(true);
+  });
+
+  it("routes AnthropicVertexClient through rawPredict vs streamRawPredict at model thresholds", async () => {
+    const urls: string[] = [];
+    const vertexSdk = new AnthropicVertex({
+      projectId: "test-project",
+      region: "global",
+      authClient: {
+        getRequestHeaders: async () => new Headers({ authorization: "Bearer test-token" }),
+      } as never,
+      maxRetries: 0,
+      fetch: async (url, init) => {
+        urls.push(String(url));
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+
+        if (body.stream === true) {
+          return sseResponse([
+            {
+              event: "message_start",
+              data: {
+                type: "message_start",
+                message: {
+                  id: "msg_vertex_stream",
+                  type: "message",
+                  role: "assistant",
+                  content: [],
+                  stop_reason: null,
+                  usage: { input_tokens: 12, output_tokens: 0 },
+                },
+              },
+            },
+            {
+              event: "content_block_start",
+              data: {
+                type: "content_block_start",
+                index: 0,
+                content_block: { type: "text", text: "" },
+              },
+            },
+            {
+              event: "content_block_delta",
+              data: {
+                type: "content_block_delta",
+                index: 0,
+                delta: { type: "text_delta", text: "vertex streamed" },
+              },
+            },
+            {
+              event: "content_block_stop",
+              data: { type: "content_block_stop", index: 0 },
+            },
+            {
+              event: "message_delta",
+              data: {
+                type: "message_delta",
+                delta: { stop_reason: "end_turn" },
+                usage: { output_tokens: 4 },
+              },
+            },
+            { event: "message_stop", data: { type: "message_stop" } },
+          ]);
+        }
+
+        return new Response(
+          JSON.stringify({
+            id: "msg_vertex_sync",
+            type: "message",
+            role: "assistant",
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: "vertex sync" }],
+            usage: { input_tokens: 12, output_tokens: 4 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+
+    const vertexClient = new AnthropicVertexClient({ client: vertexSdk });
+    const opus41 = vertexClient.completionModel({ modelId: "claude-opus-4-1@20250805" });
+    const baseRequest: CompletionRequest = {
+      chatHistory: [Message.user("hi")],
+      documents: [],
+      tools: [],
+    };
+
+    const syncAtCap = await opus41.completion({ ...baseRequest, maxTokens: 8_192 });
+    expect(syncAtCap.messageId).toBe("msg_vertex_sync");
+    expect(urls[0]).toContain(":rawPredict");
+
+    const streamedAboveCap = await opus41.completion({ ...baseRequest, maxTokens: 8_193 });
+    expect(streamedAboveCap.messageId).toBe("msg_vertex_stream");
+    expect(urls[1]).toContain(":streamRawPredict");
+  });
+
+  it("enforces strict tool JSON, EOF, and AbortSignal integrity when completion() streams", async () => {
+    const baseRequest: CompletionRequest = {
+      chatHistory: [Message.user("write a huge script")],
+      documents: [],
+      tools: [],
+      maxTokens: 32_000,
+    };
+
+    const makeSdk = (handler: (init?: RequestInit) => Response | Promise<Response>) =>
+      new Anthropic({
+        apiKey: "test-key",
+        maxRetries: 0,
+        fetch: async (_url, init) => handler(init),
+      });
+
+    const truncatedModel = new AnthropicClient({
+      client: makeSdk(() =>
+        sseResponse([
+          {
+            event: "message_start",
+            data: {
+              type: "message_start",
+              message: {
+                id: "msg_truncated",
+                type: "message",
+                role: "assistant",
+                model: "claude-sonnet-5-5",
+                content: [],
+                stop_reason: null,
+                stop_sequence: null,
+                usage: { input_tokens: 50, output_tokens: 0 },
+              },
+            },
+          },
+          {
+            event: "content_block_start",
+            data: {
+              type: "content_block_start",
+              index: 0,
+              content_block: { type: "tool_use", id: "toolu_cut", name: "write_file", input: {} },
+            },
+          },
+          {
+            event: "content_block_delta",
+            data: {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "input_json_delta", partial_json: '{"path":"plot.py","content":"imp' },
+            },
+          },
+          {
+            event: "content_block_stop",
+            data: { type: "content_block_stop", index: 0 },
+          },
+          {
+            event: "message_delta",
+            data: {
+              type: "message_delta",
+              delta: { stop_reason: "max_tokens", stop_sequence: null },
+              usage: { output_tokens: 32_000 },
+            },
+          },
+          {
+            event: "message_stop",
+            data: { type: "message_stop" },
+          },
+        ]),
+      ),
+    }).completionModel({ modelId: "claude-sonnet-5-5" });
+
+    await expect(truncatedModel.completion(baseRequest)).rejects.toMatchObject({
+      name: "CompletionProviderOutputError",
+      kind: "truncated-tool-call",
+      finishReason: "length",
+    });
+
+    const malformedModel = new AnthropicClient({
+      client: makeSdk(() =>
+        sseResponse([
+          {
+            event: "message_start",
+            data: {
+              type: "message_start",
+              message: {
+                id: "msg_malformed",
+                type: "message",
+                role: "assistant",
+                content: [],
+                stop_reason: null,
+                usage: { input_tokens: 30, output_tokens: 0 },
+              },
+            },
+          },
+          {
+            event: "content_block_start",
+            data: {
+              type: "content_block_start",
+              index: 0,
+              content_block: { type: "tool_use", id: "toolu_bad", name: "write_file", input: {} },
+            },
+          },
+          {
+            event: "content_block_delta",
+            data: {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "input_json_delta", partial_json: '{"path":"plot.py","content":"imp' },
+            },
+          },
+          {
+            event: "content_block_stop",
+            data: { type: "content_block_stop", index: 0 },
+          },
+          {
+            event: "message_delta",
+            data: {
+              type: "message_delta",
+              delta: { stop_reason: "tool_use" },
+              usage: { output_tokens: 18 },
+            },
+          },
+          {
+            event: "message_stop",
+            data: { type: "message_stop" },
+          },
+        ]),
+      ),
+    }).completionModel({ modelId: "claude-sonnet-5-5" });
+
+    await expect(malformedModel.completion(baseRequest)).rejects.toMatchObject({
+      name: "CompletionProviderOutputError",
+      kind: "malformed-tool-arguments",
+      toolCallId: "toolu_bad",
+      usage: expect.objectContaining({ inputTokens: 30, outputTokens: 18 }),
+    });
+
+    const incompleteModel = new AnthropicClient({
+      client: makeSdk(() =>
+        sseResponse([
+          {
+            event: "message_start",
+            data: {
+              type: "message_start",
+              message: {
+                id: "msg_eof",
+                type: "message",
+                role: "assistant",
+                content: [],
+                stop_reason: null,
+                usage: { input_tokens: 20, output_tokens: 0 },
+              },
+            },
+          },
+          {
+            event: "content_block_start",
+            data: {
+              type: "content_block_start",
+              index: 0,
+              content_block: { type: "text", text: "" },
+            },
+          },
+          {
+            event: "content_block_delta",
+            data: {
+              type: "content_block_delta",
+              index: 0,
+              delta: { type: "text_delta", text: "halfway" },
+            },
+          },
+        ]),
+      ),
+    }).completionModel({ modelId: "claude-sonnet-5-5" });
+
+    await expect(incompleteModel.completion(baseRequest)).rejects.toMatchObject({
+      name: "CompletionProviderOutputError",
+      kind: "incomplete-stream",
+      usage: expect.objectContaining({ inputTokens: 20 }),
+    });
+
+    const controller = new AbortController();
+    const abortModel = new AnthropicClient({
+      client: makeSdk((init) => {
+        const encoder = new TextEncoder();
+        const firstChunk = `event: message_start\ndata: ${JSON.stringify({
+          type: "message_start",
+          message: {
+            id: "msg_abort",
+            type: "message",
+            role: "assistant",
+            content: [],
+            stop_reason: null,
+            usage: { input_tokens: 5, output_tokens: 0 },
+          },
+        })}\n\n`;
+        return new Response(
+          new ReadableStream({
+            start(streamController) {
+              streamController.enqueue(encoder.encode(firstChunk));
+              init?.signal?.addEventListener("abort", () => {
+                streamController.error(Object.assign(new Error("aborted"), { name: "AbortError" }));
+              });
+              queueMicrotask(() => controller.abort("stop now"));
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }),
+    }).completionModel({ modelId: "claude-sonnet-5-5" });
+
+    await expect(
+      abortModel.completion(baseRequest, { abortSignal: controller.signal }),
+    ).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
 });
+
+function sseResponse(events: Array<{ event: string; data: unknown }>): Response {
+  const payload = events
+    .map(({ event, data }) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    .join("");
+  return new Response(payload, {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+  });
+}
 
 async function collectStreamEvents(events: unknown[]): Promise<CompletionModelStreamEvent[]> {
   const model = new AnthropicCompletionModel(

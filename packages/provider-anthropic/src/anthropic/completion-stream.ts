@@ -1,9 +1,12 @@
 import {
+  type AssistantContentPart,
   type CompletionModelInfo,
   type CompletionModelStreamEvent,
   type CompletionResponse,
   isJsonValue,
+  type JsonObject,
   type JsonValue,
+  type ReasoningDetail,
   Usage,
   withContextUsage,
 } from "@anvia/core/completion";
@@ -230,11 +233,245 @@ export class AnthropicCompletionStreamState {
     return this.hasTerminalEvent;
   }
 
+  get currentUsage(): Usage {
+    return copyUsage(this.streamUsage);
+  }
+
   assertComplete(): void {
     if (this.hasToolProgress && !this.hasTerminalEvent) {
       throw providerOutputError("incomplete-stream", this.streamUsage);
     }
   }
+}
+
+type StreamTextPart = {
+  type: "text";
+  text: string;
+};
+
+type StreamReasoningPart = {
+  type: "reasoning";
+  id: string;
+  text: string;
+  contentType: "text" | "redacted";
+  signature?: string | undefined;
+};
+
+type StreamToolCallPart = {
+  type: "tool_call";
+  id: string;
+  name?: string | undefined;
+  argumentsText: string;
+};
+
+type AccumulatedStreamPart = StreamTextPart | StreamReasoningPart | StreamToolCallPart;
+
+/**
+ * Consumes a raw Anthropic SSE stream and assembles a validated `CompletionResponse` with strict
+ * JSON parsing for tool inputs and full integrity checks.
+ */
+export async function collectAnthropicStreamResponse(
+  stream: AsyncIterable<unknown>,
+  modelInfo: CompletionModelInfo | undefined,
+  abortSignal?: AbortSignal | undefined,
+): Promise<CompletionResponse> {
+  throwIfAborted(abortSignal);
+  const streamState = new AnthropicCompletionStreamState(modelInfo);
+  const orderedParts: AccumulatedStreamPart[] = [];
+  const reasoningById = new Map<string, StreamReasoningPart>();
+  const toolCallsById = new Map<string, StreamToolCallPart>();
+  let messageId: string | undefined;
+  let finalResponse: CompletionResponse | undefined;
+
+  for await (const rawEvent of stream) {
+    throwIfAborted(abortSignal);
+
+    for (const event of streamState.accept(rawEvent)) {
+      if (event.type === "message_id") {
+        messageId = event.id;
+      } else if (event.type === "text_delta") {
+        appendTextPart(orderedParts, event.delta);
+      } else if (event.type === "reasoning_delta") {
+        appendReasoningPart(orderedParts, reasoningById, event);
+      } else if (event.type === "tool_call_delta") {
+        appendToolCallPart(orderedParts, toolCallsById, event);
+      } else if (event.type === "error") {
+        throw event.error;
+      } else if (event.type === "final") {
+        finalResponse = event.response;
+      }
+    }
+
+    if (streamState.isTerminal) {
+      break;
+    }
+  }
+
+  throwIfAborted(abortSignal);
+  streamState.assertComplete();
+
+  if (finalResponse === undefined) {
+    throw providerOutputError("incomplete-stream", streamState.currentUsage);
+  }
+
+  if (finalResponse.choice.length > 0) {
+    return finalResponse;
+  }
+
+  const choice = materializeAccumulatedParts(orderedParts, finalResponse.usage);
+  const assembled: CompletionResponse = {
+    ...finalResponse,
+    choice,
+  };
+
+  if (assembled.messageId === undefined && messageId !== undefined) {
+    assembled.messageId = messageId;
+  }
+
+  assertAnthropicResponseIntegrity(assembled, toolCallsById.size > 0);
+  return withContextUsage(assembled, modelInfo);
+}
+
+function appendTextPart(orderedParts: AccumulatedStreamPart[], delta: string): void {
+  const previous = orderedParts.at(-1);
+
+  if (previous !== undefined && previous.type === "text") {
+    previous.text += delta;
+    return;
+  }
+
+  orderedParts.push({ type: "text", text: delta });
+}
+
+function appendReasoningPart(
+  orderedParts: AccumulatedStreamPart[],
+  reasoningById: Map<string, StreamReasoningPart>,
+  event: Extract<CompletionModelStreamEvent, { type: "reasoning_delta" }>,
+): void {
+  const key = event.id ?? "__reasoning__";
+  let part = reasoningById.get(key);
+
+  if (part === undefined) {
+    part = {
+      type: "reasoning",
+      id: key,
+      text: "",
+      contentType: event.contentType === "redacted" ? "redacted" : "text",
+    };
+    reasoningById.set(key, part);
+    orderedParts.push(part);
+  }
+
+  part.text += event.delta;
+
+  if (event.signature !== undefined) {
+    part.signature = event.signature;
+  }
+}
+
+function appendToolCallPart(
+  orderedParts: AccumulatedStreamPart[],
+  toolCallsById: Map<string, StreamToolCallPart>,
+  event: Extract<CompletionModelStreamEvent, { type: "tool_call_delta" }>,
+): void {
+  let part = toolCallsById.get(event.id);
+
+  if (part === undefined) {
+    part = { type: "tool_call", id: event.id, argumentsText: "" };
+    toolCallsById.set(event.id, part);
+    orderedParts.push(part);
+  }
+
+  if (event.name !== undefined) {
+    part.name = event.name;
+  }
+
+  if (event.argumentsDelta !== undefined) {
+    part.argumentsText += event.argumentsDelta;
+  }
+}
+
+function materializeAccumulatedParts(
+  orderedParts: readonly AccumulatedStreamPart[],
+  usage: Usage,
+): AssistantContentPart[] {
+  const choice: AssistantContentPart[] = [];
+
+  for (const part of orderedParts) {
+    if (part.type === "text") {
+      choice.push({ type: "text", text: part.text });
+      continue;
+    }
+
+    if (part.type === "reasoning") {
+      if (part.contentType === "redacted") {
+        choice.push({
+          type: "reasoning",
+          text: "",
+          details: [{ type: "redacted", data: part.text }],
+        });
+      } else {
+        const detail: Extract<ReasoningDetail, { type: "text" }> =
+          part.signature !== undefined
+            ? { type: "text", text: part.text, signature: part.signature }
+            : { type: "text", text: part.text };
+        choice.push({ type: "reasoning", text: part.text, details: [detail] });
+      }
+
+      continue;
+    }
+
+    const toolName = requiredToolName(part.name, part.id, usage);
+    const input = parseStrictToolInputObject(part.argumentsText, part.id, usage);
+    choice.push({
+      type: "tool-call",
+      toolCallId: part.id,
+      callId: part.id,
+      toolName,
+      input,
+    });
+  }
+
+  return choice;
+}
+
+function parseStrictToolInputObject(text: string, toolCallId: string, usage: Usage): JsonObject {
+  if (text.length === 0) {
+    return {};
+  }
+
+  const parsed = parseSerializedToolInput(text);
+
+  if (parsed.type === "malformed") {
+    throw providerOutputError("malformed-tool-arguments", usage, toolCallId);
+  }
+
+  if (parsed.type === "invalid" || !isPlainObject(parsed.value)) {
+    throw providerOutputError("invalid-tool-arguments", usage, toolCallId);
+  }
+
+  return parsed.value;
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted !== true) {
+    return;
+  }
+
+  if (signal.reason instanceof Error && signal.reason.name === "AbortError") {
+    throw signal.reason;
+  }
+
+  const message =
+    typeof signal.reason === "string" && signal.reason.length > 0
+      ? signal.reason
+      : "Request was aborted.";
+  const error =
+    signal.reason instanceof Error
+      ? new Error(message, { cause: signal.reason })
+      : new Error(message);
+  error.name = "AbortError";
+  throw error;
 }
 
 export function fromAnthropicStreamEvent(event: unknown): CompletionModelStreamEvent[] {
@@ -372,10 +609,36 @@ function applyAnthropicStreamUsage(
   if (event.type === "message_delta") {
     const source = isPlainObject(event.usage) ? event.usage : undefined;
 
-    if (source !== undefined && "output_tokens" in source) {
-      usage.outputTokens = Math.max(usage.outputTokens, numberFrom(source.output_tokens));
-      fields.outputTokens = true;
-      changed = true;
+    if (source !== undefined) {
+      if ("input_tokens" in source && typeof source.input_tokens === "number") {
+        uncachedInputTokens = numberFrom(source.input_tokens);
+        fields.inputTokens = true;
+        changed = true;
+      }
+
+      if (
+        "cache_read_input_tokens" in source &&
+        typeof source.cache_read_input_tokens === "number"
+      ) {
+        usage.cachedInputTokens = numberFrom(source.cache_read_input_tokens);
+        fields.cachedInputTokens = true;
+        changed = true;
+      }
+
+      if (
+        "cache_creation_input_tokens" in source &&
+        typeof source.cache_creation_input_tokens === "number"
+      ) {
+        usage.cacheCreationInputTokens = numberFrom(source.cache_creation_input_tokens);
+        fields.cacheCreationInputTokens = true;
+        changed = true;
+      }
+
+      if ("output_tokens" in source) {
+        usage.outputTokens = Math.max(usage.outputTokens, numberFrom(source.output_tokens));
+        fields.outputTokens = true;
+        changed = true;
+      }
     }
   }
 

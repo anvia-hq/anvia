@@ -1,5 +1,12 @@
 # @anvia/cli
 
+## 1.6.0
+
+### Minor Changes
+
+- addfe33: Migrate `@anvia/cli` onto a modular ecosystem CLI foundation powered by `@clack/prompts`, with project context detection, a unified plan/preview/apply engine, JSONC + `tsconfig` `extends` resolution, interactive wizards, `--json`/`--version`, `ui list`, multi-item `ui add`, selective `skills init`, and automatic skill adapter detection on `skills update`.
+- d482d3f: Add the `anvia memory` domain (`list`, `init`, `check`) with an interactive `@clack/prompts` wizard and scriptable CLI flags for SQLite, PostgreSQL, Drizzle, and Prisma (v7 and v8) session memory, including helper file scaffolding, `.gitignore`/`.env.example` marker patching, delegated Drizzle/Prisma schema generation, and setup diagnostics.
+
 ## 1.5.8
 
 ### Patch Changes

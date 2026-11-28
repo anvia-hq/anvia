@@ -25,7 +25,7 @@ export type {
 } from "./types";
 
 const DEFAULT_INSTRUCTIONS =
-  "Use map_site to discover a site's URLs, crawl to read several linked pages, and extract to pull structured data from known URLs. Keep page and depth limits small and prefer web_fetch for a single page.";
+  "Use the site map tool to discover a site's URLs, the crawl tool to read several linked pages, and the extract tool to pull structured data from known URLs. Keep page and depth limits small, and prefer the web fetch tool for a single page.";
 
 /**
  * URLs returned by a provider are checked statically (scheme, literal IPs, host policy) without

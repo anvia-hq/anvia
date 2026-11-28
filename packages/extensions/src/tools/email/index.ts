@@ -12,7 +12,7 @@ export type {
 } from "./types";
 
 const DEFAULT_INSTRUCTIONS =
-  "Use send_email to send a plain-text or HTML email on the user's behalf. Only send when the user asked for it, keep recipients minimal, and never include secrets in the message.";
+  "Use the email tool to send a plain-text or HTML message on the user's behalf. Only send when the user asked for it, keep recipients minimal, and never include secrets in the message.";
 
 const ADDRESS_PATTERN = /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[^\s@<>(),;:"[\]\\]+$/;
 const MAX_ADDRESS_LENGTH = 254;

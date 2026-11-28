@@ -73,10 +73,10 @@ export type SqlOptions = ToolkitOptions<SqlToolName> & {
 };
 
 const READONLY_INSTRUCTIONS =
-  "Use list_tables and describe_table to learn the schema before writing SQL, then run a single read-only SELECT with sql_query. Add a LIMIT and select only the columns you need.";
+  "Use the schema tools to learn the tables and columns before writing SQL, then run a single read-only SELECT with the query tool. Add a LIMIT and select only the columns you need.";
 
 const READWRITE_INSTRUCTIONS =
-  "Use list_tables and describe_table to learn the schema, run read-only SELECTs with sql_query, and use sql_execute only for changes the user asked for (it requires approval).";
+  "Use the schema tools to learn the tables and columns, run read-only SELECTs with the query tool, and use the write tool only for changes the user asked for (it requires approval).";
 
 export function sql(options: SqlOptions): Toolkit {
   const { driver } = options;

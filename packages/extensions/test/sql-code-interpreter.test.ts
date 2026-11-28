@@ -57,6 +57,9 @@ describe("assertReadOnlySql", () => {
     "SELECT 'unterminated",
     "SELECT pg_sleep(100)",
     "PRAGMA writable_schema = 1",
+    "SELECT '\\' , '; DROP TABLE x; -- '",
+    "SELECT /* /* */ DROP TABLE x; /* */ 1 */",
+    "SELECT 1 AS a$x$; DROP TABLE t; SELECT 1 AS b$x$",
     "",
     "-- only a comment",
     "SELECT 1 /* open",
@@ -228,5 +231,21 @@ describe("codeInterpreter toolkit", () => {
 
   it("requires a sandbox implementation", () => {
     expect(() => codeInterpreter({ sandbox: {} as CodeSandbox })).toThrow(/sandbox must implement/);
+  });
+
+  it("leaves the timeout to the sandbox so partial output survives", async () => {
+    const sandbox: CodeSandbox = {
+      writeTextFile: async () => undefined,
+      execText: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return { status: "timed_out" as const, stdout: "partial", stderr: "", durationMs: 40 };
+      },
+    };
+    const kit = codeInterpreter({ sandbox, timeoutMs: 5 });
+
+    expect(await kit.tools[0]!.call({ language: "python", code: "print(1)" })).toMatchObject({
+      timedOut: true,
+      stdout: "partial",
+    });
   });
 });

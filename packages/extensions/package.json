@@ -87,6 +87,14 @@
       "types": "./dist/tools/code-interpreter/index.d.ts",
       "import": "./dist/tools/code-interpreter/index.js"
     },
+    "./tools/email": {
+      "types": "./dist/tools/email/index.d.ts",
+      "import": "./dist/tools/email/index.js"
+    },
+    "./tools/web-crawl": {
+      "types": "./dist/tools/web-crawl/index.d.ts",
+      "import": "./dist/tools/web-crawl/index.js"
+    },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",
       "import": "./dist/guardrails/index.js"

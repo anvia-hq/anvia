@@ -1,6 +1,7 @@
 export * from "./cache";
 export * from "./code-interpreter/index";
 export * from "./datetime/index";
+export * from "./email/index";
 export * from "./fs/index";
 export * from "./git/index";
 export * from "./http/index";
@@ -12,6 +13,7 @@ export * from "./sql/index";
 export * from "./summary";
 export * from "./todo/index";
 export * from "./user-feedback/index";
+export * from "./web-crawl/index";
 export * from "./web-fetch/index";
 export * from "./web-search/index";
 export * from "./wrappers";

@@ -38,13 +38,12 @@ export type ReasoningOptions = ToolkitOptions<ReasoningToolName> & {
 };
 
 const DEFAULT_INSTRUCTIONS = [
-  "Use `think` as a scratchpad to plan before acting: break the problem down, decide the next action and note your confidence.",
-  "Use `analyze` after a tool result or intermediate step to evaluate it, then choose next_action: continue, validate, or final_answer.",
-  "These tools do not fetch information or change anything; they only record your reasoning.",
+  "Use the reasoning tools to plan before acting (break the problem down, decide the next step and note your confidence) and to evaluate a tool result or intermediate step, then choose next_action: continue, validate or final_answer.",
+  "They do not fetch information or change anything; they only record your reasoning.",
 ].join(" ");
 
 const KNOWLEDGE_INSTRUCTIONS =
-  " Use `search_knowledge` to look up relevant documents before reasoning about facts you are unsure of.";
+  " Use the knowledge search tool to look up relevant documents before reasoning about facts you are unsure of.";
 
 const confidenceSchema = z
   .number()
@@ -138,10 +137,14 @@ export function reasoning(options: ReasoningOptions = {}): Toolkit {
     );
   }
 
-  const defaultInstructions =
-    options.knowledge === undefined
-      ? DEFAULT_INSTRUCTIONS
-      : DEFAULT_INSTRUCTIONS + KNOWLEDGE_INSTRUCTIONS;
+  const knowledgeEnabled =
+    options.knowledge !== undefined &&
+    (options.include === undefined || options.include.includes("search_knowledge")) &&
+    !(options.exclude?.includes("search_knowledge") ?? false);
+
+  const defaultInstructions = knowledgeEnabled
+    ? DEFAULT_INSTRUCTIONS + KNOWLEDGE_INSTRUCTIONS
+    : DEFAULT_INSTRUCTIONS;
   const toolkitOptions: ToolkitOptions<ReasoningToolName> = {
     instructions: options.instructions ?? defaultInstructions,
   };

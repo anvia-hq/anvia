@@ -46,6 +46,12 @@ export type CodeInterpreterOptions = ToolkitOptions<CodeInterpreterToolName> & {
   maxCodeChars?: number | undefined;
   /** Maximum characters returned per stdout/stderr stream. Default 16_000. */
   maxOutputChars?: number | undefined;
+  /**
+   * Sandbox run timeout in milliseconds. Default 30_000. It bounds the script itself, so a
+   * timeout comes back as `timedOut: true` with the output collected so far; it is not applied as
+   * a toolkit call timeout.
+   */
+  timeoutMs?: number | undefined;
   /** Directory inside the sandbox where scripts are written. Default `.anvia-code`. */
   scriptDir?: string | undefined;
 };
@@ -56,10 +62,10 @@ export const DEFAULT_CODE_LANGUAGES: Record<string, CodeLanguage> = {
 };
 
 const DEFAULT_INSTRUCTIONS =
-  "Use run_code to compute, transform data, or test ideas by running short scripts in an isolated sandbox. Print results to stdout; state is not kept between calls except files written to the working directory.";
+  "Use the code runner tool to compute, transform data, or test ideas by running short scripts in an isolated sandbox. Print results to stdout; state is not kept between calls except files written to the working directory.";
 
 export function codeInterpreter(options: CodeInterpreterOptions): Toolkit {
-  const { sandbox } = options;
+  const { sandbox, timeoutMs: requestedTimeoutMs, ...toolkitOptions } = options;
 
   if (typeof sandbox?.execText !== "function" || typeof sandbox.writeTextFile !== "function") {
     throw new TypeError("codeInterpreter sandbox must implement execText and writeTextFile.");
@@ -80,7 +86,7 @@ export function codeInterpreter(options: CodeInterpreterOptions): Toolkit {
 
   const maxCodeChars = options.maxCodeChars ?? 50_000;
   const maxOutputChars = options.maxOutputChars ?? 16_000;
-  const timeoutMs = options.timeoutMs ?? 30_000;
+  const timeoutMs = requestedTimeoutMs ?? 30_000;
   const scriptDir = (options.scriptDir ?? ".anvia-code").replace(/^\/+|\/+$/g, "");
 
   if (!Number.isSafeInteger(maxCodeChars) || maxCodeChars <= 0) {
@@ -149,6 +155,6 @@ export function codeInterpreter(options: CodeInterpreterOptions): Toolkit {
 
   return createToolkit(
     { name: "code-interpreter", tools: [runCode], instructions: DEFAULT_INSTRUCTIONS },
-    options,
+    toolkitOptions,
   );
 }

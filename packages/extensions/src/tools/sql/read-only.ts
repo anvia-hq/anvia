@@ -3,6 +3,11 @@
  * SELECT/WITH/VALUES/SHOW/DESCRIBE/EXPLAIN with no data-changing keyword outside string literals,
  * quoted identifiers, and comments. When unsure it rejects. Always pair it with a database
  * account that only has read privileges (and a driver that opens read-only transactions).
+ *
+ * Dialects disagree about where a literal ends: MySQL and Postgres `E'...'` strings escape quotes
+ * with a backslash, Postgres nests block comments and MySQL does not, and dollar quoting cannot
+ * start inside an identifier. The guard rejects each of those instead of guessing, because a wrong
+ * guess hides the statement the database actually runs.
  */
 
 const ALLOWED_FIRST_KEYWORDS = new Set([
@@ -45,6 +50,15 @@ const FORBIDDEN_FUNCTIONS =
 
 type Masked = { masked: string };
 
+/**
+ * Postgres identifiers may continue with letters, digits, `_` and `$`, while dollar quoting only
+ * starts at a token boundary. Reading `a$x$` as a quote would let the guard hide a statement the
+ * database still runs.
+ */
+function isIdentifierChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
+}
+
 /** Replaces strings, quoted identifiers, and comments with spaces. Throws on anything ambiguous. */
 function mask(sql: string): Masked {
   let out = "";
@@ -76,21 +90,23 @@ function mask(sql: string): Masked {
         throw new Error("Executable comments (/*! ... */) are not allowed.");
       }
 
-      let depth = 1;
       let j = i + 2;
-      while (j < n && depth > 0) {
+      let closed = false;
+      while (j < n) {
         if (sql[j] === "/" && sql[j + 1] === "*") {
-          depth++;
-          j += 2;
-        } else if (sql[j] === "*" && sql[j + 1] === "/") {
-          depth--;
-          j += 2;
-        } else {
-          j++;
+          throw new Error("Nested comments are not allowed in read-only SQL.");
         }
+
+        if (sql[j] === "*" && sql[j + 1] === "/") {
+          closed = true;
+          j += 2;
+          break;
+        }
+
+        j++;
       }
 
-      if (depth > 0) throw new Error("Unterminated comment in SQL.");
+      if (!closed) throw new Error("Unterminated comment in SQL.");
 
       blank(i, j);
       i = j;
@@ -101,6 +117,10 @@ function mask(sql: string): Masked {
       let j = i + 1;
       let closed = false;
       while (j < n) {
+        if (sql[j] === "\\") {
+          throw new Error("Backslash escapes are not allowed in read-only SQL.");
+        }
+
         if (sql[j] === ch) {
           if (sql[j + 1] === ch) {
             j += 2;
@@ -123,7 +143,7 @@ function mask(sql: string): Masked {
       continue;
     }
 
-    if (ch === "$") {
+    if (ch === "$" && !isIdentifierChar(sql[i - 1])) {
       const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i));
 
       if (tag !== null) {

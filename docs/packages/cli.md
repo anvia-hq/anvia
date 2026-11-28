@@ -10,6 +10,10 @@ CLI and interactive wizards for the Anvia ecosystem. Requires Node.js 20.18.1 or
 anvia                                  # interactive wizard (TTY) or help
 anvia --version
 
+anvia memory list
+anvia memory init [sqlite|postgres|drizzle|prisma] [options]
+anvia memory check [sqlite|postgres|drizzle|prisma] [--env-var <name>] [--schema <path>] [--contract <path>] [--prisma-version <7|8>]
+
 anvia ui init [next|vite] [--force]
 anvia ui list
 anvia ui add [items...] [--force]
@@ -31,13 +35,39 @@ Global options supported on all commands:
 
 ## Interactive vs scriptable mode
 
-When invoked in a terminal without required arguments (such as `anvia`, `anvia ui`, `anvia ui add`,
-or `anvia skills init`), `@anvia/cli` launches interactive `@clack/prompts` wizards pre-populated
-with auto-detected project settings (Next.js vs Vite and existing `.claude/skills`,
-`.cursor/rules`, and `AGENTS.md` integrations).
+When invoked in a terminal without required arguments (such as `anvia`, `anvia memory init`,
+`anvia ui`, `anvia ui add`, or `anvia skills init`), `@anvia/cli` launches interactive
+`@clack/prompts` wizards pre-populated with auto-detected project settings (Next.js vs Vite,
+Drizzle/Prisma/PostgreSQL/SQLite memory stack, and existing `.claude/skills`, `.cursor/rules`,
+and `AGENTS.md` integrations).
 
 When invoked in CI, piped output, or with `--yes` / `--json`, prompts are bypassed and commands
 behave deterministically from CLI flags.
+
+## Session Memory (`anvia memory`)
+
+`memory list` displays all four durable memory backends (`sqlite`, `postgres`, `drizzle`, `prisma`),
+their packages, installation status, and recommended default for the current project.
+
+`memory init` runs an interactive wizard in TTY mode (or applies flag defaults non-interactively):
+
+- **SQLite** (`@anvia/memory-sqlite`): writes `memory.ts` / `memory.mjs` using `SqliteMemoryClient`,
+  and adds a marker-managed `.gitignore` section for the SQLite file and WAL/SHM sidecars.
+- **PostgreSQL** (`@anvia/memory-postgres`): writes `memory.ts` / `memory.mjs` using
+  `PostgresMemoryClient`, and adds a marker-managed `.env.example` entry for `DATABASE_URL` (or
+  `--env-var`).
+- **Drizzle** (`@anvia/memory-drizzle`): writes a `DrizzleMemoryStore` helper and delegates schema
+  generation (`anvia-memory.ts` or `--append`) to `@anvia/memory-drizzle` when the schema file exists.
+- **Prisma** (`@anvia/memory-prisma`): auto-detects Prisma 7 vs Prisma 8 (`@anvia/memory-prisma/v8`),
+  writes a `PrismaMemoryStore` helper, and delegates model/contract generation to
+  `@anvia/memory-prisma`.
+
+Pass `--dry-run` to preview the plan without writing or installing packages, `--no-install` to skip
+package installation, and `--skip-schema` to skip delegated Drizzle/Prisma schema generation.
+
+`memory check` verifies `@anvia/core`, the installed `@anvia/memory-*` package, runtime requirements
+(`node:sqlite` / Bun for SQLite, `DATABASE_URL` for PostgreSQL), and Drizzle/Prisma peer packages
+and generated schemas.
 
 ## Editable UI components (`anvia ui`)
 

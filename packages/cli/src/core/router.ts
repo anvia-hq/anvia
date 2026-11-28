@@ -31,6 +31,7 @@ export type CliRunOptions = {
   prompts?: CliRuntime["prompts"];
   writeStdout?: (line: string) => void;
   writeStderr?: (line: string) => void;
+  setExitCode?: (code: number) => void;
 };
 
 type ExtractedGlobals = {
@@ -59,6 +60,11 @@ export function createCli(config: CliConfig) {
     async run(args: string[], options: CliRunOptions = {}): Promise<void> {
       const writeStdout = options.writeStdout ?? ((line: string) => console.log(line));
       const writeStderr = options.writeStderr ?? ((line: string) => console.error(line));
+      const setExitCode =
+        options.setExitCode ??
+        ((code: number) => {
+          process.exitCode = code;
+        });
       const { globals, rest } = extractGlobalFlags(args);
       const baseInteractive =
         options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -87,6 +93,7 @@ export function createCli(config: CliConfig) {
           prompts,
           writeStdout,
           writeStderr,
+          setExitCode,
         });
         return;
       }
@@ -118,6 +125,7 @@ export function createCli(config: CliConfig) {
           prompts,
           writeStdout,
           writeStderr,
+          setExitCode,
         });
         return;
       }
@@ -151,6 +159,7 @@ export function createCli(config: CliConfig) {
         prompts,
         writeStdout,
         writeStderr,
+        setExitCode,
       };
       const project = detectProjectContext(resolvedCwd);
 

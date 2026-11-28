@@ -111,4 +111,59 @@ export {
   type UiInitOptions,
 } from "./domains/ui/shadcn";
 
+export {
+  initMemory,
+  missingMemoryPackages,
+  planMemoryInit,
+  type MemoryInitOptions,
+  type MemoryPlanResult,
+} from "./domains/memory/actions";
+export {
+  isMemoryBackendName,
+  memoryBackendCatalog,
+  memoryBackendNames,
+  type MemoryBackendCatalogEntry,
+  type MemoryBackendName,
+  type PrismaMajorVersion,
+  type SchemaPlacementMode,
+} from "./domains/memory/catalog";
+export {
+  checkMemorySetup,
+  type MemoryCheckItem,
+  type MemoryCheckOptions,
+  type MemoryCheckReport,
+  type MemoryCheckStatus,
+} from "./domains/memory/check";
+export { memoryDomain } from "./domains/memory/commands";
+export {
+  buildDrizzleSchemaCliArgs,
+  buildPrismaSchemaCliArgs,
+  resolvePackageCliEntry,
+  runDrizzleSchemaCli,
+  runPrismaSchemaCli,
+  type DrizzleSchemaCliOptions,
+  type PrismaSchemaCliOptions,
+} from "./domains/memory/delegate";
+export {
+  defaultMemoryHelperPath,
+  detectDrizzleSchemaPath,
+  detectInstalledMemoryBackends,
+  detectPrismaContractPath,
+  detectPrismaMajorVersion,
+  detectPrismaSchemaPath,
+  detectRecommendedMemoryBackend,
+  hasDrizzleMemorySchema,
+  hasPrisma7MemoryModels,
+  hasPrisma8MemoryModels,
+  normalizeProjectRelativePath,
+  validateEnvVarName,
+  validatePrisma8ContractPath,
+} from "./domains/memory/detect";
+export {
+  renderMemoryHelperFile,
+  renderPostgresEnvSection,
+  renderSqliteGitignoreSection,
+  type MemoryTemplateOptions,
+} from "./domains/memory/templates";
+
 export { anviaCliDomains, cliPackageVersion, createAnviaCli, runCli } from "./program";

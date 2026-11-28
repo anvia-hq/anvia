@@ -15,6 +15,19 @@ pnpm dlx @anvia/cli
 Every command also supports non-interactive flags (`--cwd <path>`, `--yes`, `--json`, `--help`,
 `--version`) for scripts, CI, and coding agents.
 
+## Session Memory (`anvia memory`)
+
+```sh
+pnpm dlx @anvia/cli memory list
+pnpm dlx @anvia/cli memory init
+pnpm dlx @anvia/cli memory init sqlite --db-path data/anvia-memory.sqlite
+pnpm dlx @anvia/cli memory check
+```
+
+`memory init` auto-detects your stack (`drizzle-orm`, Prisma 7/8, `pg`, or SQLite), installs
+`@anvia/memory-<backend>`, generates a typed `memory.ts` helper, patches `.gitignore` or
+`.env.example`, and delegates Drizzle/Prisma schema generation to the installed package.
+
 ## Agent Skills (`anvia skills`)
 
 ```sh

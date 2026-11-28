@@ -255,6 +255,7 @@ describe("action plan engine and output rendering", () => {
           ),
           writeStdout: (line) => stdout.push(line),
           writeStderr: (line) => stderr.push(line),
+          setExitCode: () => {},
         },
         { ...result, installed: ["@anvia/core"] },
         { cwd },

@@ -29,6 +29,8 @@ export default defineConfig([
       "src/tools/math/index.ts",
       "src/tools/http/index.ts",
       "src/tools/todo/index.ts",
+      "src/tools/reasoning/index.ts",
+      "src/tools/user-feedback/index.ts",
       "src/guardrails/index.ts",
       "src/middlewares/index.ts",
       "src/hooks/index.ts",

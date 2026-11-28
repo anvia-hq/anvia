@@ -71,6 +71,14 @@
       "types": "./dist/tools/todo/index.d.ts",
       "import": "./dist/tools/todo/index.js"
     },
+    "./tools/reasoning": {
+      "types": "./dist/tools/reasoning/index.d.ts",
+      "import": "./dist/tools/reasoning/index.js"
+    },
+    "./tools/user-feedback": {
+      "types": "./dist/tools/user-feedback/index.d.ts",
+      "import": "./dist/tools/user-feedback/index.js"
+    },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",
       "import": "./dist/guardrails/index.js"

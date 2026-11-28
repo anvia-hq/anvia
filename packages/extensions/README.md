@@ -60,6 +60,8 @@ Every toolkit accepts `@anvia/core`'s `ToolkitOptions` (`include`, `exclude`, `p
 - `@anvia/extensions/tools/http` — `httpClient({ baseUrl | allowedHosts })` with fail-closed host allowlists, SSRF protection, and protected config-level auth headers.
 - `@anvia/extensions/tools/todo` — `todo()` (`todo_read`, `todo_write`) for structured multi-step task tracking.
 - `@anvia/extensions/tools/scratchpad` — `scratchpad()` (`note_get`, `note_set`, `note_delete`, `note_list`) backed by `InMemoryScratchpadStore` or a custom `ScratchpadStore`.
+- `@anvia/extensions/tools/reasoning` — `reasoning()` (`think`, `analyze`) lets the model record planning and analysis notes during the tool loop (Agno `ReasoningTools` equivalent). Pass `knowledge: { store, model }` (core vector-store contract) to also expose `search_knowledge`.
+- `@anvia/extensions/tools/user-feedback` — `userFeedback()` (`ask_user`) pauses the run with a structured `tool-question` interaction (predefined choices, optional free text) built on core's question tool; resume with the user's answers. Works with `@anvia/durable` persisted interactions.
 - `@anvia/extensions/tools/datetime` — `datetime()` (`current_time`, `convert_timezone`, `date_math`) with IANA timezone support.
 - `@anvia/extensions/tools/math` — `math()` (`calculate`) with a safe recursive-descent parser (no `eval`).
 - `@anvia/extensions/tools` — barrel export plus composable tool/toolkit wrappers:

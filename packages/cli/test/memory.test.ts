@@ -48,6 +48,7 @@ import {
   renderMemoryHelperFile,
   resolvePackageCliEntry,
   runCli,
+  supportsUnflaggedNodeSqlite,
   validateEnvVarName,
   validatePrisma8ContractPath,
   type PromptAdapter,
@@ -167,6 +168,13 @@ describe("memory detection, validation, delegation, and templates", () => {
 
       expect(validateEnvVarName("CUSTOM_PG_URL")).toBe("CUSTOM_PG_URL");
       expect(() => validateEnvVarName("bad-name")).toThrow(/Invalid environment variable/);
+
+      expect(supportsUnflaggedNodeSqlite("22.5.0")).toBe(false);
+      expect(supportsUnflaggedNodeSqlite("22.12.0")).toBe(false);
+      expect(supportsUnflaggedNodeSqlite("22.13.0")).toBe(true);
+      expect(supportsUnflaggedNodeSqlite("23.3.0")).toBe(false);
+      expect(supportsUnflaggedNodeSqlite("23.4.0")).toBe(true);
+      expect(supportsUnflaggedNodeSqlite("24.0.0")).toBe(true);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

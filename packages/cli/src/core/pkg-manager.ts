@@ -1,0 +1,105 @@
+import { spawnSync } from "node:child_process";
+
+import type { PackageManager } from "./types";
+
+export type CommandInvocation = {
+  command: string;
+  args: string[];
+};
+
+export function packageInstallCommand(
+  pm: PackageManager,
+  packages: readonly string[],
+  options: { dev?: boolean } = {},
+): CommandInvocation {
+  const dev = options.dev === true;
+
+  if (pm === "npm") {
+    return {
+      command: "npm",
+      args: dev ? ["install", "--save-dev", ...packages] : ["install", ...packages],
+    };
+  }
+
+  if (pm === "yarn") {
+    return {
+      command: "yarn",
+      args: dev ? ["add", "--dev", ...packages] : ["add", ...packages],
+    };
+  }
+
+  if (pm === "bun") {
+    return {
+      command: "bun",
+      args: dev ? ["add", "-d", ...packages] : ["add", ...packages],
+    };
+  }
+
+  return {
+    command: "pnpm",
+    args: dev ? ["add", "-D", ...packages] : ["add", ...packages],
+  };
+}
+
+export function packageExecCommand(
+  pm: PackageManager,
+  bin: string,
+  args: readonly string[],
+): CommandInvocation {
+  if (pm === "npm") {
+    return { command: "npx", args: [bin, ...args] };
+  }
+
+  if (pm === "yarn") {
+    return { command: "yarn", args: ["dlx", bin, ...args] };
+  }
+
+  if (pm === "bun") {
+    return { command: "bunx", args: [bin, ...args] };
+  }
+
+  return { command: "pnpm", args: ["dlx", bin, ...args] };
+}
+
+export function installPackages(
+  cwd: string,
+  pm: PackageManager,
+  packages: readonly string[],
+  options: { dev?: boolean; quiet?: boolean } = {},
+): void {
+  if (packages.length === 0) {
+    return;
+  }
+
+  const invocation = packageInstallCommand(pm, packages, options);
+  const command = resolveSpawnCommand(invocation.command);
+  const quiet = options.quiet === true;
+  const result = spawnSync(command, invocation.args, {
+    cwd,
+    encoding: "utf8",
+    stdio: quiet ? "pipe" : "inherit",
+  });
+
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+
+  if (result.status !== 0) {
+    const details = quiet ? (result.stderr || result.stdout || "").trim() : "";
+    const suffix = details.length > 0 ? `\n${details}` : "";
+    throw new Error(
+      `${invocation.command} ${invocation.args.join(" ")} failed with exit code ${result.status}.${suffix}`,
+    );
+  }
+}
+
+function resolveSpawnCommand(command: string): string {
+  if (
+    process.platform === "win32" &&
+    (command === "pnpm" || command === "npm" || command === "yarn" || command === "npx")
+  ) {
+    return `${command}.cmd`;
+  }
+
+  return command;
+}

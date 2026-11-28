@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Use this skill when the user wants a chat or completion UI backed by Anvia:
 new chat routes, transports, `useChat`/`useCompletion` wiring, message rendering,
-resumable streams, agent tool-approval interactions, or `anvia add chat` work.
+resumable streams, agent tool-approval interactions, or `anvia ui add chat` work.
 
 ## Process
 

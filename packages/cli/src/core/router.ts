@@ -151,7 +151,10 @@ export function createCli(config: CliConfig) {
         return;
       }
 
-      const parsed = parseCommandArgs(config.name, domain, command, commandArgs);
+      const parsed =
+        command.passthroughArgs === true
+          ? { positionals: stripLeadingDoubleDash(commandArgs), values: {} }
+          : parseCommandArgs(config.name, domain, command, commandArgs);
       const runtime: CliRuntime = {
         cwd: resolvedCwd,
         interactive,
@@ -171,6 +174,16 @@ export function createCli(config: CliConfig) {
       });
     },
   };
+}
+
+function stripLeadingDoubleDash(args: string[]): string[] {
+  const index = args.indexOf("--");
+
+  if (index === -1) {
+    return args;
+  }
+
+  return [...args.slice(0, index), ...args.slice(index + 1)];
 }
 
 function extractGlobalFlags(args: string[]): { globals: ExtractedGlobals; rest: string[] } {

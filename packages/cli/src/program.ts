@@ -3,10 +3,16 @@ import { readFileSync } from "node:fs";
 import { createCli, type CliRunOptions } from "./core/router";
 import type { DomainDefinition } from "./core/types";
 import { memoryDomain } from "./domains/memory/commands";
+import { sandboxDomain } from "./domains/sandbox/commands";
 import { skillsDomain } from "./domains/skills/commands";
 import { uiDomain } from "./domains/ui/commands";
 
-export const anviaCliDomains: DomainDefinition[] = [memoryDomain, uiDomain, skillsDomain];
+export const anviaCliDomains: DomainDefinition[] = [
+  memoryDomain,
+  sandboxDomain,
+  uiDomain,
+  skillsDomain,
+];
 
 export function cliPackageVersion(): string {
   const manifestUrl = new URL("../package.json", import.meta.url);

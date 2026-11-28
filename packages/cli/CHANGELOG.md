@@ -1,5 +1,11 @@
 # @anvia/cli
 
+## 1.7.0
+
+### Minor Changes
+
+- ad7469a: Add the `anvia sandbox` domain (`init`, `create-image`, `check`) with interactive `@clack/prompts` wizards and scriptable flags for local Docker (`DockerSandboxClient`) and remote daemon (`RemoteSandboxHub` + optional `desktopToolkit`) sandboxes, delegated `@anvia/sandbox` image generation, and Docker/remote environment diagnostics.
+
 ## 1.6.0
 
 ### Minor Changes

@@ -1,49 +1,49 @@
 # @anvia/cli
 
-Add Anvia to your development workflow: install Agent Skills for your coding agent, or copy editable
-React UI components into your application.
+CLI and interactive wizards for the Anvia ecosystem.
 
 Requires Node.js 20.18.1 or newer.
 
-## Quickstart
+## Interactive wizard
 
-Run directly with pnpm:
+Run with no arguments in a terminal to launch the interactive wizard:
 
 ```sh
-pnpm dlx @anvia/cli skills init --codex
+pnpm dlx @anvia/cli
 ```
 
-This creates local `skills/` trees and adds references to `AGENTS.md`. Choose `--claude`, `--cursor`,
-or multiple target flags to integrate with other coding agents. Skills cover agents, chat, RAG, MCP,
-pipelines, Studio, evaluations, channels, and experimental durable workflows.
+Every command also supports non-interactive flags (`--cwd <path>`, `--yes`, `--json`, `--help`,
+`--version`) for scripts, CI, and coding agents.
 
-## Add UI components
+## Agent Skills (`anvia skills`)
+
+```sh
+pnpm dlx @anvia/cli skills list
+pnpm dlx @anvia/cli skills init --codex
+pnpm dlx @anvia/cli skills update
+pnpm dlx @anvia/cli skills update --apply
+```
+
+`skills init` creates local `skills/` trees (or `--dir <path>`) and configures optional adapters
+(`--claude`, `--codex`, `--cursor`, `--agents`). You can also pass specific skill names
+(`skills init anvia-agent anvia-rag`). `skills update` auto-detects configured adapters and previews
+changes before writing.
+
+## Editable UI components (`anvia ui`)
 
 In an existing Next.js or Vite application:
 
 ```sh
-pnpm dlx @anvia/cli ui init vite
+pnpm dlx @anvia/cli ui init
+pnpm dlx @anvia/cli ui list
 pnpm dlx @anvia/cli ui add chat
+pnpm dlx @anvia/cli ui update
+pnpm dlx @anvia/cli ui update --apply
 ```
 
-Use `ui init next` for Next.js. Initialization configures shadcn in your existing app; `ui add`
-installs the required dependencies and writes editable components beneath your configured components
-alias. Available items include `chat`, `thread`, `message`, `composer`, `attachment`, `markdown`,
-and `tool-fallback`.
-
-## Preview and apply updates
-
-```sh
-pnpm dlx @anvia/cli ui update chat
-pnpm dlx @anvia/cli ui update chat --apply
-
-pnpm dlx @anvia/cli skills update --codex
-pnpm dlx @anvia/cli skills update --codex --apply
-```
-
-Updates preview changes by default. `--apply` replaces differing files, including local edits, so
-review the preview first. Repeat your skill target flags when updating. UI updates replace component
-files; they do not upgrade dependencies or refresh CSS.
+`ui init` auto-detects Next.js or Vite and configures shadcn; `ui add` accepts one or more items
+(`chat`, `thread`, `message`, `composer`, `attachment`, `markdown`, `tool-fallback`) and writes
+editable components under your configured components alias.
 
 ## Install locally
 
@@ -52,11 +52,8 @@ pnpm add -D @anvia/cli
 pnpm exec anvia --help
 ```
 
-Use `--cwd <path>` to target another project. `skills list` shows the bundled skills. Root-level
-`init`, `add`, and `update` commands remain supported as compatibility aliases for `ui` commands.
-
 ## Learn more
 
-- [CLI commands and update behavior](https://github.com/anvia-hq/anvia/blob/main/docs/packages/cli.md)
+- [CLI commands and architecture](https://github.com/anvia-hq/anvia/blob/main/docs/packages/cli.md)
 - [React hooks and headless UI](https://github.com/anvia-hq/anvia/tree/main/packages/react#readme)
 - [Bundled Agent Skills](https://github.com/anvia-hq/anvia/tree/main/skills)

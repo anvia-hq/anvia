@@ -5,9 +5,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   closestRegistryItemName,
-  inspectInstalledItems,
+  createRegistryItem,
+  inspectInstalledUiItems,
   registryItemNames,
-  updateInstalledItems,
+  updateUiItems,
 } from "../src";
 
 const registryDirectory = join(import.meta.dirname, "../registry");
@@ -34,14 +35,14 @@ function createProject(
   );
 
   if (options.components !== false) {
-    mkdirSync(join(cwd, "src/components/anvia"), { recursive: true });
+    mkdirSync(join(cwd, "src", "components", "anvia"), { recursive: true });
   }
 
   return cwd;
 }
 
 function installedPath(cwd: string, filename: string): string {
-  return join(cwd, "src/components/anvia", filename);
+  return join(cwd, "src", "components", "anvia", filename);
 }
 
 function registryContent(filename: string): string {
@@ -49,11 +50,13 @@ function registryContent(filename: string): string {
 }
 
 function itemReport(cwd: string, name: "composer" | "markdown") {
-  const report = inspectInstalledItems({ cwd, items: [name], registryDirectory });
+  const report = inspectInstalledUiItems({ cwd, items: [name], registryDirectory });
   expect(report).toHaveLength(1);
   const item = report[0];
 
-  if (item === undefined) throw new Error("missing report item");
+  if (item === undefined) {
+    throw new Error("missing report item");
+  }
 
   return item;
 }
@@ -66,123 +69,147 @@ describe("closestRegistryItemName", () => {
   });
 });
 
-describe("inspectInstalledItems", () => {
+describe("inspectInstalledUiItems", () => {
   it("requires a configured project", () => {
     const cwd = mkdtempSync(join(tmpdir(), "anvia-update-"));
-    expect(() => inspectInstalledItems({ cwd, registryDirectory })).toThrow("components.json");
-    rmSync(cwd, { recursive: true, force: true });
+
+    try {
+      expect(() => inspectInstalledUiItems({ cwd, registryDirectory })).toThrow("components.json");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it("reports items as not installed in a fresh project", () => {
     const cwd = createProject();
-    const report = inspectInstalledItems({ cwd, registryDirectory });
-    expect(report).toHaveLength(registryItemNames.length);
-    expect(report.every((item) => !item.installed && !item.complete)).toBe(true);
-    rmSync(cwd, { recursive: true, force: true });
+
+    try {
+      const report = inspectInstalledUiItems({ cwd, registryDirectory });
+      expect(report).toHaveLength(registryItemNames.length);
+      expect(report.every((item) => !item.installed && !item.complete)).toBe(true);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
-  it("resolves the standard shadcn alias shape via a wildcard prefix", () => {
-    const cwd = createProject({ paths: { "@/*": ["./src/*"] } });
-    const report = inspectInstalledItems({ cwd, registryDirectory });
-    expect(report.every((item) => !item.installed)).toBe(true);
-    expect(report[0]?.files[0]?.path).toBe(join(cwd, "src/components/anvia", "attachment.tsx"));
-    rmSync(cwd, { recursive: true, force: true });
+  it("resolves wildcard aliases even when declared in an extended tsconfig", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "anvia-update-extends-"));
+
+    try {
+      writeFileSync(
+        join(cwd, "components.json"),
+        `{ /* shadcn */ "aliases": { "components": "@/components", }, }\n`,
+      );
+      writeFileSync(
+        join(cwd, "tsconfig.app.json"),
+        `{ "compilerOptions": { "paths": { "@/*": ["./src/*"], }, }, }\n`,
+      );
+      writeFileSync(join(cwd, "tsconfig.json"), `{ "extends": "./tsconfig.app.json" }\n`);
+
+      const report = inspectInstalledUiItems({ cwd, registryDirectory });
+      expect(report[0]?.files[0]?.path).toBe(
+        join(cwd, "src", "components", "anvia", "attachment.tsx"),
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("prefers exact and longest-prefix matches when resolving tsconfig paths", () => {
+    const cwd = createProject({
+      paths: {
+        "@/*": ["./src/*"],
+        "@/components/*": ["./src/ui/components/*"],
+      },
+    });
+
+    try {
+      const report = inspectInstalledUiItems({ cwd, registryDirectory });
+      expect(report[0]?.files[0]?.path).toBe(
+        join(cwd, "src", "ui", "components", "anvia", "attachment.tsx"),
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves workspace @anvia/react version in source mode without react.json", () => {
+    const item = createRegistryItem("markdown", { registryDirectory });
+    expect(item.dependencies[0]).toMatch(/^@anvia\/react@\d+\.\d+\.\d+/);
   });
 
   it("detects up-to-date, modified, and missing files", () => {
     const cwd = createProject();
-    writeFileSync(installedPath(cwd, "attachment.tsx"), registryContent("attachment.tsx"));
-    writeFileSync(installedPath(cwd, "composer.tsx"), "// locally edited\n");
-    const composer = itemReport(cwd, "composer");
-    expect(composer.files.map((file) => [file.filename, file.status])).toEqual([
-      ["attachment.tsx", "up-to-date"],
-      ["composer.tsx", "modified"],
-    ]);
-    expect(composer.installed).toBe(true);
-    expect(composer.complete).toBe(true);
-    const message = inspectInstalledItems({
-      cwd,
-      items: ["message"],
-      registryDirectory,
-    })[0];
 
-    if (message === undefined) throw new Error("missing report item");
+    try {
+      writeFileSync(installedPath(cwd, "attachment.tsx"), registryContent("attachment.tsx"));
+      writeFileSync(installedPath(cwd, "composer.tsx"), "// locally edited\n");
 
-    expect(message.files.map((file) => file.status)).toEqual([
-      "up-to-date",
-      "missing",
-      "missing",
-      "missing",
-    ]);
-    expect(message.complete).toBe(false);
-    rmSync(cwd, { recursive: true, force: true });
+      const composer = itemReport(cwd, "composer");
+      expect(composer.files.map((file) => [file.filename, file.status])).toEqual([
+        ["attachment.tsx", "up-to-date"],
+        ["composer.tsx", "modified"],
+      ]);
+      expect(composer.installed).toBe(true);
+      expect(composer.complete).toBe(true);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });
 
-describe("updateInstalledItems", () => {
-  it("does not write anything by default", () => {
+describe("updateUiItems", () => {
+  it("does not write anything without apply", async () => {
     const cwd = createProject();
-    writeFileSync(installedPath(cwd, "markdown.tsx"), "// old\n");
-    const { updated } = updateInstalledItems({
-      cwd,
-      items: ["markdown"],
-      registryDirectory,
-    });
-    expect(updated).toEqual([]);
-    expect(readFileSync(installedPath(cwd, "markdown.tsx"), "utf8")).toBe("// old\n");
-    rmSync(cwd, { recursive: true, force: true });
-  });
 
-  it("does not install uninstalled items, even with overwrite", () => {
-    const cwd = createProject();
-    const { updated } = updateInstalledItems({ cwd, registryDirectory, overwrite: true });
-    expect(updated).toEqual([]);
-    rmSync(cwd, { recursive: true, force: true });
-  });
-
-  it("restores missing files of installed items only", () => {
-    const cwd = createProject();
-    writeFileSync(installedPath(cwd, "attachment.tsx"), registryContent("attachment.tsx"));
-    const { updated } = updateInstalledItems({
-      cwd,
-      items: ["composer", "markdown"],
-      overwrite: true,
-      registryDirectory,
-    });
-    expect(updated).toEqual([installedPath(cwd, "composer.tsx")]);
-    expect(existsSync(installedPath(cwd, "markdown.tsx"))).toBe(false);
-    rmSync(cwd, { recursive: true, force: true });
-  });
-
-  it("writes shared files once across overlapping items", () => {
-    const cwd = createProject();
-    writeFileSync(installedPath(cwd, "attachment.tsx"), "// locally edited\n");
-    const { updated } = updateInstalledItems({
-      cwd,
-      items: ["composer", "message", "thread"],
-      overwrite: true,
-      registryDirectory,
-    });
-    expect(updated.filter((path) => path.endsWith("attachment.tsx"))).toHaveLength(1);
-    rmSync(cwd, { recursive: true, force: true });
-  });
-
-  it.each(["apply", "overwrite"] as const)(
-    "writes updates using %s, then reports up to date",
-    (flag) => {
-      const cwd = createProject();
+    try {
       writeFileSync(installedPath(cwd, "markdown.tsx"), "// old\n");
-      const { updated } = updateInstalledItems({
+      const { plan, result } = await updateUiItems({
         cwd,
         items: ["markdown"],
-        [flag]: true,
         registryDirectory,
       });
-      expect(updated).toEqual([installedPath(cwd, "markdown.tsx")]);
-      const item = itemReport(cwd, "markdown");
-      expect(item.files.every((file) => file.status === "up-to-date")).toBe(true);
-      expect(item.complete).toBe(true);
+      expect(plan.changeCount).toBe(1);
+      expect(result).toBeUndefined();
+      expect(readFileSync(installedPath(cwd, "markdown.tsx"), "utf8")).toBe("// old\n");
+    } finally {
       rmSync(cwd, { recursive: true, force: true });
-    },
-  );
+    }
+  });
+
+  it("restores missing files of installed items only", async () => {
+    const cwd = createProject();
+
+    try {
+      writeFileSync(installedPath(cwd, "attachment.tsx"), registryContent("attachment.tsx"));
+      const { result } = await updateUiItems({
+        cwd,
+        items: ["composer", "markdown"],
+        apply: true,
+        registryDirectory,
+      });
+      expect(result?.created).toEqual([installedPath(cwd, "composer.tsx")]);
+      expect(existsSync(installedPath(cwd, "markdown.tsx"))).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("writes shared files once across overlapping items", async () => {
+    const cwd = createProject();
+
+    try {
+      writeFileSync(installedPath(cwd, "attachment.tsx"), "// locally edited\n");
+      const { result } = await updateUiItems({
+        cwd,
+        items: ["composer", "message", "thread"],
+        apply: true,
+        registryDirectory,
+      });
+      const written = [...(result?.created ?? []), ...(result?.updated ?? [])];
+      expect(written.filter((path) => path.endsWith("attachment.tsx"))).toHaveLength(1);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
 });

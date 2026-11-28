@@ -1,9 +1,14 @@
 #!/usr/bin/env node
-import { runCli } from "./cli/run";
+import { CliCancelError } from "./core/prompts";
+import { runCli } from "./program";
 
 try {
-  runCli(process.argv.slice(2));
+  await runCli(process.argv.slice(2));
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
+  if (error instanceof CliCancelError) {
+    process.exitCode = 130;
+  } else {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }

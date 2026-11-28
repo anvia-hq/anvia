@@ -1,151 +1,393 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const handlers = vi.hoisted(() => ({
-  initializeProject: vi.fn(),
-  addRegistryItem: vi.fn(),
-  updateInstalledItems: vi.fn(),
-  initSkills: vi.fn(),
-  updateSkills: vi.fn(),
-  skillNames: vi.fn(),
+const shadcnMocks = vi.hoisted(() => ({
+  initUiProject: vi.fn(),
+  addUiRegistryItem: vi.fn(),
 }));
-vi.mock("../src/index", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/index")>()),
-  ...handlers,
-}));
-import { runCli } from "../src/cli/run";
+
+vi.mock("../src/domains/ui/shadcn", () => shadcnMocks);
+
+import {
+  CliCancelError,
+  CliUsageError,
+  cliPackageVersion,
+  runCli,
+  type PromptAdapter,
+} from "../src";
+
+function createTestPrompts(overrides: Partial<PromptAdapter> = {}): PromptAdapter {
+  return {
+    intro: vi.fn(),
+    outro: vi.fn(),
+    cancel: vi.fn(),
+    note: vi.fn(),
+    info: vi.fn(),
+    success: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    select: vi.fn(async (options) => options.options[0]!.value),
+    multiselect: vi.fn(async (options) => options.initialValues ?? []),
+    confirm: vi.fn(async () => false),
+    text: vi.fn(async (options) => options.defaultValue ?? ""),
+    ...overrides,
+  };
+}
+
+function captureRun(
+  args: string[],
+  options: { cwd?: string; interactive?: boolean; prompts?: PromptAdapter } = {},
+) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const prompts = options.prompts ?? createTestPrompts();
+
+  return runCli(args, {
+    interactive: false,
+    ...options,
+    prompts,
+    writeStdout: (line) => stdout.push(line),
+    writeStderr: (line) => stderr.push(line),
+  }).then(() => ({ stdout: stdout.join("\n"), stderr: stderr.join("\n"), prompts }));
+}
+
+function createUiProject(): string {
+  const cwd = mkdtempSync(join(tmpdir(), "anvia-cli-ui-test-"));
+  writeFileSync(
+    join(cwd, "package.json"),
+    JSON.stringify({ name: "ui-app", dependencies: { next: "^15.0.0" } }),
+  );
+  writeFileSync(
+    join(cwd, "components.json"),
+    JSON.stringify({ aliases: { components: "@/components" } }),
+  );
+  writeFileSync(
+    join(cwd, "tsconfig.json"),
+    JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+  );
+  mkdirSync(join(cwd, "src", "components", "anvia"), { recursive: true });
+
+  return cwd;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.spyOn(console, "log").mockImplementation(() => {});
-  handlers.updateInstalledItems.mockReturnValue({ report: [], updated: [] });
-  handlers.updateSkills.mockReturnValue({ report: [], created: [], updated: [], targets: [] });
-  handlers.initSkills.mockReturnValue({ report: [], created: [], updated: [], targets: [] });
-  handlers.skillNames.mockReturnValue(["anvia-agent"]);
 });
-afterEach(() => vi.restoreAllMocks());
 
-describe("CLI command groups", () => {
-  it.for([[], ["--help"], ["-h"]])("shows grouped root help for %j", (args) => {
-    runCli(args);
-    expect(console.log).toHaveBeenCalledTimes(1);
-    expect(handlers.initializeProject).not.toHaveBeenCalled();
-    expect(handlers.initSkills).not.toHaveBeenCalled();
+describe("CLI router, help, global flags, and version", () => {
+  it.for([[], ["--help"], ["-h"], ["--help", "--cwd", "."]])(
+    "shows root help in non-interactive mode for %j",
+    async (args) => {
+      const { stdout } = await captureRun([...args]);
+      expect(stdout).toContain("anvia v");
+      expect(stdout).toContain("ui");
+      expect(stdout).toContain("skills");
+    },
+  );
+
+  it.for([["--version"], ["-v"]])("prints package version for %j", async (args) => {
+    const { stdout } = await captureRun([...args]);
+    expect(stdout).toBe(cliPackageVersion());
   });
 
-  it.each(["ui", "skills"])("shows %s group help", (group) => {
-    runCli([group, "--help"]);
-    expect(console.log).toHaveBeenCalledTimes(1);
-    expect(handlers.initializeProject).not.toHaveBeenCalled();
-    expect(handlers.initSkills).not.toHaveBeenCalled();
+  it.each(["ui", "skills"])("shows %s domain help", async (domain) => {
+    const { stdout } = await captureRun([domain, "--help"]);
+    expect(stdout).toContain(`anvia ${domain}`);
   });
 
-  it.for([["ui", "init"], ["init"]])("initializes UI using %j", (prefix) => {
-    runCli([...prefix, "vite", "--cwd", "project with spaces", "--force"]);
-    expect(handlers.initializeProject).toHaveBeenCalledWith({
-      cwd: "project with spaces",
-      template: "vite",
-      force: true,
-    });
+  it("supports global flags before <domain>, between <domain> and <command>, and resolves relative --cwd", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "anvia-cli-global-"));
+    const child = join(parent, "sub");
+    mkdirSync(child, { recursive: true });
+    writeFileSync(
+      join(child, "package.json"),
+      JSON.stringify({ name: "sub-app", dependencies: { vite: "^6.0.0" } }),
+    );
+
+    try {
+      const beforeDomain = await captureRun(["--cwd", "./sub", "--json", "ui", "init"], {
+        cwd: parent,
+      });
+      expect(JSON.parse(beforeDomain.stdout)).toEqual({
+        status: "initialized",
+        cwd: child,
+        template: "vite",
+      });
+      expect(shadcnMocks.initUiProject).toHaveBeenCalledWith({
+        cwd: child,
+        template: "vite",
+        force: false,
+        quiet: true,
+      });
+
+      await captureRun(["ui", "--cwd=./sub", "add", "chat", "--json"], { cwd: parent });
+      expect(shadcnMocks.addUiRegistryItem).toHaveBeenCalledWith("chat", {
+        cwd: child,
+        force: false,
+        quiet: true,
+      });
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 
-  it.for([["ui", "add"], ["add"]])("adds UI using %j", (prefix) => {
-    runCli([...prefix, "composer", "--cwd", "project", "--overwrite"]);
-    expect(handlers.addRegistryItem).toHaveBeenCalledWith("composer", {
-      cwd: "project",
-      overwrite: true,
-    });
+  it("launches the interactive root wizard when invoked with no arguments in a TTY", async () => {
+    const select = vi.fn().mockResolvedValueOnce("ui").mockResolvedValueOnce("list");
+    const prompts = createTestPrompts({ select: select as unknown as PromptAdapter["select"] });
+    const { stdout } = await captureRun([], { interactive: true, prompts });
+
+    expect(prompts.intro).toHaveBeenCalledTimes(1);
+    expect(prompts.outro).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledTimes(2);
+    expect(stdout).toContain("chat");
   });
 
-  it.for([["ui", "update"], ["update"]])("previews UI using %j", (prefix) => {
-    runCli([...prefix, "composer"]);
-    expect(handlers.updateInstalledItems).toHaveBeenCalledWith({
-      items: ["composer"],
-      apply: false,
-    });
+  it("disables interactive prompts when --yes is passed in a TTY", async () => {
+    const cwd = createUiProject();
+
+    try {
+      const markdownPath = join(cwd, "src", "components", "anvia", "markdown.tsx");
+      writeFileSync(markdownPath, "// local edit\n");
+
+      const prompts = createTestPrompts();
+      await captureRun(["ui", "update", "markdown", "--cwd", cwd, "--yes"], {
+        interactive: true,
+        prompts,
+      });
+
+      expect(prompts.confirm).not.toHaveBeenCalled();
+      expect(readFileSync(markdownPath, "utf8")).toBe("// local edit\n");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
-  it.each(["--apply", "--overwrite"])("applies UI updates using %s", (flag) => {
-    runCli(["ui", "update", "composer", "thread", flag]);
-    expect(handlers.updateInstalledItems).toHaveBeenCalledWith({
-      items: ["composer", "thread"],
-      apply: true,
-    });
+  it.each([
+    [["unknown"], 'Unknown command "unknown"'],
+    [["init"], 'Unknown command "init"'],
+    [["ui", "unknown"], 'Unknown command "ui unknown"'],
+    [["skills", "add"], 'Unknown command "skills add"'],
+    [["ui", "update", "--aply"], "Unknown option '--aply'"],
+    [["ui", "add", "unknown"], 'Unknown UI item "unknown"'],
+    [["ui", "add", "thred"], 'Did you mean "thread"'],
+    [["ui", "init", "astro"], "must be `next` or `vite`"],
+    [["skills", "list", "extra"], "does not accept positional arguments"],
+    [["ui", "list", "--cwd", ""], "--cwd requires a non-empty path"],
+    [["skills", "init", "--dir", "../escape"], "must resolve to a subdirectory"],
+    [["skills", "init", "--dir", ""], "must be a non-empty relative path"],
+  ] as const)("rejects invalid CLI arguments: %j", async (args, expectedMessage) => {
+    await expect(captureRun([...args])).rejects.toThrow(CliUsageError);
+    await expect(captureRun([...args])).rejects.toThrow(expectedMessage);
+  });
+});
+
+describe("anvia ui commands", () => {
+  it("initializes UI with detected framework and quiet mode under --json", async () => {
+    const cwd = createUiProject();
+
+    try {
+      const output = await captureRun(["ui", "init", "--cwd", cwd, "--force", "--json"]);
+      expect(JSON.parse(output.stdout)).toEqual({
+        status: "initialized",
+        cwd,
+        template: "next",
+      });
+      expect(shadcnMocks.initUiProject).toHaveBeenCalledWith({
+        cwd,
+        template: "next",
+        force: true,
+        quiet: true,
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
-  it("counts shared component paths once in the preview", () => {
-    const file = {
-      filename: "attachment.tsx",
-      path: "/project/attachment.tsx",
-      status: "modified",
-    };
-    handlers.updateInstalledItems.mockReturnValue({
-      report: [
-        { name: "composer", installed: true, files: [file] },
-        { name: "message", installed: true, files: [file] },
-      ],
-      updated: [],
-    });
-    runCli(["ui", "update"]);
-    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("Found 1 out-of-date file."));
+  it("prompts for framework in interactive ui init and pre-selects detected framework", async () => {
+    const cwd = createUiProject();
+
+    try {
+      const select = vi.fn(async () => "vite");
+      const prompts = createTestPrompts({
+        select: select as unknown as PromptAdapter["select"],
+      });
+      await captureRun(["ui", "init", "--cwd", cwd], { interactive: true, prompts });
+
+      expect(select).toHaveBeenCalledWith(expect.objectContaining({ initialValue: "next" }));
+      expect(shadcnMocks.initUiProject).toHaveBeenCalledWith({
+        cwd,
+        template: "vite",
+        force: false,
+        quiet: false,
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
-  it("previews all selected skills integrations", () => {
-    handlers.updateSkills.mockReturnValue({
-      report: [],
-      created: [],
-      updated: [],
-      targets: [{ target: "codex", pending: ["/project/AGENTS.md"] }],
-    });
-    runCli([
-      "skills",
-      "update",
-      "--codex",
-      "--cursor",
-      "--dir",
-      "agent-skills",
-      "--cwd",
-      "project",
-    ]);
-    expect(handlers.updateSkills).toHaveBeenCalledWith({
-      force: false,
-      apply: false,
-      cwd: "project",
-      dir: "agent-skills",
-      targets: ["codex", "cursor"],
-    });
-    expect(console.log).toHaveBeenCalled();
+  it("reports only items whose primary component file exists as installed in ui list", async () => {
+    const cwd = createUiProject();
+
+    try {
+      writeFileSync(join(cwd, "src", "components", "anvia", "markdown.tsx"), "// installed\n");
+
+      const listed = await captureRun(["ui", "list", "--cwd", cwd, "--json"]);
+      const parsed = JSON.parse(listed.stdout) as {
+        items: Array<{ name: string; installed: boolean }>;
+      };
+      const byName = new Map(parsed.items.map((item) => [item.name, item.installed]));
+      expect(byName.get("markdown")).toBe(true);
+      expect(byName.get("chat")).toBe(false);
+      expect(byName.get("thread")).toBe(false);
+      expect(byName.get("message")).toBe(false);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
-  it.each(["--apply", "--force"])("applies skills updates using %s", (flag) => {
-    runCli(["skills", "update", flag]);
-    expect(handlers.updateSkills).toHaveBeenCalledWith({
-      apply: flag === "--apply",
-      force: flag === "--force",
-    });
+  it("supports adding multiple items", async () => {
+    const cwd = createUiProject();
+
+    try {
+      await captureRun(["ui", "add", "composer", "markdown", "--cwd", cwd, "--force"]);
+      expect(shadcnMocks.addUiRegistryItem).toHaveBeenNthCalledWith(1, "composer", {
+        cwd,
+        force: true,
+        quiet: false,
+      });
+      expect(shadcnMocks.addUiRegistryItem).toHaveBeenNthCalledWith(2, "markdown", {
+        cwd,
+        force: true,
+        quiet: false,
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
-  it.for([
-    [["unknown"], 'Unknown command "unknown". Run `anvia --help`.'],
-    [["ui", "unknown"], 'Unknown command "ui unknown". Run `anvia --help`.'],
-    [["ui", "constructor"], 'Unknown command "ui constructor". Run `anvia --help`.'],
-    [["skills", "add"], 'Unknown command "skills add". Run `anvia --help`.'],
-    [["ui", "update", "--aply"], 'Unknown option "--aply". Run `anvia --help`.'],
-    [["skills", "update", "--overwrite"], 'Unknown option "--overwrite". Run `anvia --help`.'],
-    [["skills", "init", "--apply"], 'Unknown option "--apply". Run `anvia --help`.'],
-    [["ui", "init", "--dir", "skills"], 'Unknown option "--dir". Run `anvia --help`.'],
-    [["ui", "update", "--cwd"], "--cwd requires a value."],
-    [["skills", "update", "--dir", "--apply"], "--dir requires a value."],
-    [["skills", "list", "anvia-agent"], "Choose a skills action: init, update, list."],
-    [
-      ["ui", "add", "unknown"],
-      "Choose an item: chat, thread, message, composer, attachment, markdown, tool-fallback.",
-    ],
-  ] as const)("rejects invalid arguments before invoking a writer: %j", ([args, message]) => {
-    expect(() => runCli([...args])).toThrow(message);
-    expect(handlers.initializeProject).not.toHaveBeenCalled();
-    expect(handlers.addRegistryItem).not.toHaveBeenCalled();
-    expect(handlers.updateInstalledItems).not.toHaveBeenCalled();
-    expect(handlers.initSkills).not.toHaveBeenCalled();
-    expect(handlers.updateSkills).not.toHaveBeenCalled();
+  it("handles preview, decline, cancel, interactive confirm, and no-op --apply --json on ui update", async () => {
+    const cwd = createUiProject();
+
+    try {
+      const markdownPath = join(cwd, "src", "components", "anvia", "markdown.tsx");
+      writeFileSync(markdownPath, "// local edit\n");
+
+      const declinePrompts = createTestPrompts({ confirm: vi.fn(async () => false) });
+      await captureRun(["ui", "update", "markdown", "--cwd", cwd], {
+        interactive: true,
+        prompts: declinePrompts,
+      });
+      expect(readFileSync(markdownPath, "utf8")).toBe("// local edit\n");
+
+      const cancelPrompts = createTestPrompts({
+        confirm: vi.fn(async () => {
+          throw new CliCancelError();
+        }),
+      });
+      await expect(
+        captureRun(["ui", "update", "markdown", "--cwd", cwd], {
+          interactive: true,
+          prompts: cancelPrompts,
+        }),
+      ).rejects.toThrow(CliCancelError);
+      expect(readFileSync(markdownPath, "utf8")).toBe("// local edit\n");
+
+      const confirmPrompts = createTestPrompts({ confirm: vi.fn(async () => true) });
+      await captureRun(["ui", "update", "markdown", "--cwd", cwd], {
+        interactive: true,
+        prompts: confirmPrompts,
+      });
+      expect(readFileSync(markdownPath, "utf8")).not.toBe("// local edit\n");
+
+      const noopApply = await captureRun([
+        "ui",
+        "update",
+        "markdown",
+        "--cwd",
+        cwd,
+        "--apply",
+        "--json",
+      ]);
+      expect(JSON.parse(noopApply.stdout)).toEqual({
+        mode: "applied",
+        created: [],
+        updated: [],
+        skipped: [],
+        installed: [],
+        ran: [],
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("anvia skills commands", () => {
+  it("excludes release-notes in skills list and runs interactive skills init wizard", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "anvia-cli-skills-test-"));
+
+    try {
+      const listed = await captureRun(["skills", "list", "--json"]);
+      const parsed = JSON.parse(listed.stdout) as { skills: Array<{ name: string }> };
+      const names = parsed.skills.map((entry) => entry.name);
+      expect(names).toContain("anvia-agent");
+      expect(names).not.toContain("release-notes");
+
+      const prompts = createTestPrompts({
+        multiselect: vi.fn(async () => ["agents"]) as unknown as PromptAdapter["multiselect"],
+        text: vi.fn(async () => "knowledge"),
+      });
+
+      await captureRun(["skills", "init", "anvia-agent", "--cwd", cwd], {
+        interactive: true,
+        prompts,
+      });
+
+      expect(readFileSync(join(cwd, "knowledge", "anvia-agent", "SKILL.md"), "utf8")).toContain(
+        "anvia-agent",
+      );
+      expect(readFileSync(join(cwd, "AGENTS.md"), "utf8")).toContain(
+        "knowledge/anvia-agent/SKILL.md",
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("auto-detects configured adapters during skills update and emits applied JSON on no-op --apply", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "anvia-cli-skills-update-"));
+
+    try {
+      await captureRun(["skills", "init", "anvia-agent", "--cwd", cwd, "--codex", "--yes"]);
+      writeFileSync(
+        join(cwd, "AGENTS.md"),
+        "# Custom notes\n<!-- anvia-skills:start -->\nstale\n<!-- anvia-skills:end -->\n",
+      );
+
+      const preview = await captureRun(["skills", "update", "--cwd", cwd, "--json"]);
+      const parsed = JSON.parse(preview.stdout) as {
+        mode: string;
+        items: Array<{ path?: string }>;
+      };
+      expect(parsed.mode).toBe("preview");
+      expect(parsed.items.map((item) => item.path)).toContain(join(cwd, "AGENTS.md"));
+
+      await captureRun(["skills", "update", "--cwd", cwd, "--apply"]);
+      expect(readFileSync(join(cwd, "AGENTS.md"), "utf8")).toContain("skills/anvia-agent/SKILL.md");
+
+      const noopApply = await captureRun(["skills", "update", "--cwd", cwd, "--apply", "--json"]);
+      expect(JSON.parse(noopApply.stdout)).toEqual({
+        mode: "applied",
+        created: [],
+        updated: [],
+        skipped: [],
+        installed: [],
+        ran: [],
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

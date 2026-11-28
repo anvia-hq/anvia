@@ -1,7 +1,7 @@
 {
   "name": "@anvia/cli",
   "version": "1.5.8",
-  "description": "Install Anvia Agent Skills and editable React UI components.",
+  "description": "CLI and interactive wizards for the Anvia ecosystem.",
   "author": "anvia",
   "license": "MIT",
   "repository": {
@@ -34,6 +34,7 @@
     "typecheck": "tsrs --noEmit && tsrs --project registry/tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@clack/prompts": "^1.9.0",
     "shadcn": "^4.23.0"
   },
   "devDependencies": {

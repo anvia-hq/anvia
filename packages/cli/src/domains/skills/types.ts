@@ -21,34 +21,10 @@ export function isSkillsTarget(value: string): value is SkillsTarget {
   return (skillsTargetNames as readonly string[]).includes(value);
 }
 
-export type SkillsTargetResult = {
-  /** Paths that would change during an update preview. */
-  pending?: string[];
-  target: SkillsTarget;
-  created: string[];
-  updated: string[];
-  skipped: number;
-};
-
-export type SkillsWriteResult = {
-  report: InstalledSkillReport[];
-  created: string[];
-  updated: string[];
-  targets: SkillsTargetResult[];
-};
-
 export type SkillsOptions = {
   cwd?: string;
   dir?: string;
+  skills?: readonly string[];
   skillsDirectory?: string;
   targets?: readonly SkillsTarget[];
-};
-
-export type SkillsWriteMode = "init" | "update";
-
-export type SkillsSyncOutcome = {
-  pending: string[];
-  created: string[];
-  updated: string[];
-  skipped: number;
 };

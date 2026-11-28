@@ -56,6 +56,7 @@ export type CliRuntime = {
   prompts: PromptAdapter;
   writeStdout(line: string): void;
   writeStderr(line: string): void;
+  setExitCode(code: number): void;
 };
 
 export type CommandOptionSpec = {

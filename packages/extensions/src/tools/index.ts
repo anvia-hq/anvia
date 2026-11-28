@@ -1,4 +1,5 @@
 export * from "./cache";
+export * from "./code-interpreter/index";
 export * from "./datetime/index";
 export * from "./fs/index";
 export * from "./git/index";
@@ -7,6 +8,7 @@ export * from "./math/index";
 export * from "./reasoning/index";
 export * from "./scratchpad/index";
 export * from "./shell/index";
+export * from "./sql/index";
 export * from "./summary";
 export * from "./todo/index";
 export * from "./user-feedback/index";

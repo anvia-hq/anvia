@@ -1,0 +1,205 @@
+/**
+ * Conservative SQL guard. It is a defense layer, not a parser: the statement must be a single
+ * SELECT/WITH/VALUES/SHOW/DESCRIBE/EXPLAIN with no data-changing keyword outside string literals,
+ * quoted identifiers, and comments. When unsure it rejects. Always pair it with a database
+ * account that only has read privileges (and a driver that opens read-only transactions).
+ */
+
+const ALLOWED_FIRST_KEYWORDS = new Set([
+  "SELECT",
+  "WITH",
+  "VALUES",
+  "SHOW",
+  "DESCRIBE",
+  "DESC",
+  "EXPLAIN",
+]);
+
+const FORBIDDEN_KEYWORDS = new Set([
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "MERGE",
+  "UPSERT",
+  "DROP",
+  "ALTER",
+  "CREATE",
+  "TRUNCATE",
+  "GRANT",
+  "REVOKE",
+  "INTO",
+  "EXEC",
+  "EXECUTE",
+  "CALL",
+  "COPY",
+  "ATTACH",
+  "DETACH",
+  "VACUUM",
+  "REINDEX",
+  "ANALYZE",
+  "PRAGMA",
+]);
+
+const FORBIDDEN_FUNCTIONS =
+  /\b(pg_sleep|pg_read_file|pg_read_binary_file|pg_ls_dir|lo_import|lo_export|load_file|dblink\w*|set_config|pg_terminate_backend|pg_cancel_backend)\s*\(/i;
+
+type Masked = { masked: string };
+
+/** Replaces strings, quoted identifiers, and comments with spaces. Throws on anything ambiguous. */
+function mask(sql: string): Masked {
+  let out = "";
+  let i = 0;
+  const n = sql.length;
+
+  const blank = (from: number, to: number) => {
+    out += " ".repeat(to - from);
+  };
+
+  while (i < n) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
+
+    if (ch === "-" && next === "-") {
+      const end = sql.indexOf("\n", i);
+      const stop = end === -1 ? n : end;
+      blank(i, stop);
+      i = stop;
+      continue;
+    }
+
+    if (ch === "#") {
+      throw new Error("`#` is not allowed in read-only SQL.");
+    }
+
+    if (ch === "/" && next === "*") {
+      if (sql[i + 2] === "!") {
+        throw new Error("Executable comments (/*! ... */) are not allowed.");
+      }
+
+      let depth = 1;
+      let j = i + 2;
+      while (j < n && depth > 0) {
+        if (sql[j] === "/" && sql[j + 1] === "*") {
+          depth++;
+          j += 2;
+        } else if (sql[j] === "*" && sql[j + 1] === "/") {
+          depth--;
+          j += 2;
+        } else {
+          j++;
+        }
+      }
+
+      if (depth > 0) throw new Error("Unterminated comment in SQL.");
+
+      blank(i, j);
+      i = j;
+      continue;
+    }
+
+    if (ch === "'" || ch === '"' || ch === "`") {
+      let j = i + 1;
+      let closed = false;
+      while (j < n) {
+        if (sql[j] === ch) {
+          if (sql[j + 1] === ch) {
+            j += 2;
+            continue;
+          }
+
+          closed = true;
+          j++;
+          break;
+        }
+
+        j++;
+      }
+
+      if (!closed) throw new Error("Unterminated quoted string or identifier in SQL.");
+
+      out += ch === "'" ? "''" : '""';
+      out += " ".repeat(j - i - 2);
+      i = j;
+      continue;
+    }
+
+    if (ch === "$") {
+      const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i));
+
+      if (tag !== null) {
+        const close = sql.indexOf(tag[0], i + tag[0].length);
+
+        if (close === -1) throw new Error("Unterminated dollar-quoted string in SQL.");
+
+        const j = close + tag[0].length;
+        out += "''";
+        out += " ".repeat(j - i - 2);
+        i = j;
+        continue;
+      }
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return { masked: out };
+}
+
+function splitMasked(sql: string): { statement: string; masked: string }[] {
+  const { masked } = mask(sql);
+  const parts: { statement: string; masked: string }[] = [];
+  let start = 0;
+
+  for (let i = 0; i <= masked.length; i++) {
+    if (i === masked.length || masked[i] === ";") {
+      const statement = sql.slice(start, i).trim();
+      const maskedPart = masked.slice(start, i).trim();
+
+      if (maskedPart.length > 0) parts.push({ statement, masked: maskedPart });
+
+      start = i + 1;
+    }
+  }
+
+  return parts;
+}
+
+/** Returns the single statement (without trailing `;`) or throws if there is not exactly one. */
+export function assertSingleSqlStatement(raw: string): string {
+  const parts = splitMasked(raw);
+
+  if (parts.length === 0) throw new Error("SQL statement must not be empty.");
+
+  if (parts.length > 1) throw new Error("Only a single SQL statement is allowed.");
+
+  return parts[0]!.statement;
+}
+
+/** Returns the statement when it is provably read-only by the rules above; throws otherwise. */
+export function assertReadOnlySql(raw: string): string {
+  const statement = assertSingleSqlStatement(raw);
+  const { masked } = splitMasked(statement)[0]!;
+  const words = masked.toUpperCase().match(/[A-Z_][A-Z0-9_]*/g) ?? [];
+  const first = words[0];
+
+  if (first === undefined || !ALLOWED_FIRST_KEYWORDS.has(first)) {
+    throw new Error(
+      `Only read-only statements are allowed (SELECT, WITH, VALUES, SHOW, DESCRIBE, EXPLAIN); got "${first ?? ""}".`,
+    );
+  }
+
+  for (const word of words) {
+    if (FORBIDDEN_KEYWORDS.has(word)) {
+      throw new Error(
+        `Read-only SQL must not contain "${word}". Quote identifiers that share a keyword's name.`,
+      );
+    }
+  }
+
+  if (FORBIDDEN_FUNCTIONS.test(masked)) {
+    throw new Error("Read-only SQL must not call side-effecting or file-access functions.");
+  }
+
+  return statement;
+}

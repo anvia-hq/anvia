@@ -19,7 +19,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name
     runs-on: ubuntu-latest
     steps:
-      - uses: anvia-hq/hammer@8072b1d8c28bf50603f4e714aed8ba579f1e7738 # v1
+      - uses: anvia-hq/hammer@4132d928c983630e8c0b68bc824d8ac2cd98e6cb # v1.19.2
         with:
           client: claude-agent-sdk
           model: claude-sonnet-5-5

@@ -79,6 +79,14 @@
       "types": "./dist/tools/user-feedback/index.d.ts",
       "import": "./dist/tools/user-feedback/index.js"
     },
+    "./tools/sql": {
+      "types": "./dist/tools/sql/index.d.ts",
+      "import": "./dist/tools/sql/index.js"
+    },
+    "./tools/code-interpreter": {
+      "types": "./dist/tools/code-interpreter/index.d.ts",
+      "import": "./dist/tools/code-interpreter/index.js"
+    },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",
       "import": "./dist/guardrails/index.js"

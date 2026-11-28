@@ -14,6 +14,10 @@ anvia memory list
 anvia memory init [sqlite|postgres|drizzle|prisma] [options]
 anvia memory check [sqlite|postgres|drizzle|prisma] [--env-var <name>] [--schema <path>] [--contract <path>] [--prisma-version <7|8>]
 
+anvia sandbox init [docker|remote] [options]
+anvia sandbox create-image [options]
+anvia sandbox check [docker|remote] [--image <ref>] [--docker-path <path>]
+
 anvia ui init [next|vite] [--force]
 anvia ui list
 anvia ui add [items...] [--force]
@@ -68,6 +72,26 @@ package installation, and `--skip-schema` to skip delegated Drizzle/Prisma schem
 `memory check` verifies `@anvia/core`, the installed `@anvia/memory-*` package, runtime requirements
 (`node:sqlite` / Bun for SQLite, `DATABASE_URL` for PostgreSQL), and Drizzle/Prisma peer packages
 and generated schemas.
+
+## Agent Sandboxes (`anvia sandbox`)
+
+`sandbox init` runs an interactive wizard (or applies CLI flags non-interactively) to install
+`@anvia/sandbox` and scaffold a typed `sandbox.ts` / `sandbox.mjs` helper:
+
+- **Local Docker (`docker`)**: wires `DockerSandboxClient` and `sandboxToolkit` with configurable
+  `--image`, `--pull`, `--workspace` (`ephemeral` or `docker-volume` with `--volume`), `--network`
+  (`none` or `bridge`), and optional `--approve-exec` approval gating.
+- **Remote Daemon Hub (`remote`)**: wires `RemoteSandboxHub` (`@anvia/sandbox/remote`),
+  `sandboxToolkit`, optional `--desktop` (`desktopToolkit`), and a marker-managed `.env.example`
+  section for `ANVIA_SANDBOX_HUB_PORT`, `ANVIA_CONTROL_URL`, and `ANVIA_SANDBOX_TOKEN`.
+
+`sandbox create-image` forwards all options directly to `@anvia/sandbox`'s `create-image` builder
+(for example `--name`, `--runtime`, `--feature`, `--apt`, `--npm`, `--uv`, `--from`, `--no-build`,
+`--dry-run`, `--force`).
+
+`sandbox check` verifies `@anvia/core`, `@anvia/sandbox`, Node.js `>= 20.12.0`, Docker CLI/daemon
+and optional local `--image` (in `docker` mode), or `ANVIA_SANDBOX_TOKEN` and `ANVIA_CONTROL_URL`
+(in `remote` mode), exiting with code `1` if required checks fail.
 
 ## Editable UI components (`anvia ui`)
 

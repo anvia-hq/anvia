@@ -80,6 +80,8 @@ export type CommandDefinition = {
   description: string;
   usage?: string;
   options?: Record<string, CommandOptionSpec>;
+  /** Forward raw command arguments directly as `positionals` without strict option parsing. */
+  passthroughArgs?: boolean;
   run(context: CommandContext): Promise<void>;
 };
 

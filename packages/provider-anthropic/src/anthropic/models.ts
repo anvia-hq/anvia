@@ -80,6 +80,20 @@ export const ANTHROPIC_COMPLETION_MODEL_CONTEXT_LIMITS = {
   "claude-sonnet-5-5": CONTEXT_1M_128K,
 } satisfies Readonly<Record<KnownAnthropicCompletionModelId, ModelContextLimits>>;
 
+const DEFAULT_MAX_TOKENS = 16_384;
+const UNKNOWN_MODEL_DEFAULT_MAX_TOKENS = 4_096;
+const MAX_NONSTREAMING_TOKENS = 21_333;
+
+const MODEL_NONSTREAMING_TOKENS: Readonly<Record<string, number>> = {
+  "claude-opus-4@20250514": 8_192,
+  "anthropic.claude-opus-4-1-20250805-v1:0": 8_192,
+  "claude-opus-4-1@20250805": 8_192,
+};
+
+const CATALOG_MODEL_IDS_BY_LENGTH = Object.keys(ANTHROPIC_COMPLETION_MODEL_CONTEXT_LIMITS).sort(
+  (left, right) => right.length - left.length,
+) as KnownAnthropicCompletionModelId[];
+
 const NO_FORCED_TOOL_CHOICE_MODELS = [
   "claude-fable-5-1",
   "claude-fable-5-2",
@@ -94,4 +108,70 @@ export function anthropicSupportsForcedToolChoice(modelId: string): boolean {
   return !NO_FORCED_TOOL_CHOICE_MODELS.some(
     (prefix) => modelId === prefix || modelId.startsWith(`${prefix}-`),
   );
+}
+
+/**
+ * Resolves the default `max_tokens` for an Anthropic Messages request when the caller omits
+ * `maxTokens`, capping at the model's known `maxOutputTokens` and non-streaming threshold, and
+ * falling back to 4,096 for unrecognized custom models.
+ */
+export function anthropicDefaultMaxTokens(
+  modelId: string,
+  contextLimits?: ModelContextLimits | undefined,
+): number {
+  const maxOutputTokens =
+    positiveFiniteIntegerOrUndefined(contextLimits?.maxOutputTokens) ??
+    catalogMaxOutputTokens(modelId);
+
+  if (maxOutputTokens !== undefined) {
+    return Math.min(DEFAULT_MAX_TOKENS, maxOutputTokens, anthropicMaxNonstreamingTokens(modelId));
+  }
+
+  return Math.min(UNKNOWN_MODEL_DEFAULT_MAX_TOKENS, anthropicMaxNonstreamingTokens(modelId));
+}
+
+/**
+ * Returns the maximum `max_tokens` value permitted for a non-streaming request by
+ * `@anthropic-ai/sdk` before it enforces streaming for long-running operations.
+ */
+export function anthropicMaxNonstreamingTokens(modelId: string): number {
+  if (Object.hasOwn(MODEL_NONSTREAMING_TOKENS, modelId)) {
+    return MODEL_NONSTREAMING_TOKENS[modelId]!;
+  }
+
+  return MAX_NONSTREAMING_TOKENS;
+}
+
+export function requiresStreamingForAnthropicMaxTokens(
+  modelId: string,
+  maxTokens: unknown,
+): boolean {
+  return (
+    typeof maxTokens === "number" &&
+    Number.isFinite(maxTokens) &&
+    maxTokens > anthropicMaxNonstreamingTokens(modelId)
+  );
+}
+
+function catalogMaxOutputTokens(modelId: string): number | undefined {
+  if (Object.hasOwn(ANTHROPIC_COMPLETION_MODEL_CONTEXT_LIMITS, modelId)) {
+    return ANTHROPIC_COMPLETION_MODEL_CONTEXT_LIMITS[modelId as KnownAnthropicCompletionModelId]
+      .maxOutputTokens;
+  }
+
+  for (const key of CATALOG_MODEL_IDS_BY_LENGTH) {
+    if (modelId.startsWith(`${key}-`) || modelId.startsWith(`${key}@`)) {
+      return ANTHROPIC_COMPLETION_MODEL_CONTEXT_LIMITS[key].maxOutputTokens;
+    }
+  }
+
+  return undefined;
+}
+
+function positiveFiniteIntegerOrUndefined(value: number | undefined): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 1) {
+    return Math.floor(value);
+  }
+
+  return undefined;
 }

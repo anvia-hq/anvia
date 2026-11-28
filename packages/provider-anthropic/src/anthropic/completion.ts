@@ -24,12 +24,16 @@ import {
   toAnthropicMessagesParams,
 } from "./completion-request";
 import { fromAnthropicMessage } from "./completion-response";
-import { AnthropicCompletionStreamState } from "./completion-stream";
+import {
+  AnthropicCompletionStreamState,
+  collectAnthropicStreamResponse,
+} from "./completion-stream";
 import { anthropicControlsForModel, type AnthropicControlsFor } from "./controls";
 import {
   ANTHROPIC_COMPLETION_MODEL_CONTEXT_LIMITS,
   type AnthropicCompletionModelId,
   anthropicSupportsForcedToolChoice,
+  requiresStreamingForAnthropicMaxTokens,
 } from "./models";
 import {
   anthropicPromptCacheOptions,
@@ -131,13 +135,21 @@ export class AnthropicCompletionModel<
     request: CompletionRequest,
     options: { stream?: boolean | undefined } = {},
   ): JsonObject {
-    const params = toAnthropicMessagesParams(this.modelId, request, this.promptCache);
+    const params = toAnthropicMessagesParams(
+      this.modelId,
+      request,
+      this.promptCache,
+      this.contextLimits,
+    );
+    const useStream =
+      options.stream === true ||
+      requiresStreamingForAnthropicMaxTokens(this.modelId, params.max_tokens);
 
-    if (options.stream === true) {
+    if (useStream) {
       params.stream = true;
     }
 
-    return anthropicRequestSummary(params, request, options);
+    return anthropicRequestSummary(params, request, { stream: useStream });
   }
 
   async completion(
@@ -145,8 +157,24 @@ export class AnthropicCompletionModel<
     options?: ModelCallOptions,
   ): Promise<CompletionResponse> {
     assertCompletionRequestSupported(this, request);
-    const params = toAnthropicMessagesParams(this.modelId, request, this.promptCache);
-    const response = await this.createMessage(params, anthropicRequestOptions(options));
+    const params = toAnthropicMessagesParams(
+      this.modelId,
+      request,
+      this.promptCache,
+      this.contextLimits,
+    );
+    const requestOptions = anthropicRequestOptions(options);
+
+    if (requiresStreamingForAnthropicMaxTokens(this.modelId, params.max_tokens)) {
+      const stream = await this.createMessage({ ...params, stream: true }, requestOptions);
+      return collectAnthropicStreamResponse(
+        stream as unknown as AsyncIterable<unknown>,
+        this.modelInfo(),
+        options?.abortSignal,
+      );
+    }
+
+    const response = await this.createMessage(params, requestOptions);
     return withContextUsage(fromAnthropicMessage(response), this.modelInfo());
   }
 
@@ -165,7 +193,7 @@ export class AnthropicCompletionModel<
   ): AsyncIterable<CompletionModelStreamEvent> {
     assertCompletionRequestSupported(this, request, { streaming: true });
     const params = {
-      ...toAnthropicMessagesParams(this.modelId, request, this.promptCache),
+      ...toAnthropicMessagesParams(this.modelId, request, this.promptCache, this.contextLimits),
       stream: true,
     };
     const stream = await this.createMessage(params, anthropicRequestOptions(options));

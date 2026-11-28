@@ -129,7 +129,7 @@ describe("@anvia/anthropic under Bun", () => {
         pathname: "/v1/messages",
         body: {
           model: "claude-haiku-4-5",
-          max_tokens: 1024,
+          max_tokens: 16_384,
           messages: [{ role: "user", content: "hello" }],
         },
       }),

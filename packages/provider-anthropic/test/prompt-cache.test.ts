@@ -251,7 +251,7 @@ describe("Anthropic prompt cache", () => {
     expect(calls).toEqual([
       {
         model: "claude-sonnet-5",
-        max_tokens: 1024,
+        max_tokens: 16_384,
         system: [{ type: "text", text: "Be brief.", cache_control: EPHEMERAL }],
         messages: [
           { role: "user", content: [{ type: "text", text: "hello", cache_control: EPHEMERAL }] },

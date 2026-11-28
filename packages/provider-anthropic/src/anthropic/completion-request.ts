@@ -7,6 +7,7 @@ import {
   type JsonObject,
   type Message as MessageType,
   type ModelCallOptions,
+  type ModelContextLimits,
   type ReasoningDetail,
   type ToolChoice,
   type ToolDefinition,
@@ -22,14 +23,12 @@ import {
   stringFrom,
   toolChoiceSummary,
 } from "@anvia/core/internal/provider";
-import type { AnthropicCompletionModelId } from "./models";
+import { type AnthropicCompletionModelId, anthropicDefaultMaxTokens } from "./models";
 import { type AnthropicPromptCacheOptions, withAnthropicPromptCache } from "./prompt-cache";
 
 export type AnthropicCreateParams = Record<string, unknown>;
 type AnthropicMessage = Record<string, unknown>;
 type AnthropicContentBlock = Record<string, unknown>;
-
-const DEFAULT_MAX_TOKENS = 1024;
 
 export function anthropicRequestOptions(options: ModelCallOptions | undefined): {
   signal?: AbortSignal | undefined;
@@ -42,6 +41,7 @@ export function toAnthropicMessagesParams(
   modelId: AnthropicCompletionModelId,
   request: CompletionRequest,
   promptCache?: AnthropicPromptCacheOptions | undefined,
+  contextLimits?: ModelContextLimits | undefined,
 ): AnthropicCreateParams {
   const messages = orderedRequestMessages(request);
   const system = systemFromMessages(request, messages);
@@ -54,10 +54,14 @@ export function toAnthropicMessagesParams(
   }
 
   const providerOptions = request.providerOptions ?? {};
+  const providerMaxTokens =
+    typeof providerOptions.max_tokens === "number" ? providerOptions.max_tokens : undefined;
+  const maxTokens =
+    request.maxTokens ?? providerMaxTokens ?? anthropicDefaultMaxTokens(modelId, contextLimits);
   const params: AnthropicCreateParams = {
     ...providerOptions,
     model: modelId,
-    max_tokens: request.maxTokens ?? DEFAULT_MAX_TOKENS,
+    max_tokens: maxTokens,
     messages: anthropicHistory(messages),
   };
 
@@ -69,6 +73,7 @@ export function toAnthropicMessagesParams(
   }
 
   delete params.tools;
+  delete params.stream;
 
   if (system !== undefined) {
     params.system = system;

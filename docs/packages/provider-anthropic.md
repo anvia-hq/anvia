@@ -38,6 +38,17 @@ const result = await agent.generate({ prompt: "Summarize Anvia in one sentence."
 if (result.type === "response") console.log(result.output);
 ```
 
+## Output Token Limits
+
+Anthropic's Messages API requires `max_tokens` on every request. When `maxTokens` is omitted,
+`@anvia/anthropic` defaults to `16384` tokens (capped by each model's known `maxOutputTokens` and
+non-streaming limit, or `4096` for unrecognized custom model IDs).
+
+When a non-streaming `completion()` or `agent.generate()` call requests a `maxTokens` value above
+`@anthropic-ai/sdk`'s non-streaming threshold (`21333` tokens, or `8192` for Opus 4/4.1 Vertex and
+Bedrock IDs), the adapter transparently streams the Messages API call under the hood and returns
+the validated, assembled `CompletionResponse`.
+
 ## Anthropic-Compatible APIs
 
 For APIs that expose an Anthropic-compatible surface, pass a custom `baseUrl`:

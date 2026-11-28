@@ -121,6 +121,14 @@ export function checkMemorySetup(options: MemoryCheckOptions = {}): MemoryCheckR
   };
 }
 
+export function supportsUnflaggedNodeSqlite(nodeVersion: string): boolean {
+  const [majorRaw, minorRaw] = nodeVersion.split(".");
+  const major = Number(majorRaw ?? 0);
+  const minor = Number(minorRaw ?? 0);
+
+  return (major === 22 && minor >= 13) || (major === 23 && minor >= 4) || major > 23;
+}
+
 function checkSqliteRuntime(): MemoryCheckItem {
   if ("bun" in process.versions) {
     return {
@@ -130,11 +138,7 @@ function checkSqliteRuntime(): MemoryCheckItem {
     };
   }
 
-  const [majorRaw, minorRaw] = process.versions.node.split(".");
-  const major = Number(majorRaw ?? 0);
-  const minor = Number(minorRaw ?? 0);
-
-  if (major > 22 || (major === 22 && minor >= 5)) {
+  if (supportsUnflaggedNodeSqlite(process.versions.node)) {
     return {
       id: "sqlite-runtime",
       status: "pass",
@@ -145,8 +149,8 @@ function checkSqliteRuntime(): MemoryCheckItem {
   return {
     id: "sqlite-runtime",
     status: "warn",
-    message: `Node.js v${process.versions.node} does not include built-in node:sqlite.`,
-    hint: "Use Node.js >= 22.5 or Bun for @anvia/memory-sqlite.",
+    message: `Node.js v${process.versions.node} does not expose node:sqlite without --experimental-sqlite.`,
+    hint: "Use Node.js >= 22.13 (or >= 23.4) or Bun for @anvia/memory-sqlite.",
   };
 }
 

@@ -129,6 +129,7 @@ export {
 } from "./domains/memory/catalog";
 export {
   checkMemorySetup,
+  supportsUnflaggedNodeSqlite,
   type MemoryCheckItem,
   type MemoryCheckOptions,
   type MemoryCheckReport,

@@ -103,9 +103,9 @@ behavior belongs in `packages/tool-studio`.
   runtime, streaming, UI messages, extractors, pipelines, evals, embeddings,
   loaders, MCP, memory, model listing, observability, redaction, skills, transcription,
   audio/image generation, and vector-store contracts.
-- `packages/cli`: CLI entrypoint for installing editable Anvia UI components into
-  React applications and scaffolding the bundled Agent Skills (`skills init`).
-  Its build bundles the `skills/` folder.
+- `packages/cli`: modular CLI and `@clack/prompts` wizards for the Anvia ecosystem
+  (session memory setup/diagnostics via `memory`, editable React UI components via
+  `ui`, and bundled Agent Skills via `skills`). Its build bundles the `skills/` folder.
 - `packages/client`: framework-neutral client protocol, transports, and UI
   message state for Anvia.
 - `packages/durable`: experimental durable agent execution, SQLite checkpoints,

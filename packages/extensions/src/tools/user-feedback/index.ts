@@ -13,7 +13,7 @@ export type UserFeedbackOptions = ToolkitOptions<UserFeedbackToolName> & {
 };
 
 const DEFAULT_INSTRUCTIONS =
-  "Use ask_user when you need the user to choose between options or supply missing information. Batch related questions into one call and offer 2-4 predefined choices when possible.";
+  "Use the question tool when you need the user to choose between options or supply missing information. Batch related questions into one call and offer 2-4 predefined choices when possible.";
 
 /**
  * Lets the agent pause and ask the user structured questions with predefined options.

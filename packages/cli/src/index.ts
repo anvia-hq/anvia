@@ -11,8 +11,10 @@ export {
   installPackages,
   packageExecCommand,
   packageInstallCommand,
+  resolvePackageCliEntry,
   type CommandInvocation,
 } from "./core/pkg-manager";
+export { normalizeProjectRelativePath } from "./core/paths";
 export {
   emptyPlanExecutionResult,
   evaluatePlan,
@@ -139,7 +141,6 @@ export { memoryDomain } from "./domains/memory/commands";
 export {
   buildDrizzleSchemaCliArgs,
   buildPrismaSchemaCliArgs,
-  resolvePackageCliEntry,
   runDrizzleSchemaCli,
   runPrismaSchemaCli,
   type DrizzleSchemaCliOptions,
@@ -156,7 +157,6 @@ export {
   hasDrizzleMemorySchema,
   hasPrisma7MemoryModels,
   hasPrisma8MemoryModels,
-  normalizeProjectRelativePath,
   validateEnvVarName,
   validatePrisma8ContractPath,
 } from "./domains/memory/detect";
@@ -166,5 +166,71 @@ export {
   renderSqliteGitignoreSection,
   type MemoryTemplateOptions,
 } from "./domains/memory/templates";
+
+export {
+  initSandbox,
+  missingSandboxPackages,
+  planSandboxInit,
+  type SandboxInitOptions,
+  type SandboxPlanResult,
+} from "./domains/sandbox/actions";
+export {
+  defaultSandboxHubPort,
+  defaultSandboxId,
+  defaultSandboxImage,
+  defaultSandboxVolume,
+  isSandboxMode,
+  isSandboxNetworkMode,
+  isSandboxPullPolicy,
+  isSandboxWorkspaceType,
+  sandboxModeCatalog,
+  sandboxModeNames,
+  sandboxNetworkModes,
+  sandboxPullPolicies,
+  sandboxWorkspaceTypes,
+  type SandboxMode,
+  type SandboxModeCatalogEntry,
+  type SandboxNetworkMode,
+  type SandboxPullPolicy,
+  type SandboxWorkspaceType,
+} from "./domains/sandbox/catalog";
+export {
+  checkSandboxSetup,
+  supportsSandboxNodeVersion,
+  type SandboxCheckItem,
+  type SandboxCheckOptions,
+  type SandboxCheckProbes,
+  type SandboxCheckReport,
+  type SandboxCheckStatus,
+} from "./domains/sandbox/check";
+export { sandboxDomain } from "./domains/sandbox/commands";
+export {
+  probeDockerCli,
+  probeDockerDaemon,
+  probeDockerImage,
+  resolveSandboxCliEntry,
+  runSandboxCreateImageCli,
+  type DockerProbeResult,
+  type SandboxImageCliOptions,
+} from "./domains/sandbox/delegate";
+export {
+  defaultSandboxHelperPath,
+  detectRecommendedSandboxMode,
+  detectSandboxImageManifests,
+  isSandboxInstalled,
+  normalizeSandboxOutputPath,
+  readSandboxEnvValues,
+  validateDockerImageRef,
+  validateDockerVolumeName,
+  validateHubPort,
+  validateSandboxId,
+} from "./domains/sandbox/detect";
+export {
+  renderRemoteSandboxEnvSection,
+  renderSandboxHelperFile,
+  sandboxEnvSectionEnd,
+  sandboxEnvSectionStart,
+  type SandboxTemplateOptions,
+} from "./domains/sandbox/templates";
 
 export { anviaCliDomains, cliPackageVersion, createAnviaCli, runCli } from "./program";

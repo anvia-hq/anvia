@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
 
+import { resolvePackageCliEntry } from "../../core/pkg-manager";
 import type { PrismaMajorVersion, SchemaPlacementMode } from "./catalog";
+
+export { resolvePackageCliEntry };
 
 export type DrizzleSchemaCliOptions = {
   cwd: string;
@@ -66,40 +67,6 @@ export function buildPrismaSchemaCliArgs(options: PrismaSchemaCliOptions): strin
   }
 
   return args;
-}
-
-/**
- * Walk upward from `cwd` looking for `node_modules/<packageName>/<relativeEntry>`
- * and return its realpath so symlinked pnpm installs satisfy `import.meta.url`
- * entrypoint guards in delegated package CLIs.
- */
-export function resolvePackageCliEntry(
-  cwd: string,
-  packageName: string,
-  relativeEntry: string,
-): string {
-  const segments = packageName.split("/");
-  let current = resolve(cwd);
-
-  while (true) {
-    const candidate = join(current, "node_modules", ...segments, relativeEntry);
-
-    if (existsSync(candidate)) {
-      return realpathSync(candidate);
-    }
-
-    const parent = dirname(current);
-
-    if (parent === current) {
-      break;
-    }
-
-    current = parent;
-  }
-
-  throw new Error(
-    `Could not locate ${packageName} in ${cwd} or its parent node_modules. Install it first or omit --no-install.`,
-  );
 }
 
 export function runDrizzleSchemaCli(options: DrizzleSchemaCliOptions): void {

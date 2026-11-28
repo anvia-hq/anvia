@@ -28,6 +28,21 @@ pnpm dlx @anvia/cli memory check
 `@anvia/memory-<backend>`, generates a typed `memory.ts` helper, patches `.gitignore` or
 `.env.example`, and delegates Drizzle/Prisma schema generation to the installed package.
 
+## Agent Sandboxes (`anvia sandbox`)
+
+```sh
+pnpm dlx @anvia/cli sandbox init
+pnpm dlx @anvia/cli sandbox init docker --image node:22-bookworm --approve-exec
+pnpm dlx @anvia/cli sandbox init remote --desktop
+pnpm dlx @anvia/cli sandbox create-image
+pnpm dlx @anvia/cli sandbox check
+```
+
+`sandbox init` installs `@anvia/sandbox`, generates a typed `sandbox.ts` helper for local Docker
+(`DockerSandboxClient`) or remote daemons (`RemoteSandboxHub` + optional `desktopToolkit`), and
+patches `.env.example` for remote mode. `sandbox create-image` delegates to `@anvia/sandbox`'s
+custom Dockerfile/context builder, and `sandbox check` verifies Docker or remote env readiness.
+
 ## Agent Skills (`anvia skills`)
 
 ```sh

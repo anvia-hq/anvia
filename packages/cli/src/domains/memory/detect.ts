@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join } from "node:path";
 
+import { normalizeProjectRelativePath } from "../../core/paths";
 import type { ProjectContext } from "../../core/types";
 import {
   memoryBackendCatalog,
@@ -8,6 +9,8 @@ import {
   type MemoryBackendName,
   type PrismaMajorVersion,
 } from "./catalog";
+
+export { normalizeProjectRelativePath };
 
 const drizzleConfigNames = [
   "drizzle.config.ts",
@@ -203,32 +206,6 @@ export function hasPrisma8MemoryModels(content: string): boolean {
     content.includes("@anvia/memory-prisma") ||
     /\bmodel\s+AgentMemorySession\b/.test(content)
   );
-}
-
-/**
- * Validate and normalize a project-relative file path so generated files and
- * schema paths cannot escape `cwd`.
- */
-export function normalizeProjectRelativePath(cwd: string, rawPath: string, label: string): string {
-  const trimmed = rawPath.trim();
-
-  if (trimmed.length === 0) {
-    throw new Error(`${label} must be a non-empty relative path inside the project.`);
-  }
-
-  if (isAbsolute(trimmed)) {
-    throw new Error(`${label} "${rawPath}" must be a relative path inside the project.`);
-  }
-
-  const root = resolve(cwd);
-  const resolved = resolve(root, trimmed);
-  const rel = relative(root, resolved);
-
-  if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    throw new Error(`${label} "${rawPath}" must resolve inside the project directory.`);
-  }
-
-  return rel.split(sep).join("/");
 }
 
 export function validatePrisma8ContractPath(cwd: string, rawPath: string): string {

@@ -95,6 +95,10 @@
       "types": "./dist/tools/web-crawl/index.d.ts",
       "import": "./dist/tools/web-crawl/index.js"
     },
+    "./tools/twelve-data": {
+      "types": "./dist/tools/twelve-data/index.d.ts",
+      "import": "./dist/tools/twelve-data/index.js"
+    },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",
       "import": "./dist/guardrails/index.js"

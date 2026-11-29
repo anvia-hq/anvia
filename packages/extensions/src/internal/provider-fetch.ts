@@ -72,7 +72,8 @@ export async function providerFetchJson(options: ProviderFetchOptions): Promise<
   }
 }
 
-async function readBoundedText(
+/** Reads a response body as text, failing once it grows past `maxBytes` or `signal` aborts. */
+export async function readBoundedText(
   response: Response,
   maxBytes: number,
   signal: AbortSignal,

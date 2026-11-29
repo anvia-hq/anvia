@@ -57,12 +57,12 @@ export function createExaClient(options: ExaClientOptions): ExaClient {
   return {
     async call(request) {
       const api = request.api ?? "main";
-      const root =
-        api === "team"
-          ? options.teamBaseUrl
-          : api === "websets"
-            ? `${options.baseUrl}/websets/v0`
-            : options.baseUrl;
+      const roots: Record<ExaApi, string> = {
+        main: options.baseUrl,
+        websets: `${options.baseUrl}/websets/v0`,
+        team: options.teamBaseUrl,
+      };
+      const root = roots[api];
       const path = request.path.map((segment) => encodeURIComponent(segment)).join("/");
       const query = serializeQuery(request.query);
       const url = `${root}/${path}${query}`;

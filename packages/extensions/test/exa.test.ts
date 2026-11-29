@@ -50,12 +50,10 @@ describe("exaTools endpoint coverage", () => {
 
     expect(kit.tools.map((t) => t.name).sort()).toEqual(
       [
-        // Search, Contents, Answer, Find Similar
         "search",
         "get_contents",
         "answer",
         "find_similar",
-        // Monitors
         "create_monitor",
         "list_monitors",
         "get_monitor",
@@ -65,7 +63,6 @@ describe("exaTools endpoint coverage", () => {
         "batch_monitors",
         "list_monitor_runs",
         "get_monitor_run",
-        // Agent
         "create_agent_run",
         "list_agent_runs",
         "get_agent_run",
@@ -73,13 +70,11 @@ describe("exaTools endpoint coverage", () => {
         "stop_agent_run",
         "delete_agent_run",
         "list_agent_run_events",
-        // Batches
         "create_batch",
         "list_batches",
         "get_batch",
         "cancel_batch",
         "delete_batch",
-        // Websets
         "create_webset",
         "list_websets",
         "get_webset",
@@ -381,7 +376,6 @@ describe("exaTools endpoint coverage", () => {
       ["get_team_credits", {}, "GET", "https://admin.test/team/credits"],
     ];
 
-    // The team-management create/rotate handlers need a key in the response.
     const { tool: teamTool, calls: teamCalls } = setup(
       () => ({ body: { apiKey: { publicId: "pub", secret: "sk-new" } } }),
       { teamManagement: { baseUrl: "https://admin.test/team", onSecret: () => undefined } },

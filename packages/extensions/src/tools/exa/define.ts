@@ -1,6 +1,6 @@
 import { createTool, type AnyTool } from "@anvia/core/tool";
 import { z } from "zod";
-import type { ExaClient, ExaRequest } from "./client";
+import type { ExaClient } from "./client";
 import type { ExaToolName } from "./types";
 
 export type ExaToolContext = {
@@ -25,7 +25,7 @@ export function exaTool<Schema extends z.ZodObject>(
     name: definition.name,
     description: definition.description,
     inputSchema: definition.inputSchema,
-    ...(definition.requiresApproval === true ? { requiresApproval: true } : {}),
+    requiresApproval: definition.requiresApproval,
     handler: (args: z.output<Schema>, context) => definition.run(args, context?.abortSignal),
   });
 }
@@ -33,8 +33,4 @@ export function exaTool<Schema extends z.ZodObject>(
 /** Removes undefined values so optional tool arguments are not sent to Exa as null. */
 export function compact<T extends Record<string, unknown>>(value: T): Partial<T> {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
-}
-
-export function request(call: ExaRequest, abortSignal: AbortSignal | undefined): ExaRequest {
-  return { ...call, abortSignal };
 }

@@ -215,8 +215,6 @@ export const idSchema = (what: string) => z.string().min(1).describe(`The ${what
 
 export const jsonSchemaObject = jsonObject;
 
-// Websets
-
 export const entitySchema = z
   .union([
     z.object({ type: z.enum(["company", "person", "article", "research_paper"]) }),

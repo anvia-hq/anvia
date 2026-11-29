@@ -4,7 +4,6 @@ import { compact, exaTool, type ExaToolContext } from "./define";
 import {
   cadenceSchema,
   createEnrichmentFields,
-  criteriaSchema,
   cursorSchema,
   entitySchema,
   enrichmentFormat,
@@ -28,7 +27,6 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
   const api = "websets" as const;
 
   return [
-    // Websets
     exaTool({
       name: "create_webset",
       description:
@@ -158,7 +156,6 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         }),
     }),
 
-    // Items
     exaTool({
       name: "list_webset_items",
       description: "Exa Websets (GET /v0/websets/{webset}/items): list a Webset's Items.",
@@ -193,7 +190,6 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         }),
     }),
 
-    // Searches
     exaTool({
       name: "create_webset_search",
       description:
@@ -241,7 +237,6 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         }),
     }),
 
-    // Enrichments
     exaTool({
       name: "create_webset_enrichment",
       description:
@@ -317,7 +312,6 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         }),
     }),
 
-    // Imports
     exaTool({
       name: "create_import",
       description:
@@ -384,7 +378,6 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         client.call({ api, method: "DELETE", path: ["imports", id], abortSignal }),
     }),
 
-    // Websets monitors
     exaTool({
       name: "create_websets_monitor",
       description:
@@ -465,7 +458,6 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         client.call({ api, method: "GET", path: ["monitors", monitor, "runs", id], abortSignal }),
     }),
 
-    // Webhooks
     exaTool({
       name: "create_webhook",
       description:
@@ -548,7 +540,6 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         client.call({ api, method: "GET", path: ["webhooks", id, "attempts"], query, abortSignal }),
     }),
 
-    // Events and team
     exaTool({
       name: "list_events",
       description: "Exa Websets (GET /v0/events): list events that occurred in the system.",

@@ -11,6 +11,8 @@ export type ProviderFetchOptions = {
   abortSignal?: AbortSignal | undefined;
   /** Secret values scrubbed from any error text. */
   secrets?: readonly string[] | undefined;
+  /** `"text"` returns the raw body string instead of parsing JSON. Default `"json"`. */
+  responseType?: "json" | "text" | undefined;
 };
 
 /**
@@ -59,6 +61,8 @@ export async function providerFetchJson(options: ProviderFetchOptions): Promise<
         ),
       );
     }
+
+    if (options.responseType === "text") return text;
 
     if (text.trim().length === 0) return undefined;
 

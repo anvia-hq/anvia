@@ -173,7 +173,7 @@ export function searchTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         for (const url of args.urls ?? []) await assertUrl(url);
 
         for (const id of args.ids ?? []) {
-          if (URL_SCHEME.test(id)) await assertUrl(id);
+          await assertUrl(URL_SCHEME.test(id) ? id : `https://${id}`);
         }
 
         return client.call({

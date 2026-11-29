@@ -527,6 +527,23 @@ describe("exaTools URL policy", () => {
 
     await tool("get_contents").call({ ids: ["https://example.com/page"] });
     expect(calls).toHaveLength(2);
+
+    await expect(tool("get_contents").call({ ids: ["localhost/admin"] })).rejects.toThrow(
+      /private/,
+    );
+    expect(calls).toHaveLength(2);
+  });
+
+  it("applies allowedHosts to scheme-less ids", async () => {
+    const { tool, fetchMock } = setup(undefined, { allowedHosts: ["docs.anvia.dev"] });
+
+    await expect(tool("get_contents").call({ ids: ["internal.example.com/page"] })).rejects.toThrow(
+      /allowedHosts/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await tool("get_contents").call({ ids: ["docs.anvia.dev/page"] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("checks webhook target URLs", async () => {

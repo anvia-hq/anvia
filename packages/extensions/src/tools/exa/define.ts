@@ -1,4 +1,4 @@
-import { createTool, type AnyTool } from "@anvia/core/tool";
+import { createTool, type AnyTool, type ToolCallContext } from "@anvia/core/tool";
 import { z } from "zod";
 import type { ExaClient } from "./client";
 import type { ExaToolName } from "./types";
@@ -21,13 +21,19 @@ type ExaToolDefinition<Schema extends z.ZodObject> = {
 export function exaTool<Schema extends z.ZodObject>(
   definition: ExaToolDefinition<Schema>,
 ): AnyTool {
-  return createTool({
+  const base = {
     name: definition.name,
     description: definition.description,
     inputSchema: definition.inputSchema,
-    requiresApproval: definition.requiresApproval,
-    handler: (args: z.output<Schema>, context) => definition.run(args, context?.abortSignal),
-  });
+    handler: (args: z.output<Schema>, context: ToolCallContext) =>
+      definition.run(args, context?.abortSignal),
+  };
+
+  if (definition.requiresApproval === true) {
+    return createTool({ ...base, requiresApproval: true });
+  }
+
+  return createTool(base);
 }
 
 /** Removes undefined values so optional tool arguments are not sent to Exa as null. */

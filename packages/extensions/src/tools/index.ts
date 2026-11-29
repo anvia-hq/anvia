@@ -2,6 +2,7 @@ export * from "./cache";
 export * from "./code-interpreter/index";
 export * from "./datetime/index";
 export * from "./email/index";
+export * from "./exa/index";
 export * from "./fs/index";
 export * from "./git/index";
 export * from "./http/index";

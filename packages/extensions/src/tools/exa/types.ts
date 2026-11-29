@@ -104,6 +104,14 @@ export type ExaApiKeySecretEvent = {
   secret: string;
 };
 
+export type ExaWebhookSecretEvent = {
+  operation: "create_webhook" | "create_monitor";
+  /** Identifier of the new webhook or monitor (safe to show). */
+  id: string;
+  /** The signing secret used to verify deliveries. It is never returned to the model. */
+  secret: string;
+};
+
 export type ExaTeamManagementOptions = {
   /** Team Management service key. Defaults to the toolkit `apiKey`. */
   apiKey?: string | undefined;
@@ -130,6 +138,11 @@ export type ExaToolsOptions = ToolkitOptions<ExaToolName> &
     maxFieldChars?: number | undefined;
     /** Custom fetch implementation (useful for testing). */
     fetch?: typeof globalThis.fetch | undefined;
+    /**
+     * Receives the signing secret of a webhook or monitor created by the model. Exa returns it only
+     * once and it is never put in a tool result; without this callback it is discarded.
+     */
+    onWebhookSecret?: ((event: ExaWebhookSecretEvent) => void | Promise<void>) | undefined;
     /** Opt in to the Team Management API (API keys, usage, credits). */
     teamManagement?: ExaTeamManagementOptions | undefined;
   };

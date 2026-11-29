@@ -1,6 +1,6 @@
 import type { AnyTool } from "@anvia/core/tool";
 import { z } from "zod";
-import { compact, exaTool, type ExaToolContext } from "./define";
+import { compact, deliverSecret, exaTool, type ExaToolContext } from "./define";
 import { idSchema, isoDate } from "./schemas";
 import type { ExaTeamManagementOptions } from "./types";
 
@@ -55,8 +55,15 @@ export function teamTools({ client }: ExaToolContext, team: ExaTeamManagementOpt
             path: ["api-keys"],
             body: compact(args),
             redactKeys: SECRET_KEYS,
-            inspect: (response) =>
-              onSecret({ operation: "create_api_key", ...readNewKey(response) }),
+            inspect: (response) => {
+              const key = readNewKey(response);
+
+              return deliverSecret(
+                onSecret,
+                { operation: "create_api_key", ...key },
+                `API key "${key.publicId}" was created`,
+              );
+            },
             abortSignal,
           }),
       }),
@@ -144,8 +151,15 @@ export function teamTools({ client }: ExaToolContext, team: ExaTeamManagementOpt
             path: ["api-keys", id, "rotate"],
             body: compact(body),
             redactKeys: SECRET_KEYS,
-            inspect: (response) =>
-              onSecret({ operation: "rotate_api_key", ...readNewKey(response) }),
+            inspect: (response) => {
+              const key = readNewKey(response);
+
+              return deliverSecret(
+                onSecret,
+                { operation: "rotate_api_key", ...key },
+                `API key "${key.publicId}" was rotated`,
+              );
+            },
             abortSignal,
           }),
       }),

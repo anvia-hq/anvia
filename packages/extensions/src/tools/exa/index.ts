@@ -19,6 +19,7 @@ export type {
   ExaTeamManagementToolName,
   ExaToolName,
   ExaToolsOptions,
+  ExaWebhookSecretEvent,
   ExaWebsetsToolName,
 } from "./types";
 
@@ -96,6 +97,7 @@ export function exaTools(options: ExaToolsOptions): Toolkit {
     assertUrl: async (url) => {
       await assertSafeUrl(url, safetyOptions);
     },
+    onWebhookSecret: options.onWebhookSecret,
   };
 
   const tools: AnyTool[] = [

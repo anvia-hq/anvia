@@ -1,6 +1,6 @@
 import type { AnyTool } from "@anvia/core/tool";
 import { z } from "zod";
-import { compact, exaTool, type ExaToolContext } from "./define";
+import { compact, deliverSecret, exaTool, type ExaToolContext } from "./define";
 import {
   cursorSchema,
   domainList,
@@ -70,12 +70,12 @@ const monitorWebhook = z.object({
 const monitorStatus = z.enum(["active", "paused", "disabled"]);
 const monitorId = z.object({ id: idSchema("monitor ID") });
 
-export function monitorTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
+export function monitorTools({ client, assertUrl, onWebhookSecret }: ExaToolContext): AnyTool[] {
   return [
     exaTool({
       name: "create_monitor",
       description:
-        "Exa Monitors (POST /monitors): create a monitor that runs a search on a schedule and sends only new results to your webhook. Requires approval by default because it delivers data to an external URL.",
+        "Exa Monitors (POST /monitors): create a monitor that runs a search on a schedule and sends only new results to your webhook. The webhook signing secret is shown by Exa only once and is delivered to the host application, not returned here. Requires approval by default because it delivers data to an external URL.",
       requiresApproval: true,
       inputSchema: z.object({
         name: z.string().optional().describe("An optional name for the monitor."),
@@ -92,6 +92,24 @@ export function monitorTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
           method: "POST",
           path: ["monitors"],
           body: compact(args),
+          redactKeys: ["webhookSecret"],
+          inspect: (response) => {
+            const { id, webhookSecret } = response as { id?: unknown; webhookSecret?: unknown };
+
+            if (
+              onWebhookSecret === undefined ||
+              typeof id !== "string" ||
+              typeof webhookSecret !== "string"
+            ) {
+              return;
+            }
+
+            return deliverSecret(
+              onWebhookSecret,
+              { operation: "create_monitor", id, secret: webhookSecret },
+              `Monitor "${id}" was created`,
+            );
+          },
           abortSignal,
         });
       },

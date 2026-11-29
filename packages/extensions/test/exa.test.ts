@@ -739,6 +739,94 @@ describe("exaTools Team Management", () => {
   });
 });
 
+describe("exaTools one-time secrets", () => {
+  it("delivers webhook and monitor signing secrets to onWebhookSecret, not the model", async () => {
+    const onWebhookSecret = vi.fn();
+    const hook = setup(
+      () => ({ body: { id: "wh_1", url: "https://example.com/h", secret: "whsec_1" } }),
+      {
+        onWebhookSecret,
+      },
+    );
+
+    const webhook = await hook.tool("create_webhook").call({
+      events: ["webset.idle"],
+      url: "https://example.com/h",
+    });
+
+    expect(onWebhookSecret).toHaveBeenCalledWith({
+      operation: "create_webhook",
+      id: "wh_1",
+      secret: "whsec_1",
+    });
+    expect(JSON.stringify(webhook)).not.toContain("whsec_1");
+
+    const monitor = setup(() => ({ body: { id: "mon_1", webhookSecret: "whsec_2" } }), {
+      onWebhookSecret,
+    });
+    const created = await monitor.tool("create_monitor").call({
+      search: { query: "q" },
+      webhook: { url: "https://example.com/h" },
+    });
+
+    expect(onWebhookSecret).toHaveBeenLastCalledWith({
+      operation: "create_monitor",
+      id: "mon_1",
+      secret: "whsec_2",
+    });
+    expect(JSON.stringify(created)).not.toContain("whsec_2");
+  });
+
+  it("drops the secret when no callback is configured", async () => {
+    const { tool } = setup(() => ({ body: { id: "wh_1", secret: "whsec_1" } }));
+
+    expect(
+      JSON.stringify(
+        await tool("create_webhook").call({
+          events: ["webset.idle"],
+          url: "https://example.com/h",
+        }),
+      ),
+    ).not.toContain("whsec_1");
+  });
+
+  it("reports the created resource id, without the secret, when delivery fails", async () => {
+    const { tool } = setup(() => ({ body: { id: "wh_9", secret: "whsec_9" } }), {
+      onWebhookSecret: () => {
+        throw new Error("vault down whsec_9");
+      },
+    });
+
+    const error = await Promise.resolve(
+      tool("create_webhook").call({ events: ["webset.idle"], url: "https://example.com/h" }),
+    ).then(
+      () => undefined,
+      (e: Error) => e,
+    );
+
+    expect(error?.message).toMatch(/wh_9.*was created/);
+    expect(error?.message).not.toContain("whsec_9");
+  });
+
+  it("reports the key id, without the secret, when API key delivery fails", async () => {
+    const { tool } = setup(() => ({ body: { apiKey: { publicId: "pub_9", secret: "sk-9" } } }), {
+      teamManagement: {
+        onSecret: () => {
+          throw new Error("disk full sk-9");
+        },
+      },
+    });
+
+    const error = await Promise.resolve(tool("create_api_key").call({ name: "k" })).then(
+      () => undefined,
+      (e: Error) => e,
+    );
+
+    expect(error?.message).toMatch(/pub_9.*was created/);
+    expect(error?.message).not.toContain("sk-9");
+  });
+});
+
 describe("exaTools safety", () => {
   it("scrubs the API key from errors", async () => {
     const { tool } = setup(() => ({

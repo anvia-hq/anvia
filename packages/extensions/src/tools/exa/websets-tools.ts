@@ -1,6 +1,6 @@
 import type { AnyTool } from "@anvia/core/tool";
 import { z } from "zod";
-import { compact, exaTool, type ExaToolContext } from "./define";
+import { compact, deliverSecret, exaTool, type ExaToolContext } from "./define";
 import {
   cadenceSchema,
   createEnrichmentFields,
@@ -13,6 +13,7 @@ import {
   isoDate,
   limitSchema,
   metadataSchema,
+  sourceRef,
   webhookEvents,
   websetSearchFields,
   websetsMonitorBehavior,
@@ -21,9 +22,7 @@ import {
 const websetRef = idSchema("id or externalId of the Webset");
 const itemId = idSchema("id of the Webset Item");
 
-const sourceRef = z.object({ source: z.enum(["import", "webset"]), id: z.string().min(1) });
-
-export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
+export function websetsTools({ client, assertUrl, onWebhookSecret }: ExaToolContext): AnyTool[] {
   const api = "websets" as const;
 
   return [
@@ -461,7 +460,7 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
     exaTool({
       name: "create_webhook",
       description:
-        "Exa Websets (POST /v0/webhooks): create a Webhook that delivers the selected events to your URL. The response includes the signing `secret`, shown only once. Requires approval by default because it delivers data to an external URL.",
+        "Exa Websets (POST /v0/webhooks): create a Webhook that delivers the selected events to your URL. The signing secret is shown by Exa only once and is delivered to the host application, not returned here. Requires approval by default because it delivers data to an external URL.",
       requiresApproval: true,
       inputSchema: z.object({
         events: z
@@ -475,7 +474,31 @@ export function websetsTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
       run: async (args, abortSignal) => {
         await assertUrl(args.url);
 
-        return client.call({ api, method: "POST", path: ["webhooks"], body: args, abortSignal });
+        return client.call({
+          api,
+          method: "POST",
+          path: ["webhooks"],
+          body: args,
+          redactKeys: ["secret"],
+          inspect: (response) => {
+            const { id, secret } = response as { id?: unknown; secret?: unknown };
+
+            if (
+              onWebhookSecret === undefined ||
+              typeof id !== "string" ||
+              typeof secret !== "string"
+            ) {
+              return;
+            }
+
+            return deliverSecret(
+              onWebhookSecret,
+              { operation: "create_webhook", id, secret },
+              `Webhook "${id}" was created`,
+            );
+          },
+          abortSignal,
+        });
       },
     }),
     exaTool({

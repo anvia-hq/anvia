@@ -237,7 +237,7 @@ export const criteriaSchema = z
   .max(5)
   .describe("Criteria every Item is evaluated against. Generated from the query when omitted.");
 
-const sourceRef = z.object({
+export const sourceRef = z.object({
   source: z.enum(["import", "webset"]),
   id: z.string().min(1).describe("The ID of the source."),
 });

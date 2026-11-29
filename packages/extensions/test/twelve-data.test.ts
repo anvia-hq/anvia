@@ -450,6 +450,30 @@ describe("twelveData toolkit", () => {
     expect(result.truncated).toHaveLength(1);
   });
 
+  it("ignores lists inside cut items when shrinking and reporting", async () => {
+    const sections = Array.from({ length: 6 }, (_, index) => ({
+      name: `s${index}`,
+      rows: Array.from({ length: 8 }, (_unused, row) => ({ row, pad: "x".repeat(30) })),
+    }));
+    const kit = twelveData({
+      apiKey: API_KEY,
+      maxPoints: 6,
+      maxChars: 900,
+      fetch: mockFetch(() => jsonResponse({ sections })),
+    });
+
+    const result = (await callTool(kit, "time_series", { symbol: "AAPL", interval: "1day" })) as {
+      sections: { rows: unknown[] }[];
+      truncated: { path: string; total: number; returned: number }[];
+    };
+    const shown = result.sections.reduce((sum, section) => sum + section.rows.length, 0);
+    const rowsReport = result.truncated.find((entry) => entry.path === "sections[].rows");
+
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(900);
+    expect(rowsReport?.returned).toBe(shown);
+    expect(rowsReport?.total).toBe(result.sections.length * 8);
+  });
+
   it("asks the API for at most maxPoints records from unbounded catalogs", async () => {
     const outputsizes: (string | null)[] = [];
     const kit = twelveData({

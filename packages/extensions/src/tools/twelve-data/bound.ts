@@ -18,6 +18,26 @@ export type TruncatedList = {
   returned: number;
 };
 
+type ListEntry = {
+  path: string;
+  items: unknown[];
+  /** The list item that contains this list, when it is nested inside another list. */
+  owner: { list: ListEntry; index: number } | undefined;
+};
+
+/** A list is live while every list item that contains it is still in the output. */
+function isLive(entry: ListEntry): boolean {
+  let owner = entry.owner;
+
+  while (owner !== undefined) {
+    if (owner.index >= owner.list.items.length) return false;
+
+    owner = owner.list.owner;
+  }
+
+  return true;
+}
+
 const MAX_DEPTH = 5;
 const MAX_SHRINK_ROUNDS = 64;
 
@@ -32,10 +52,15 @@ export function boundResponse(
   value: unknown,
   options: { maxPoints: number; maxChars: number },
 ): unknown {
-  const lists: { path: string; items: unknown[] }[] = [];
+  const lists: ListEntry[] = [];
   const totals = new Map<unknown[], number>();
 
-  const visit = (node: unknown, path: string, depth: number): void => {
+  const visit = (
+    node: unknown,
+    path: string,
+    depth: number,
+    owner?: { list: ListEntry; index: number },
+  ): void => {
     if (depth > MAX_DEPTH || typeof node !== "object" || node === null) return;
 
     if (Array.isArray(node)) {
@@ -43,15 +68,17 @@ export function boundResponse(
 
       if (node.length > options.maxPoints) node.length = options.maxPoints;
 
-      lists.push({ path, items: node });
+      const entry: ListEntry = { path, items: node, owner };
 
-      for (const item of node) visit(item, `${path}[]`, depth + 1);
+      lists.push(entry);
+
+      node.forEach((item, index) => visit(item, `${path}[]`, depth + 1, { list: entry, index }));
 
       return;
     }
 
     for (const [key, child] of Object.entries(node)) {
-      visit(child, path === "" ? key : `${path}.${key}`, depth + 1);
+      visit(child, path === "" ? key : `${path}.${key}`, depth + 1, owner);
     }
   };
 
@@ -60,7 +87,7 @@ export function boundResponse(
   const build = (): unknown => {
     const byPath = new Map<string, TruncatedList>();
 
-    for (const list of lists) {
+    for (const list of lists.filter(isLive)) {
       const total = totals.get(list.items) ?? list.items.length;
       const path = list.path === "" ? "(root)" : list.path;
       const entry = byPath.get(path) ?? { path, total: 0, returned: 0 };
@@ -82,10 +109,12 @@ export function boundResponse(
     round < MAX_SHRINK_ROUNDS && (JSON.stringify(result)?.length ?? 0) > options.maxChars;
     round++
   ) {
-    const largest = lists.reduce<{ path: string; items: unknown[] } | undefined>(
-      (best, list) => (best === undefined || list.items.length > best.items.length ? list : best),
-      undefined,
-    );
+    const largest = lists
+      .filter(isLive)
+      .reduce<ListEntry | undefined>(
+        (best, list) => (best === undefined || list.items.length > best.items.length ? list : best),
+        undefined,
+      );
 
     if (largest === undefined || largest.items.length <= 1) break;
 

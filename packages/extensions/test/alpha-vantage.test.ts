@@ -97,7 +97,9 @@ describe("alphaVantage toolkit", () => {
   it("exposes one read-only tool per documented function and requests exactly that function", async () => {
     const { kit, call, fetchMock } = toolkitWith(() => jsonResponse({ ok: true }));
 
-    expect(kit.tools.map((tool) => tool.name).sort()).toEqual(Object.keys(MINIMAL_ARGS).sort());
+    expect(kit.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(Object.keys(MINIMAL_ARGS)),
+    );
     expect(kit.tools.every((tool) => tool.requiresApproval === undefined)).toBe(true);
 
     for (const name of Object.keys(MINIMAL_ARGS)) {

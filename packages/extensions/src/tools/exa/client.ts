@@ -63,7 +63,7 @@ export function createExaClient(options: ExaClientOptions): ExaClient {
         team: options.teamBaseUrl,
       };
       const root = roots[api];
-      const path = request.path.map((segment) => encodeURIComponent(segment)).join("/");
+      const path = request.path.map(encodePathSegment).join("/");
       const query = serializeQuery(request.query);
       const url = `${root}/${path}${query}`;
       const headers: Record<string, string> = {
@@ -101,6 +101,14 @@ export function createExaClient(options: ExaClientOptions): ExaClient {
       });
     },
   };
+}
+
+function encodePathSegment(segment: string): string {
+  if (segment === "." || segment === ".." || segment.length === 0) {
+    throw new Error('Invalid Exa resource id: it must not be empty, ".", or "..".');
+  }
+
+  return encodeURIComponent(segment);
 }
 
 function serializeQuery(query: Record<string, unknown> | undefined): string {

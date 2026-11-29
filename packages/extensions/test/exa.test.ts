@@ -617,6 +617,20 @@ describe("exaTools Agent, Batch and Websets requests", () => {
     expect(calls[4]!.body).toEqual({ search: { query: "q" } });
   });
 
+  it("rejects ids that would escape their endpoint path", async () => {
+    const { tool, fetchMock } = setup();
+
+    await expect(tool("delete_monitor").call({ id: ".." })).rejects.toThrow(
+      /Invalid Exa resource id/,
+    );
+    await expect(tool("get_webset_item").call({ webset: "w1", id: "." })).rejects.toThrow(
+      /Invalid Exa resource id/,
+    );
+    await expect(tool("get_webset").call({ id: "a/../b" })).resolves.toBeDefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://exa.test/websets/v0/websets/a%2F..%2Fb");
+  });
+
   it("maps create_webset arguments straight onto the Websets body", async () => {
     const { tool, calls } = setup();
 

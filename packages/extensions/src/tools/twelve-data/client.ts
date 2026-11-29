@@ -167,19 +167,24 @@ function interpretResponse(
 function errorFor(code: number, message: string, response: Response): TwelveDataError {
   const retryAfter = Number(response.headers.get("retry-after"));
   const retryAfterSeconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined;
-  const guidance =
-    code === 429
-      ? ` Twelve Data counts API credits per minute: wait about ${retryAfterSeconds ?? 60} seconds before retrying, or make fewer and smaller requests.`
-      : code === 401
-        ? " Check the configured API key."
-        : code === 403
-          ? " The API key's plan does not include this data."
-          : "";
+  const guidance = guidanceFor(code, retryAfterSeconds);
 
   return new TwelveDataError(`Twelve Data error ${code}: ${message}${guidance}`, {
     code,
     retryAfterSeconds,
   });
+}
+
+function guidanceFor(code: number, retryAfterSeconds: number | undefined): string {
+  if (code === 429) {
+    return ` Twelve Data counts API credits per minute: wait about ${retryAfterSeconds ?? 60} seconds before retrying, or make fewer and smaller requests.`;
+  }
+
+  if (code === 401) return " Check the configured API key.";
+
+  if (code === 403) return " The API key's plan may not include this data.";
+
+  return "";
 }
 
 function parseBaseUrl(raw: string): string {

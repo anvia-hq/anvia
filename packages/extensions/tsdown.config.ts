@@ -35,6 +35,7 @@ export default defineConfig([
       "src/tools/code-interpreter/index.ts",
       "src/tools/email/index.ts",
       "src/tools/web-crawl/index.ts",
+      "src/tools/twelve-data/index.ts",
       "src/guardrails/index.ts",
       "src/middlewares/index.ts",
       "src/hooks/index.ts",

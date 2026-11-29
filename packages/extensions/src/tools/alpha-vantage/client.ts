@@ -1,15 +1,29 @@
 import { providerFetchJson } from "../../internal/provider-fetch";
 import { parseHttpUrl } from "../../internal/url-safety";
+import { boundJson } from "./bound";
 
 export const ALPHA_VANTAGE_DEFAULT_BASE_URL = "https://www.alphavantage.co";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_BYTES = 10_000_000;
+const DEFAULT_MAX_CHARS = 24_000;
 
-export type AlphaVantageParams = Record<string, string | number | boolean | undefined>;
+/**
+ * Query parameters. `undefined` values are omitted; an array repeats the key
+ * (`RANGE=2023-07-01&RANGE=2023-08-31`, which the analytics endpoints need).
+ */
+export type AlphaVantageParams = Record<
+  string,
+  string | number | boolean | readonly string[] | undefined
+>;
 
 export type AlphaVantageRequestOptions = {
   abortSignal?: AbortSignal | undefined;
+  /**
+   * Reshapes the parsed body (for example, keeps the newest N points of a time series) before the
+   * client's final `maxChars` bound is applied.
+   */
+  transform?: ((body: unknown) => unknown) | undefined;
 };
 
 /**
@@ -22,7 +36,8 @@ export type AlphaVantageClient = {
    * Calls `GET {baseUrl}/query` and returns the parsed body: JSON for most functions, and
    * `{ columns, rows }` for the CSV-only functions (listing status and the calendars).
    * `undefined` parameters are omitted. Throws on HTTP errors, rate-limit notices, premium notices,
-   * and `Error Message` bodies; the API key is scrubbed from every error.
+   * and `Error Message` bodies; the API key is scrubbed from every error. The result is bounded
+   * to `maxChars` of JSON: the largest lists are halved and `truncated: true` is set.
    */
   request(params: AlphaVantageParams, options?: AlphaVantageRequestOptions): Promise<unknown>;
 };
@@ -35,6 +50,8 @@ export type AlphaVantageClientOptions = {
   timeoutMs?: number | undefined;
   /** Maximum response bytes read from the network. Default 10_000_000. */
   maxBytes?: number | undefined;
+  /** Maximum characters of JSON returned from a request. Default 24_000. */
+  maxChars?: number | undefined;
   /** Custom fetch implementation (useful for testing). */
   fetch?: typeof globalThis.fetch | undefined;
 };
@@ -64,6 +81,12 @@ export function createAlphaVantageClient(options: AlphaVantageClientOptions): Al
     throw new RangeError("alphaVantage maxBytes must be a positive safe integer.");
   }
 
+  const maxChars = options.maxChars ?? DEFAULT_MAX_CHARS;
+
+  if (!Number.isSafeInteger(maxChars) || maxChars < 1_000) {
+    throw new RangeError("alphaVantage maxChars must be a safe integer >= 1000.");
+  }
+
   const secrets = [apiKey, encodeURIComponent(apiKey)];
   const scrub = (text: string): string => {
     let result = text;
@@ -79,7 +102,11 @@ export function createAlphaVantageClient(options: AlphaVantageClientOptions): Al
       for (const [key, value] of Object.entries(params)) {
         if (value === undefined || key === "apikey") continue;
 
-        url.searchParams.set(key, String(value));
+        if (typeof value === "object") {
+          for (const item of value) url.searchParams.append(key, item);
+        } else {
+          url.searchParams.set(key, String(value));
+        }
       }
 
       url.searchParams.set("apikey", apiKey);
@@ -102,7 +129,8 @@ export function createAlphaVantageClient(options: AlphaVantageClientOptions): Al
         throw new Error(scrub(error instanceof Error ? error.message : String(error)));
       }
 
-      return parseAlphaVantageBody(scrub(text));
+      const body = parseAlphaVantageBody(scrub(text));
+      return boundJson(requestOptions?.transform ? requestOptions.transform(body) : body, maxChars);
     },
   };
 }

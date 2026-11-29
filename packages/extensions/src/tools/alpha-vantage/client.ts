@@ -135,6 +135,8 @@ export function createAlphaVantageClient(options: AlphaVantageClientOptions): Al
   };
 }
 
+const CSV_HEADER = /^[A-Za-z_][A-Za-z0-9_]*(,[A-Za-z_][A-Za-z0-9_]*)+$/;
+
 const NOTICE_KEYS = ["Error Message", "Note", "Information"] as const;
 
 function parseAlphaVantageBody(text: string): unknown {
@@ -158,7 +160,7 @@ function parseAlphaVantageBody(text: string): unknown {
 
   const [header = ""] = trimmed.split(/\r?\n/, 1);
 
-  if (trimmed.startsWith("<") || !header.includes(",")) {
+  if (!CSV_HEADER.test(header)) {
     throw new Error(`Alpha Vantage returned an unexpected response: ${trimmed.slice(0, 200)}`);
   }
 

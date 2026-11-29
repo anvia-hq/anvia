@@ -346,6 +346,9 @@ describe("alphaVantage toolkit", () => {
 
     const text = toolkitWith(() => new Response("Service temporarily unavailable"));
     await expect(text.call("listing_status")).rejects.toThrow(/unexpected response/);
+
+    const commaText = toolkitWith(() => new Response("Sorry, the service is down, try later"));
+    await expect(commaText.call("listing_status")).rejects.toThrow(/unexpected response/);
   });
 
   it("trims the index catalog map and still trims lists if the shape ever nests them", async () => {

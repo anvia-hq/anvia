@@ -45,11 +45,9 @@ export function indexTools(client: AlphaVantageClient): AnyTool[] {
   ];
 }
 
-/** The catalog is a `{ SYMBOL: name }` map (or a list), so trim its entries instead of a nested list. */
+/** The catalog is a `{ SYMBOL: name }` map; any other shape falls back to trimming its lists. */
 function limitCatalog(body: unknown, max: number | undefined): unknown {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return limitLists(body, max);
-  }
+  if (!isFlatMap(body)) return limitLists(body, max);
 
   const entries = Object.entries(body);
   const limit = max ?? entries.length;
@@ -60,4 +58,13 @@ function limitCatalog(body: unknown, max: number | undefined): unknown {
     catalog: Object.fromEntries(entries.slice(0, limit)),
     trimmed: { catalog: { returned: limit, available: entries.length } },
   };
+}
+
+function isFlatMap(body: unknown): body is Record<string, string> {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    !Array.isArray(body) &&
+    Object.values(body).every((value) => typeof value === "string")
+  );
 }

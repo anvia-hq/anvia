@@ -156,6 +156,12 @@ function parseAlphaVantageBody(text: string): unknown {
     return json;
   }
 
+  const [header = ""] = trimmed.split(/\r?\n/, 1);
+
+  if (trimmed.startsWith("<") || !header.includes(",")) {
+    throw new Error(`Alpha Vantage returned an unexpected response: ${trimmed.slice(0, 200)}`);
+  }
+
   return parseCsv(trimmed);
 }
 

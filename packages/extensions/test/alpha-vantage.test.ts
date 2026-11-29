@@ -313,6 +313,58 @@ describe("alphaVantage toolkit", () => {
     expect(result.feed.length).toBeLessThan(400);
   });
 
+  it("never strips fields from a single report when bounding; it drops older reports instead", async () => {
+    const report = (year: number) =>
+      Object.fromEntries([
+        ["fiscalDateEnding", `${year}-12-31`],
+        ...Array.from({ length: 40 }, (_, field) => [`field${field}`, "1234567890"]),
+      ]);
+    const reports = Array.from({ length: 12 }, (_, index) => report(2025 - index));
+    const { call } = toolkitWith(
+      () => jsonResponse({ symbol: "IBM", annualReports: reports, quarterlyReports: reports }),
+      { maxChars: 4_000 },
+    );
+
+    const result = (await call("income_statement", { symbol: "IBM", maxReports: 12 })) as {
+      annualReports: Record<string, string>[];
+      quarterlyReports: Record<string, string>[];
+      truncated?: boolean;
+    };
+
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(4_000);
+    expect(result.truncated).toBe(true);
+    expect(result.annualReports[0]!.fiscalDateEnding).toBe("2025-12-31");
+
+    for (const kept of [...result.annualReports, ...result.quarterlyReports]) {
+      expect(Object.keys(kept)).toHaveLength(41);
+    }
+  });
+
+  it("rejects 200 bodies that are neither JSON nor CSV instead of returning an empty table", async () => {
+    const html = toolkitWith(() => new Response("<html><body>Bad gateway</body></html>"));
+    await expect(html.call("listing_status")).rejects.toThrow(/unexpected response/);
+
+    const text = toolkitWith(() => new Response("Service temporarily unavailable"));
+    await expect(text.call("listing_status")).rejects.toThrow(/unexpected response/);
+  });
+
+  it("trims the index catalog map and still trims lists if the shape ever nests them", async () => {
+    const map = toolkitWith(() => jsonResponse({ DJI: "Dow", SPX: "S&P", COMP: "Nasdaq" }));
+    expect(await map.call("index_catalog", { maxItems: 2 })).toEqual({
+      catalog: { DJI: "Dow", SPX: "S&P" },
+      trimmed: { catalog: { returned: 2, available: 3 } },
+    });
+
+    const nested = toolkitWith(() =>
+      jsonResponse({ updated: "2024-01-01", data: [{ symbol: "A" }, { symbol: "B" }] }),
+    );
+    expect(await nested.call("index_catalog", { maxItems: 1 })).toEqual({
+      updated: "2024-01-01",
+      data: [{ symbol: "A" }],
+      trimmed: { data: { returned: 1, available: 2 } },
+    });
+  });
+
   it("enforces request timeouts and the network byte cap", async () => {
     const hanging = toolkitWith(() => new Promise<Response>(() => undefined), { timeoutMs: 20 });
     await expect(hanging.call("market_status")).rejects.toThrow(/timed out/);

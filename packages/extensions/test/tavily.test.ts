@@ -154,6 +154,21 @@ describe("tavilyTools toolkit", () => {
     ).toBeLessThanOrEqual(120);
   });
 
+  it("clips an oversized search answer to the content budget", async () => {
+    const { tool } = setup(() => json({ query: "q", answer: "a".repeat(500), results: [] }), {
+      maxCharsPerResult: 60,
+      maxTotalChars: 200,
+    });
+
+    const result = (await tool("tavily_search").call({ query: "q", include_answer: true })) as {
+      answer: string;
+      truncated: boolean;
+    };
+
+    expect(result.answer.length).toBeLessThanOrEqual(60);
+    expect(result.truncated).toBe(true);
+  });
+
   it("scrubs the API key from errors and results", async () => {
     const failing = setup(() => json({ detail: { error: `bad key ${API_KEY}` } }, 401));
 

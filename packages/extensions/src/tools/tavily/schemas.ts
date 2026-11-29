@@ -639,6 +639,7 @@ export const orgUsageSchema = z.object({
 const looseRecord = z.record(z.string(), z.unknown());
 
 export const searchResponseSchema = z.looseObject({
+  answer: z.string().nullish(),
   results: z.array(
     z.looseObject({
       url: z.string(),

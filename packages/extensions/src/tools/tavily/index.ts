@@ -253,11 +253,14 @@ export function tavilyTools(options: TavilyToolsOptions): Toolkit {
           "search",
         );
         const budget = createBudget();
+        const answer = budget.clip(data.answer);
         const results = data.results.map((result) =>
           clipFields(result, ["content", "raw_content"], budget),
         );
 
         const payload: Record<string, unknown> = { ...data, results };
+
+        if (answer !== undefined) payload.answer = answer;
 
         if (budget.truncated) payload.truncated = true;
 

@@ -1,12 +1,8 @@
 import { type AnyTool, createTool } from "@anvia/core/tool";
 import { z } from "zod";
-import {
-  boundOutput,
-  DEFAULT_MAX_POINTS,
-  MAX_OUTPUT_CHARS,
-  MAX_POINTS_LIMIT,
-} from "./bounded-output";
+import { boundResponse, type ResponseLimits } from "./bound";
 import type { TwelveDataClient, TwelveDataParams } from "./client";
+import { INSTRUMENT_TYPES, INTERVALS } from "./schemas";
 
 type IndicatorParam = { name: string; schema: z.ZodType };
 
@@ -17,47 +13,9 @@ type IndicatorSpec = {
   params: readonly IndicatorParam[];
 };
 
-const INTERVALS = [
-  "1min",
-  "5min",
-  "15min",
-  "30min",
-  "45min",
-  "1h",
-  "2h",
-  "4h",
-  "8h",
-  "1day",
-  "1week",
-  "1month",
-] as const;
-
 const SERIES_TYPES = ["close", "open", "high", "low", "volume"] as const;
 const PRICE_FIELDS = ["open", "high", "low", "close"] as const;
 const MA_TYPES = ["SMA", "EMA", "WMA", "DEMA", "TEMA", "TRIMA", "KAMA", "MAMA", "T3MA"] as const;
-
-const ASSET_TYPES = [
-  "American Depositary Receipt",
-  "Bond",
-  "Bond Fund",
-  "Closed-end Fund",
-  "Common Stock",
-  "Depositary Receipt",
-  "Digital Currency",
-  "ETF",
-  "Exchange-Traded Note",
-  "Global Depositary Receipt",
-  "Limited Partnership",
-  "Mutual Fund",
-  "Physical Currency",
-  "Preferred Stock",
-  "REIT",
-  "Right",
-  "Structured Product",
-  "Trust",
-  "Unit",
-  "Warrant",
-] as const;
 
 const IDENTIFIER_FIELDS = ["symbol", "figi", "isin", "cusip"] as const;
 
@@ -564,7 +522,7 @@ const commonShape = {
   exchange: z.string().min(1).optional().describe("Exchange where the instrument is traded."),
   mic_code: z.string().min(1).optional().describe("Market Identifier Code (ISO 10383)."),
   country: z.string().min(1).optional().describe("Country where the instrument is traded."),
-  type: z.enum(ASSET_TYPES).optional().describe("Asset class of the instrument."),
+  type: z.enum(INSTRUMENT_TYPES).optional().describe("Asset class of the instrument."),
   outputsize: z
     .number()
     .int()
@@ -612,19 +570,21 @@ const commonShape = {
     .boolean()
     .optional()
     .describe("Add open/high/low/close to each value (default false)."),
-  maxPoints: z
-    .number()
-    .int()
-    .min(1)
-    .max(MAX_POINTS_LIMIT)
-    .optional()
-    .describe(
-      `Most data points returned to the model, newest first (default ${DEFAULT_MAX_POINTS}, max ${MAX_POINTS_LIMIT}).`,
-    ),
 };
 
-function buildTool(client: TwelveDataClient, spec: IndicatorSpec): AnyTool {
-  const shape: Record<string, z.ZodType> = { ...commonShape };
+function buildTool(client: TwelveDataClient, limits: ResponseLimits, spec: IndicatorSpec): AnyTool {
+  const shape: Record<string, z.ZodType> = {
+    ...commonShape,
+    maxPoints: z
+      .number()
+      .int()
+      .min(1)
+      .max(limits.maxPointsLimit)
+      .optional()
+      .describe(
+        `Most data points returned to the model, newest first (default ${limits.maxPoints}, max ${limits.maxPointsLimit}).`,
+      ),
+  };
 
   for (const param of spec.params) shape[param.name] = param.schema;
 
@@ -642,9 +602,12 @@ function buildTool(client: TwelveDataClient, spec: IndicatorSpec): AnyTool {
         abortSignal: context.abortSignal,
       });
 
-      return boundOutput(payload, {
-        maxPoints: typeof maxPoints === "number" ? maxPoints : DEFAULT_MAX_POINTS,
-        maxChars: MAX_OUTPUT_CHARS,
+      const outputsize = typeof query.outputsize === "number" ? query.outputsize : 0;
+
+      return boundResponse(payload, {
+        maxPoints:
+          typeof maxPoints === "number" ? maxPoints : Math.max(limits.maxPoints, outputsize),
+        maxChars: limits.maxChars,
       });
     },
   });
@@ -671,8 +634,9 @@ function toParams(args: Record<string, unknown>): TwelveDataParams {
 }
 
 /** One read-only tool per Twelve Data technical indicator endpoint (`/sma`, `/rsi`, `/macd`, ...). */
-export function technicalIndicatorTools(client: TwelveDataClient): AnyTool[] {
-  return INDICATORS.map((spec) => buildTool(client, spec));
+export function technicalIndicatorTools(
+  client: TwelveDataClient,
+  limits: ResponseLimits,
+): AnyTool[] {
+  return INDICATORS.map((spec) => buildTool(client, limits, spec));
 }
-
-export const TWELVE_DATA_INDICATOR_NAMES: readonly string[] = INDICATORS.map((spec) => spec.name);

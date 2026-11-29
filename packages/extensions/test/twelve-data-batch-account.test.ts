@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { accountTools } from "../src/tools/twelve-data/account";
 import { batchTools } from "../src/tools/twelve-data/batch";
+import type { ResponseLimits } from "../src/tools/twelve-data/bound";
 import type { TwelveDataClient } from "../src/tools/twelve-data/client";
+
+const limits: ResponseLimits = { maxPoints: 100, maxPointsLimit: 1_000, maxChars: 40_000 };
 
 function setup(response: unknown) {
   const request = vi.fn<TwelveDataClient["request"]>(async () => response);
   const client: TwelveDataClient = { request };
 
-  return { request, batch: batchTools(client)[0]!, usage: accountTools(client)[0]! };
+  return { request, batch: batchTools(client, limits)[0]!, usage: accountTools(client)[0]! };
 }
 
 describe("batch", () => {
@@ -67,6 +70,18 @@ describe("batch", () => {
 
     await expect(Promise.resolve().then(() => batch.call({ requests }))).rejects.toThrow();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("keeps a request id named __proto__ in the posted body", async () => {
+    const { request, batch } = setup({ code: 200, status: "success", data: {} });
+
+    await batch.call({
+      requests: [{ id: "__proto__", endpoint: "price", params: { symbol: "AAPL" } }],
+    });
+
+    const options = request.mock.calls[0]![2]!;
+
+    expect(Object.keys(options.body as object)).toEqual(["__proto__"]);
   });
 
   it("shortens long series in every sub-response and keeps per-request errors", async () => {

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ResponseLimits } from "../src/tools/twelve-data/bound";
 import type { TwelveDataClient } from "../src/tools/twelve-data/client";
 import { technicalIndicatorTools } from "../src/tools/twelve-data/technical-indicators";
+
+const limits: ResponseLimits = { maxPoints: 100, maxPointsLimit: 1_000, maxChars: 40_000 };
 
 const DOCUMENTED_INDICATORS = [
   "bbands",
@@ -109,7 +112,7 @@ const DOCUMENTED_INDICATORS = [
 
 function setup(response: unknown = { meta: {}, values: [], status: "ok" }) {
   const request = vi.fn<TwelveDataClient["request"]>(async () => response);
-  const tools = technicalIndicatorTools({ request });
+  const tools = technicalIndicatorTools({ request }, limits);
   const tool = (name: string) => {
     const found = tools.find((candidate) => candidate.name === name);
 
@@ -199,23 +202,37 @@ describe("technicalIndicatorTools", () => {
       interval: "1day",
       outputsize: 250,
       maxPoints: 40,
-    })) as { values: { rsi: string }[]; truncation: { arrays: unknown[] } };
+    })) as { values: { rsi: string }[]; truncated: unknown[] };
 
     expect(result.values).toHaveLength(40);
     expect(result.values[0]?.rsi).toBe("0");
-    expect(result.truncation.arrays).toEqual([{ path: "values", kept: 40, total: 250 }]);
+    expect(result.truncated).toEqual([{ path: "values", total: 250, returned: 40 }]);
   });
 
-  it("returns a bounded preview when the response is still too large", async () => {
+  it("keeps an explicit outputsize above the default maxPoints", async () => {
+    const values = Array.from({ length: 250 }, (_, index) => ({ rsi: String(index) }));
+    const { tool } = setup({ values });
+
+    const result = (await tool("rsi").call({
+      symbol: "AAPL",
+      interval: "1day",
+      outputsize: 250,
+    })) as { values: unknown[] };
+
+    expect(result.values).toHaveLength(250);
+  });
+
+  it("halves oversized series so the result fits the character limit", async () => {
     const values = Array.from({ length: 100 }, () => ({ rsi: "x".repeat(1_000) }));
     const { tool } = setup({ values });
 
     const result = (await tool("rsi").call({ symbol: "AAPL", interval: "1day" })) as {
-      truncated: boolean;
-      preview: string;
+      values: unknown[];
+      truncated: { path: string; total: number }[];
     };
 
-    expect(result.truncated).toBe(true);
-    expect(result.preview.length).toBeLessThanOrEqual(40_000);
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(40_000);
+    expect(result.values.length).toBeLessThan(100);
+    expect(result.truncated[0]).toMatchObject({ path: "values", total: 100 });
   });
 });

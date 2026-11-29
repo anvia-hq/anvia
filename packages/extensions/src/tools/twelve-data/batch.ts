@@ -1,16 +1,10 @@
 import { type AnyTool, createTool } from "@anvia/core/tool";
 import { z } from "zod";
-import {
-  boundOutput,
-  DEFAULT_MAX_POINTS,
-  isRecord,
-  MAX_OUTPUT_CHARS,
-  MAX_POINTS_LIMIT,
-} from "./bounded-output";
+import { boundResponse, type ResponseLimits } from "./bound";
 import type { TwelveDataClient } from "./client";
 
 const MAX_BATCH_REQUESTS = 20;
-const MAX_ENTRY_CHARS = 16_000;
+const ENTRY_SHARE = 0.4;
 const MIN_ENTRY_CHARS = 500;
 
 const ENDPOINTS = new Set([
@@ -203,60 +197,64 @@ const TEMPLATED_ENDPOINTS = new Set(["last_change", "market_movers", "sanctions"
 
 const paramValue = z.union([z.string(), z.number(), z.boolean()]);
 
-const inputSchema = z.object({
-  requests: z
-    .array(
-      z.object({
-        id: z
-          .string()
-          .regex(/^[A-Za-z0-9_.-]{1,64}$/)
-          .describe("Unique request ID, used as the key of this request in the response."),
-        endpoint: z
-          .string()
-          .min(1)
-          .describe(
-            "Twelve Data GET endpoint without the query string, e.g. time_series, quote, rsi, market_movers/stocks.",
-          ),
-        params: z
-          .record(z.string(), paramValue)
-          .optional()
-          .describe(
-            "Query parameters of that endpoint, e.g. { symbol: 'AAPL', interval: '1day', outputsize: 5 }. Do not pass apikey.",
-          ),
-      }),
-    )
-    .min(1)
-    .max(MAX_BATCH_REQUESTS)
-    .describe(`Requests to run together (1-${MAX_BATCH_REQUESTS}).`),
-  maxPoints: z
-    .number()
-    .int()
-    .min(1)
-    .max(MAX_POINTS_LIMIT)
-    .optional()
-    .describe(
-      `Most data points kept per array in each response, newest first (default ${DEFAULT_MAX_POINTS}, max ${MAX_POINTS_LIMIT}).`,
-    ),
-});
+function batchInputSchema(limits: ResponseLimits) {
+  return z.object({
+    requests: z
+      .array(
+        z.object({
+          id: z
+            .string()
+            .regex(/^[A-Za-z0-9_.-]{1,64}$/)
+            .describe("Unique request ID, used as the key of this request in the response."),
+          endpoint: z
+            .string()
+            .min(1)
+            .describe(
+              "Twelve Data GET endpoint without the query string, e.g. time_series, quote, rsi, market_movers/stocks.",
+            ),
+          params: z
+            .record(z.string(), paramValue)
+            .optional()
+            .describe(
+              "Query parameters of that endpoint, e.g. { symbol: 'AAPL', interval: '1day', outputsize: 5 }. Do not pass apikey.",
+            ),
+        }),
+      )
+      .min(1)
+      .max(MAX_BATCH_REQUESTS)
+      .describe(`Requests to run together (1-${MAX_BATCH_REQUESTS}).`),
+    maxPoints: z
+      .number()
+      .int()
+      .min(1)
+      .max(limits.maxPointsLimit)
+      .optional()
+      .describe(
+        `Most data points kept per array in each response, newest first (default ${limits.maxPoints}, max ${limits.maxPointsLimit}).`,
+      ),
+  });
+}
 
-type BatchRequest = z.output<typeof inputSchema>["requests"][number];
+type BatchRequest = z.output<ReturnType<typeof batchInputSchema>>["requests"][number];
 
 /** Twelve Data's `/batch` endpoint: several read-only GET requests in one call. */
-export function batchTools(client: TwelveDataClient): AnyTool[] {
+export function batchTools(client: TwelveDataClient, limits: ResponseLimits): AnyTool[] {
   const batch = createTool({
     name: "batch",
     description: `Run up to ${MAX_BATCH_REQUESTS} Twelve Data GET requests in one call (POST /batch). Each request is { id, endpoint, params }; the response is keyed by id and one failing request does not affect the others. Credits are charged per sub-request, so the total is the sum of all of them. Responses are shortened to keep the output small.`,
-    inputSchema,
+    inputSchema: batchInputSchema(limits),
     async handler(args, context) {
       const ids = new Set<string>();
-      const body: Record<string, { url: string }> = {};
+      const entries: [string, { url: string }][] = [];
 
       for (const request of args.requests) {
         if (ids.has(request.id)) throw new Error(`Duplicate batch request id "${request.id}".`);
 
         ids.add(request.id);
-        body[request.id] = { url: buildRequestUrl(request) };
+        entries.push([request.id, { url: buildRequestUrl(request) }]);
       }
+
+      const body = Object.fromEntries(entries);
 
       const payload = await client.request(
         "/batch",
@@ -264,7 +262,7 @@ export function batchTools(client: TwelveDataClient): AnyTool[] {
         { method: "POST", body, abortSignal: context.abortSignal },
       );
 
-      return boundBatch(payload, args.maxPoints ?? DEFAULT_MAX_POINTS);
+      return boundBatch(payload, args.maxPoints ?? limits.maxPoints, limits.maxChars);
     },
   });
 
@@ -303,28 +301,37 @@ function normalizeEndpoint(raw: string): string {
   return endpoint;
 }
 
-function boundBatch(payload: unknown, maxPoints: number): unknown {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Bounds every sub-response and the total, so one large entry cannot crowd out the others. */
+function boundBatch(payload: unknown, maxPoints: number, maxChars: number): unknown {
   if (!isRecord(payload) || !isRecord(payload.data)) {
-    return boundOutput(payload, { maxPoints, maxChars: MAX_OUTPUT_CHARS });
+    return boundResponse(payload, { maxPoints, maxChars });
   }
 
-  let remaining = MAX_OUTPUT_CHARS;
-  const data: Record<string, unknown> = {};
+  const entryChars = Math.max(MIN_ENTRY_CHARS, Math.floor(maxChars * ENTRY_SHARE));
+  let remaining = maxChars;
+  const entries: [string, unknown][] = [];
 
   for (const [id, entry] of Object.entries(payload.data)) {
     if (remaining < MIN_ENTRY_CHARS) {
-      data[id] = { omitted: true, note: "Output size limit reached; request this ID separately." };
+      entries.push([
+        id,
+        { omitted: true, note: "Output size limit reached; request this ID separately." },
+      ]);
       continue;
     }
 
-    const bounded = boundOutput(entry, {
+    const bounded = boundResponse(entry, {
       maxPoints,
-      maxChars: Math.min(remaining, MAX_ENTRY_CHARS),
+      maxChars: Math.min(remaining, entryChars),
     });
 
     remaining -= (JSON.stringify(bounded) ?? "").length;
-    data[id] = bounded;
+    entries.push([id, bounded]);
   }
 
-  return { ...payload, data };
+  return { ...payload, data: Object.fromEntries(entries) };
 }

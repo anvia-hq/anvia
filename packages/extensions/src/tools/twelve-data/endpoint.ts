@@ -33,7 +33,7 @@ export function endpointTool(
     .max(limits.maxPointsLimit)
     .optional()
     .describe(
-      `Maximum list items to return (default ${limits.maxPoints}, max ${limits.maxPointsLimit}). Longer lists are cut, newest first.`,
+      `Maximum list items to return (default ${limits.maxPoints}, max ${limits.maxPointsLimit}). Longer lists are cut after that many items, in the API's order (newest first unless order=asc).`,
     );
   const inputSchema = z.object(
     spec.single === true ? spec.shape : { ...spec.shape, maxPoints: maxPointsField },
@@ -45,7 +45,9 @@ export function endpointTool(
     inputSchema,
     handler: async (args, context) => {
       const { maxPoints: requested, ...rest } = args as Record<string, unknown>;
-      const maxPoints = typeof requested === "number" ? requested : limits.maxPoints;
+      const outputsize = typeof rest.outputsize === "number" ? rest.outputsize : undefined;
+      const maxPoints =
+        typeof requested === "number" ? requested : Math.max(limits.maxPoints, outputsize ?? 0);
       let path = spec.path;
       const params: TwelveDataParams = {};
 

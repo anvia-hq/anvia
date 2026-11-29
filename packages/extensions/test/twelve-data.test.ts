@@ -145,6 +145,25 @@ describe("twelve data client", () => {
     expect(transport.message).not.toContain(API_KEY);
   });
 
+  it("posts a JSON body with the same header auth when asked", async () => {
+    const fetchMock = mockFetch(async (url, init) => {
+      expect(init?.method).toBe("POST");
+      expect(url.pathname).toBe("/batch");
+      expect(url.search).not.toContain(API_KEY);
+      expect((init?.headers as Record<string, string>)["content-type"]).toBe("application/json");
+      expect(JSON.parse(String(init?.body))).toEqual({ a: { url: "/price?symbol=AAPL" } });
+      return jsonResponse({ a: { status: "success" } });
+    });
+    const client = createTwelveDataClient({ apiKey: API_KEY, fetch: fetchMock });
+
+    await client.request(
+      "/batch",
+      {},
+      { method: "POST", body: { a: { url: "/price?symbol=AAPL" } } },
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("times out a request that never answers", async () => {
     const client = createTwelveDataClient({
       apiKey: API_KEY,
@@ -390,6 +409,45 @@ describe("twelveData toolkit", () => {
       total: 40,
       returned: result.items.length,
     });
+  });
+
+  it("keeps as many items as an explicit outputsize asks for, even above maxPoints", async () => {
+    const values = Array.from({ length: 200 }, (_, index) => ({ datetime: `d${index}` }));
+    const kit = twelveData({
+      apiKey: API_KEY,
+      maxPoints: 50,
+      fetch: mockFetch(() => jsonResponse({ values })),
+    });
+
+    const result = (await callTool(kit, "time_series", {
+      symbol: "AAPL",
+      interval: "1day",
+      outputsize: 200,
+    })) as { values: unknown[]; truncated?: unknown };
+    expect(result.values).toHaveLength(200);
+    expect(result.truncated).toBeUndefined();
+  });
+
+  it("counts the truncated report toward maxChars", async () => {
+    const rows = Array.from({ length: 30 }, (_, index) => ({
+      symbol: `S${index}`,
+      pad: "x".repeat(40),
+    }));
+    const fits = JSON.stringify({ values: rows.slice(0, 10) }).length;
+    const kit = twelveData({
+      apiKey: API_KEY,
+      maxPoints: 10,
+      maxChars: fits + 5,
+      fetch: mockFetch(() => jsonResponse({ values: rows })),
+    });
+
+    const result = (await callTool(kit, "time_series", { symbol: "AAPL", interval: "1day" })) as {
+      values: unknown[];
+      truncated: unknown[];
+    };
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(fits + 5);
+    expect(result.values.length).toBeLessThan(10);
+    expect(result.truncated).toHaveLength(1);
   });
 
   it("asks the API for at most maxPoints records from unbounded catalogs", async () => {

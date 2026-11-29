@@ -22,10 +22,11 @@ const MAX_DEPTH = 5;
 const MAX_SHRINK_ROUNDS = 64;
 
 /**
- * Bounds a parsed Twelve Data response: lists longer than `maxPoints` are cut (the API returns
- * newest data first, so the newest items are kept), then the largest lists are halved until the
- * serialized result fits `maxChars`. Whatever was cut is reported under `truncated`. A response
- * that is still too long without any list to shrink is returned as truncated text.
+ * Bounds a parsed Twelve Data response: lists longer than `maxPoints` are cut after the first
+ * `maxPoints` items in the API's own order (newest first unless `order=asc`), then the largest
+ * lists are halved until the result, including the `truncated` report, fits `maxChars`. Whatever
+ * was cut is reported under `truncated`. A response that is still too long without any list to
+ * shrink is returned as truncated text.
  */
 export function boundResponse(
   value: unknown,
@@ -56,9 +57,31 @@ export function boundResponse(
 
   visit(value, "", 0);
 
-  const serializedLength = (): number => JSON.stringify(value)?.length ?? 0;
+  const build = (): unknown => {
+    const byPath = new Map<string, TruncatedList>();
 
-  for (let round = 0; round < MAX_SHRINK_ROUNDS && serializedLength() > options.maxChars; round++) {
+    for (const list of lists) {
+      const total = totals.get(list.items) ?? list.items.length;
+      const path = list.path === "" ? "(root)" : list.path;
+      const entry = byPath.get(path) ?? { path, total: 0, returned: 0 };
+      entry.total += total;
+      entry.returned += list.items.length;
+      byPath.set(path, entry);
+    }
+
+    const truncated = [...byPath.values()].filter((entry) => entry.returned < entry.total);
+
+    if (truncated.length === 0) return value;
+
+    return Array.isArray(value) ? { items: value, truncated } : { ...(value as object), truncated };
+  };
+  let result = build();
+
+  for (
+    let round = 0;
+    round < MAX_SHRINK_ROUNDS && (JSON.stringify(result)?.length ?? 0) > options.maxChars;
+    round++
+  ) {
     const largest = lists.reduce<{ path: string; items: unknown[] } | undefined>(
       (best, list) => (best === undefined || list.items.length > best.items.length ? list : best),
       undefined,
@@ -67,27 +90,7 @@ export function boundResponse(
     if (largest === undefined || largest.items.length <= 1) break;
 
     largest.items.length = Math.ceil(largest.items.length / 2);
-  }
-
-  const byPath = new Map<string, TruncatedList>();
-
-  for (const list of lists) {
-    const total = totals.get(list.items) ?? list.items.length;
-    const path = list.path === "" ? "(root)" : list.path;
-    const entry = byPath.get(path) ?? { path, total: 0, returned: 0 };
-    entry.total += total;
-    entry.returned += list.items.length;
-    byPath.set(path, entry);
-  }
-
-  const truncated = [...byPath.values()].filter((entry) => entry.returned < entry.total);
-
-  let result = value;
-
-  if (truncated.length > 0) {
-    result = Array.isArray(value)
-      ? { items: value, truncated }
-      : { ...(value as object), truncated };
+    result = build();
   }
 
   const text = JSON.stringify(result) ?? "";

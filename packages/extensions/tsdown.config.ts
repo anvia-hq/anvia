@@ -20,6 +20,7 @@ export default defineConfig([
       "src/index.ts",
       "src/tools/index.ts",
       "src/tools/web-search/index.ts",
+      "src/tools/tavily/index.ts",
       "src/tools/web-fetch/index.ts",
       "src/tools/fs/index.ts",
       "src/tools/shell/index.ts",

@@ -17,7 +17,7 @@ import {
 const equitySymbol = symbolParam("The name of the equity of your choice. For example: symbol=IBM");
 
 const DAILY_OUTPUTSIZE =
-  'By default, outputsize=compact. "compact" returns only the latest 100 data points; "full" returns the full-length time series of 25+ years of historical data (premium keys). "compact" is recommended to reduce the data size of each call.';
+  'By default, outputsize=compact. "compact" returns only the latest 100 data points; "full" returns the full-length time series of 25+ years of historical data (premium keys). "compact" is recommended to reduce the data size of each call. With full, also raise maxPoints, which defaults to 100.';
 
 const dailyInput = z.object({
   symbol: equitySymbol,
@@ -69,7 +69,7 @@ export function stockTools(client: AlphaVantageClient): AnyTool[] {
             "Query a specific month in history, in YYYY-MM format. For example: month=2009-01. Any month since 2000-01 is supported.",
           ),
         outputsize: outputsizeParam(
-          'By default, outputsize=compact. "compact" returns only the latest 100 data points; "full" returns the trailing 30 days of intraday data, or the full intraday data for the month given by the month parameter.',
+          'By default, outputsize=compact. "compact" returns only the latest 100 data points; "full" returns the trailing 30 days of intraday data, or the full intraday data for the month given by the month parameter. With full, also raise maxPoints, which defaults to 100.',
         ),
         entitlement: entitlementParam(
           "Freshness of the data. Unset returns historical data; realtime returns realtime intraday data; delayed returns 15-minute delayed data.",

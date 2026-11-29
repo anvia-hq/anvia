@@ -11,16 +11,33 @@ function childCount(container: Container): number {
   return Array.isArray(container) ? container.length : Object.keys(container).length;
 }
 
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}/;
+
+/**
+ * Only lists and collections of records may lose entries: arrays, objects whose values are all
+ * containers, and date-keyed series. A flat record (one report, one quote) keeps all its fields.
+ */
+function isHalvable(container: Container): boolean {
+  if (Array.isArray(container)) return true;
+
+  const keys = Object.keys(container);
+
+  return keys.every((key) => DATE_KEY.test(key)) || Object.values(container).every(isContainer);
+}
+
 function findLargest(value: unknown): Container | undefined {
   if (!isContainer(value)) return undefined;
 
-  let largest: Container = value;
+  let largest: Container | undefined = isHalvable(value) ? value : undefined;
   const children: unknown[] = Array.isArray(value) ? value : Object.values(value);
 
   for (const child of children) {
     const candidate = findLargest(child);
 
-    if (candidate !== undefined && childCount(candidate) > childCount(largest)) {
+    if (
+      candidate !== undefined &&
+      (largest === undefined || childCount(candidate) > childCount(largest))
+    ) {
       largest = candidate;
     }
   }

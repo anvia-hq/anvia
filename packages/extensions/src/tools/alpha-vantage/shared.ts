@@ -73,7 +73,7 @@ export const maxPointsParam = z
   .max(5000)
   .optional()
   .describe(
-    `Maximum number of newest data points to return (default ${DEFAULT_MAX_POINTS}). Not an Alpha Vantage parameter: the response is trimmed locally.`,
+    `Maximum number of newest data points to return (default ${DEFAULT_MAX_POINTS}, even with outputsize=full: raise it to read more history). Not an Alpha Vantage parameter: the response is trimmed locally and a "trimmed" field reports what was dropped.`,
   );
 
 export const maxItemsParam = z

@@ -506,7 +506,7 @@ describe("exaTools URL policy", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("requires exactly one of urls or ids, and lets ids skip URL checks", async () => {
+  it("requires exactly one of urls or ids, and applies the URL policy to URL-shaped ids", async () => {
     const { tool, calls } = setup();
 
     await expect(tool("get_contents").call({})).rejects.toThrow(/exactly one/);
@@ -516,6 +516,17 @@ describe("exaTools URL policy", () => {
 
     await tool("get_contents").call({ ids: ["doc-1"], text: true });
     expect(calls[0]!.body).toEqual({ ids: ["doc-1"], text: true });
+
+    await expect(
+      tool("get_contents").call({ ids: ["doc-1", "http://169.254.169.254/latest"] }),
+    ).rejects.toThrow(/private/);
+    await expect(tool("get_contents").call({ ids: ["file:///etc/passwd"] })).rejects.toThrow(
+      /protocol/,
+    );
+    expect(calls).toHaveLength(1);
+
+    await tool("get_contents").call({ ids: ["https://example.com/page"] });
+    expect(calls).toHaveLength(2);
   });
 
   it("checks webhook target URLs", async () => {

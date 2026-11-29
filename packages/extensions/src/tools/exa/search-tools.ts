@@ -17,6 +17,8 @@ import {
   userLocationSchema,
 } from "./schemas";
 
+const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
 const DYNAMIC_HIGHLIGHTS_BETA = "dynamic-highlights-2026-08-28";
 
 const numResults = z
@@ -169,6 +171,10 @@ export function searchTools({ client, assertUrl }: ExaToolContext): AnyTool[] {
         }
 
         for (const url of args.urls ?? []) await assertUrl(url);
+
+        for (const id of args.ids ?? []) {
+          if (URL_SCHEME.test(id)) await assertUrl(id);
+        }
 
         return client.call({
           method: "POST",

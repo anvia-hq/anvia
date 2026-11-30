@@ -1,7 +1,11 @@
 import type { AnyTool } from "@anvia/core/tool";
 import { z } from "zod";
-import type { AlphaVantageClient } from "./client";
-import { alphaVantageTool } from "./tool-builder";
+import type { AlphaVantageClient, AlphaVantageParams } from "./client";
+import {
+  defineAlphaVantageTool,
+  limitSeries,
+  maxPointsParam,
+} from "./shared";
 
 type EconomicRow = {
   function: string;
@@ -85,11 +89,16 @@ const ECONOMIC_INDICATORS: readonly EconomicRow[] = [
 /** US economic indicator tools, one per Alpha Vantage `function`. */
 export function economicTools(client: AlphaVantageClient): AnyTool[] {
   return ECONOMIC_INDICATORS.map((row) =>
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: row.function.toLowerCase(),
       function: row.function,
       description: `Alpha Vantage ${row.function}: ${row.description}.`,
-      shape: row.shape ?? {},
-      series: true,
+      inputSchema: z.object({ ...(row.shape ?? {}), maxPoints: maxPointsParam }),
+      params: (a) => {
+        const { maxPoints: _dropped, ...params } = a as Record<string, unknown>;
+        return params as AlphaVantageParams;
+      },
+      shape: (body, a) => limitSeries(body, a.maxPoints as number | undefined),
     }),
   );
 }

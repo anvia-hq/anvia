@@ -1,9 +1,14 @@
 import type { AnyTool } from "@anvia/core/tool";
 import { z } from "zod";
 import type { AlphaVantageClient } from "./client";
-import { alphaVantageTool } from "./tool-builder";
+import {
+  defineAlphaVantageTool,
+  limitSeries,
+  maxPointsParam,
+  symbolParam,
+} from "./shared";
 
-const METAL_SYMBOL = z.string().min(1).describe("GOLD or XAU for gold; SILVER or XAG for silver.");
+const METAL_SYMBOL = symbolParam("GOLD or XAU for gold; SILVER or XAG for silver.");
 
 const DAILY_INTERVAL = z
   .enum(["daily", "weekly", "monthly"])
@@ -46,30 +51,39 @@ const COMMODITIES: readonly CommodityRow[] = [
 /** Commodity and precious-metal tools, one per Alpha Vantage `function`. */
 export function commodityTools(client: AlphaVantageClient): AnyTool[] {
   return [
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "gold_silver_spot",
       function: "GOLD_SILVER_SPOT",
       description: "Alpha Vantage GOLD_SILVER_SPOT: live spot price of gold or silver.",
-      shape: { symbol: METAL_SYMBOL },
-      series: false,
+      inputSchema: z.object({ symbol: METAL_SYMBOL }),
+      params: (a) => ({ symbol: a.symbol }),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "gold_silver_history",
       function: "GOLD_SILVER_HISTORY",
       description:
         "Alpha Vantage GOLD_SILVER_HISTORY: historical gold or silver prices in daily, weekly, or monthly horizons.",
-      shape: {
+      inputSchema: z.object({
         symbol: METAL_SYMBOL,
         interval: z.enum(["daily", "weekly", "monthly"]).describe("Horizon of the series."),
-      },
-      series: true,
+        maxPoints: maxPointsParam,
+      }),
+      params: (a) => ({ symbol: a.symbol, interval: a.interval }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
     ...COMMODITIES.map((row) =>
-      alphaVantageTool(client, {
+      defineAlphaVantageTool(client, {
+        name: row.function.toLowerCase(),
         function: row.function,
         description: `Alpha Vantage ${row.function}: ${row.title} in ${
           row.horizons === "daily" ? "daily, weekly, and monthly" : "monthly, quarterly, and annual"
         } horizons.`,
-        shape: { interval: row.horizons === "daily" ? DAILY_INTERVAL : MONTHLY_INTERVAL },
-        series: true,
+        inputSchema: z.object({
+          interval: row.horizons === "daily" ? DAILY_INTERVAL : MONTHLY_INTERVAL,
+          maxPoints: maxPointsParam,
+        }),
+        params: (a) => ({ interval: a.interval }),
+        shape: (body, a) => limitSeries(body, a.maxPoints),
       }),
     ),
   ];

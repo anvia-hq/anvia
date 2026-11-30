@@ -103,8 +103,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Keeps the first `max` entries of every top-level list (Alpha Vantage lists newest first) and
- * reports what was cut in `trimmed`. CSV tables (`{ columns, rows }`) keep every column and trim only the rows.
+ * Keeps the first `max` entries of every top-level list and reports what was cut in `trimmed`.
+ * CSV tables (`{ columns, rows }`) keep every column and trim only the rows.
  */
 export function limitLists(body: unknown, max: number | undefined): unknown {
   const limit = max ?? DEFAULT_MAX_ITEMS;
@@ -138,22 +138,37 @@ export function limitLists(body: unknown, max: number | undefined): unknown {
 }
 
 /**
- * Keeps the newest `max` points of the date-keyed `Time Series (...)` object. Responses that
- * carry their points in a `data` array (index data) are trimmed the same way.
+ * Keeps the newest `max` points of a time series payload, then falls back to trimming top-level
+ * lists. Series are either date-keyed objects (`"Time Series FX (Daily)"`,
+ * `"Technical Analysis: SMA"`) — under any key — or `data` arrays of date-keyed rows
+ * (commodities, economic indicators, index data). Keyed objects trim to the newest dates;
+ * `data` rows are sorted newest-first before the cut, since Alpha Vantage orders each series that
+ * way. What was dropped is reported in `trimmed`.
  */
 export function limitSeries(body: unknown, max: number | undefined): unknown {
   const limit = max ?? DEFAULT_MAX_POINTS;
 
   if (!isRecord(body)) return body;
 
+  const trimmed = trimDateKeyedSeries(body, limit) ?? trimDataRows(body, limit);
+
+  if (trimmed !== undefined) return trimmed;
+
+  return limitLists(body, limit);
+}
+
+function trimDateKeyedSeries(
+  body: Record<string, unknown>,
+  limit: number,
+): Record<string, unknown> | undefined {
   const seriesKey = Object.keys(body).find(
-    (key) => /time series/i.test(key) && isRecord(body[key]),
+    (key) => isRecord(body[key]) && isDateKeyedSeries(body[key] as Record<string, unknown>),
   );
 
-  if (seriesKey === undefined) return limitLists(body, limit);
+  if (seriesKey === undefined) return undefined;
 
   const series = body[seriesKey] as Record<string, unknown>;
-  const keys = Object.keys(series);
+  const keys = Object.keys(series).sort(compareDesc);
 
   if (keys.length <= limit) return body;
 
@@ -162,4 +177,42 @@ export function limitSeries(body: unknown, max: number | undefined): unknown {
     [seriesKey]: Object.fromEntries(keys.slice(0, limit).map((key) => [key, series[key]])),
     trimmed: { [seriesKey]: { returned: limit, available: keys.length } },
   };
+}
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}/;
+
+function isDateKeyedSeries(series: Record<string, unknown>): boolean {
+  const keys = Object.keys(series);
+  return keys.length > 0 && keys.every((key) => DATE_KEY.test(key));
+}
+
+/** Trims `data` rows (`{ date, value }` plus metadata) to the newest `limit` entries. */
+function trimDataRows(
+  body: Record<string, unknown>,
+  limit: number,
+): Record<string, unknown> | undefined {
+  const data = body.data;
+
+  if (!Array.isArray(data)) return undefined;
+
+  const dated = data.every((row) => isRecord(row) && typeof row.date === "string");
+  const rows = dated
+    ? [...data].sort((a, b) => compareDesc(String(a.date), String(b.date)))
+    : data;
+
+  if (rows.length <= limit) {
+    return dated && rows !== data ? { ...body, data: rows } : body;
+  }
+
+  return {
+    ...body,
+    data: rows.slice(0, limit),
+    trimmed: { data: { returned: limit, available: data.length } },
+  };
+}
+
+function compareDesc(a: string, b: string): number {
+  if (a === b) return 0;
+
+  return a < b ? 1 : -1;
 }

@@ -12,6 +12,7 @@ export * from "./scratchpad/index";
 export * from "./shell/index";
 export * from "./sql/index";
 export * from "./summary";
+export * from "./tavily/index";
 export * from "./todo/index";
 export * from "./user-feedback/index";
 export * from "./web-crawl/index";

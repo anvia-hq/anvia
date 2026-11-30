@@ -18,6 +18,28 @@ export type ProviderFetchOptions = {
  * secret-scrubbed errors. Returns the parsed JSON body (or `undefined` for an empty body).
  */
 export async function providerFetchJson(options: ProviderFetchOptions): Promise<unknown> {
+  const text = await providerFetchText(options);
+
+  if (text.trim().length === 0) return undefined;
+
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new Error(
+      scrubSecrets(
+        `${options.label} returned invalid JSON: ${text.slice(0, 200)}`,
+        options.secrets,
+      ),
+    );
+  }
+}
+
+/**
+ * Same transport guarantees as {@link providerFetchJson} (timeout, bounded body, no redirects,
+ * secret-scrubbed errors) but returns the raw response text, for non-JSON bodies such as
+ * Server-Sent Events.
+ */
+export async function providerFetchText(options: ProviderFetchOptions): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(
     () =>
@@ -31,13 +53,6 @@ export async function providerFetchJson(options: ProviderFetchOptions): Promise<
     options.abortSignal === undefined
       ? controller.signal
       : AbortSignal.any([options.abortSignal, controller.signal]);
-  const scrub = (text: string): string => {
-    let result = text;
-    for (const secret of options.secrets ?? []) {
-      if (secret.length > 0) result = result.split(secret).join("[redacted]");
-    }
-    return result;
-  };
 
   try {
     const init: RequestInit = {
@@ -54,22 +69,25 @@ export async function providerFetchJson(options: ProviderFetchOptions): Promise<
 
     if (!response.ok) {
       throw new Error(
-        scrub(
+        scrubSecrets(
           `${options.label} request failed (${response.status} ${response.statusText})${text ? `: ${text.slice(0, 300)}` : ""}`,
+          options.secrets,
         ),
       );
     }
 
-    if (text.trim().length === 0) return undefined;
-
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      throw new Error(scrub(`${options.label} returned invalid JSON: ${text.slice(0, 200)}`));
-    }
+    return text;
   } finally {
     clearTimeout(timer);
   }
+}
+
+function scrubSecrets(text: string, secrets: readonly string[] | undefined): string {
+  let result = text;
+  for (const secret of secrets ?? []) {
+    if (secret.length > 0) result = result.split(secret).join("[redacted]");
+  }
+  return result;
 }
 
 async function readBoundedText(

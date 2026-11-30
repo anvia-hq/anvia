@@ -39,6 +39,10 @@
       "types": "./dist/tools/exa/index.d.ts",
       "import": "./dist/tools/exa/index.js"
     },
+    "./tools/tavily": {
+      "types": "./dist/tools/tavily/index.d.ts",
+      "import": "./dist/tools/tavily/index.js"
+    },
     "./tools/web-fetch": {
       "types": "./dist/tools/web-fetch/index.d.ts",
       "import": "./dist/tools/web-fetch/index.js"

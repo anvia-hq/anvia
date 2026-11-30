@@ -1,7 +1,7 @@
 export type ProviderFetchOptions = {
   fetch: typeof globalThis.fetch;
   url: string;
-  method: "GET" | "POST" | "DELETE";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   headers: Record<string, string>;
   body?: unknown;
   /** Human-readable provider label used in error messages (e.g. "Resend"). */

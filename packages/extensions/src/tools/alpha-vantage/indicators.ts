@@ -1,7 +1,11 @@
 import type { AnyTool } from "@anvia/core/tool";
 import { z } from "zod";
-import type { AlphaVantageClient } from "./client";
-import { alphaVantageTool } from "./tool-builder";
+import type { AlphaVantageClient, AlphaVantageParams } from "./client";
+import {
+  defineAlphaVantageTool,
+  limitSeries,
+  maxPointsParam,
+} from "./shared";
 
 const INTERVALS = [
   "1min",
@@ -321,17 +325,23 @@ function indicatorShape(spec: IndicatorSpec): z.ZodRawShape {
       spec.params.map((param) => [param.name, paramSchema(param, spec.function)]),
     ),
     entitlement: ENTITLEMENT,
+    maxPoints: maxPointsParam,
   };
 }
 
 /** Every Alpha Vantage technical indicator, generated from the table above. */
 export function technicalIndicatorTools(client: AlphaVantageClient): AnyTool[] {
   return INDICATORS.map((spec) =>
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: spec.function.toLowerCase(),
       function: spec.function,
       description: `Alpha Vantage ${spec.function}: ${spec.title} values.`,
-      shape: indicatorShape(spec),
-      series: true,
+      inputSchema: z.object(indicatorShape(spec)),
+      params: (a) => {
+        const { maxPoints: _dropped, ...params } = a as Record<string, unknown>;
+        return params as AlphaVantageParams;
+      },
+      shape: (body, a) => limitSeries(body, a.maxPoints as number | undefined),
     }),
   );
 }

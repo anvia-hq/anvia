@@ -1,6 +1,10 @@
 import { type AnyTool, createToolkit, type Toolkit, type ToolkitOptions } from "@anvia/core/tool";
 import { createAlphaVantageClient, type AlphaVantageClient } from "./client";
+import { commodityTools } from "./commodities";
+import { currencyTools } from "./currencies";
+import { economicTools } from "./economic";
 import { fundamentalTools } from "./fundamentals";
+import { technicalIndicatorTools } from "./indicators";
 import { indexTools } from "./indices";
 import { intelligenceTools } from "./intelligence";
 import { optionsTools } from "./options";
@@ -59,5 +63,9 @@ function alphaVantageTools(client: AlphaVantageClient): AnyTool[] {
     ...optionsTools(client),
     ...intelligenceTools(client),
     ...fundamentalTools(client),
+    ...currencyTools(client),
+    ...commodityTools(client),
+    ...economicTools(client),
+    ...technicalIndicatorTools(client),
   ];
 }

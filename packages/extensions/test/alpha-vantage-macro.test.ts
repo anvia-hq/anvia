@@ -1,13 +1,26 @@
 import type { AnyTool } from "@anvia/core/tool";
 import { describe, expect, it, vi } from "vitest";
-import type { AlphaVantageClient } from "../src/tools/alpha-vantage/client";
+import {
+  type AlphaVantageClient,
+  createAlphaVantageClient,
+} from "../src/tools/alpha-vantage/client";
 import { commodityTools } from "../src/tools/alpha-vantage/commodities";
 import { currencyTools } from "../src/tools/alpha-vantage/currencies";
 import { economicTools } from "../src/tools/alpha-vantage/economic";
 import { technicalIndicatorTools } from "../src/tools/alpha-vantage/indicators";
 
+function jsonTestResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
 function mockClient(response: unknown = {}) {
-  const request = vi.fn<AlphaVantageClient["request"]>(async () => response);
+  const request = vi.fn<AlphaVantageClient["request"]>(async (_params, options) => {
+    const body = globalThis.structuredClone(response);
+    return options?.transform ? options.transform(body) : body;
+  });
   return { client: { request } satisfies AlphaVantageClient, request };
 }
 
@@ -207,7 +220,7 @@ describe("technical indicators", () => {
 });
 
 describe("bounded outputs", () => {
-  it("keeps only the newest maxPoints of a date-keyed series and reports the cut", async () => {
+  it("trims before the client bound and reports the cut in trimmed", async () => {
     const { client } = mockClient({
       "Meta Data": { "1. Information": "Daily FX" },
       "Time Series FX (Daily)": dailySeries(30),
@@ -226,7 +239,9 @@ describe("bounded outputs", () => {
       "2024-01-26",
     ]);
     expect(result["Meta Data"]).toEqual({ "1. Information": "Daily FX" });
-    expect(result.truncation).toEqual({ totalPoints: 30, returnedPoints: 5, maxPoints: 5 });
+    expect(result.trimmed).toEqual({
+      "Time Series FX (Daily)": { returned: 5, available: 30 },
+    });
   });
 
   it("trims commodity and economic data rows and never sends maxPoints upstream", async () => {
@@ -245,36 +260,81 @@ describe("bounded outputs", () => {
     });
     const result = (await call(find(commodityTools(client), "wti"), {})) as {
       data: { date: string }[];
-      truncation: unknown;
+      trimmed: unknown;
     };
 
     expect(request.mock.calls[0]![0]).toEqual({ function: "WTI" });
     expect(result.data).toHaveLength(100);
     expect(result.data[0]!.date > result.data[99]!.date).toBe(true);
-    expect(result.truncation).toMatchObject({ totalPoints: 300, returnedPoints: 100 });
+    expect(result.trimmed).toMatchObject({ data: { returned: 100, available: 300 } });
   });
 
-  it("does not add truncation when the series fits, and leaves quotes untouched", async () => {
+  it("does not add trimmed when the series fits, and leaves quotes untouched", () => {
     const quote = { "Realtime Currency Exchange Rate": { "5. Exchange Rate": "1.08" } };
     const { client } = mockClient(quote);
-    const rate = await call(find(currencyTools(client), "currency_exchange_rate"), {
-      from_currency: "EUR",
-      to_currency: "USD",
-    });
-    expect(rate).toEqual(quote);
+    return expect(
+      call(find(currencyTools(client), "currency_exchange_rate"), {
+        from_currency: "EUR",
+        to_currency: "USD",
+      }),
+    ).resolves.toEqual(quote);
+  });
 
-    const { client: seriesClient } = mockClient({ "Technical Analysis: RSI": dailySeries(3) });
-    const rsi = (await call(find(technicalIndicatorTools(seriesClient), "rsi"), {
+  it("trims indicator series under any key without reordering", async () => {
+    const { client } = mockClient({ "Technical Analysis: RSI": dailySeries(3) });
+    const rsi = (await call(find(technicalIndicatorTools(client), "rsi"), {
       symbol: "IBM",
       interval: "daily",
       time_period: 14,
       series_type: "close",
     })) as Record<string, unknown>;
-    expect(rsi.truncation).toBeUndefined();
+    expect(rsi.trimmed).toBeUndefined();
   });
 
-  it("caps maxPoints", () => {
+  it("caps maxPoints at the shared limit", () => {
     const { client } = mockClient();
-    expect(() => find(economicTools(client), "cpi").parseInput?.({ maxPoints: 1001 })).toThrow();
+    expect(() => find(economicTools(client), "cpi").parseInput?.({ maxPoints: 5001 })).toThrow();
+    expect(() =>
+      find(currencyTools(client), "fx_daily").parseInput?.({
+        from_symbol: "EUR",
+        to_symbol: "USD",
+        maxPoints: 5001,
+      }),
+    ).toThrow();
+  });
+
+  it("trims against the real client before maxChars bounds the payload", async () => {
+    const full = dailySeries(5000);
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonTestResponse({
+        "Meta Data": { "1. Information": "Long FX history" },
+        "Time Series FX (Daily)": full,
+      }),
+    );
+    const real = createAlphaVantageClient({
+      apiKey: "test-key",
+      baseUrl: "https://av.test",
+      fetch: fetchMock,
+      maxBytes: 10_000_000,
+      maxChars: 24_000,
+    });
+    const fxDaily = find(currencyTools(real), "fx_daily");
+    const result = (await fxDaily.call({
+      from_symbol: "EUR",
+      to_symbol: "USD",
+      maxPoints: 100,
+    })) as {
+      "Time Series FX (Daily)": Record<string, unknown>;
+      truncated?: boolean;
+      trimmed?: unknown;
+    };
+
+    // Trimming ran before the size bound: the client kept the newest maxPoints
+    // and reported the cut instead of a bare `truncated: true`.
+    expect(Object.keys(result["Time Series FX (Daily)"])).toHaveLength(100);
+    expect(result.trimmed).toMatchObject({
+      "Time Series FX (Daily)": { returned: 100, available: 5000 },
+    });
+    expect(result.truncated).toBeUndefined();
   });
 });

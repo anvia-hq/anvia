@@ -1,7 +1,7 @@
 import type { AnyTool } from "@anvia/core/tool";
 import { z } from "zod";
 import type { AlphaVantageClient } from "./client";
-import { alphaVantageTool } from "./tool-builder";
+import { defineAlphaVantageTool, limitSeries, maxPointsParam } from "./shared";
 
 const INTRADAY_INTERVAL = z
   .enum(["1min", "5min", "15min", "30min", "60min"])
@@ -33,11 +33,12 @@ const DIGITAL_DESCRIPTION = (period: string) =>
 /** Foreign exchange and cryptocurrency tools, one per Alpha Vantage `function`. */
 export function currencyTools(client: AlphaVantageClient): AnyTool[] {
   return [
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "currency_exchange_rate",
       function: "CURRENCY_EXCHANGE_RATE",
       description:
         "Alpha Vantage CURRENCY_EXCHANGE_RATE: realtime exchange rate for any pair of physical currencies (e.g. USD, EUR) or cryptocurrencies (e.g. BTC).",
-      shape: {
+      inputSchema: z.object({
         from_currency: z
           .string()
           .min(1)
@@ -48,61 +49,101 @@ export function currencyTools(client: AlphaVantageClient): AnyTool[] {
           .string()
           .min(1)
           .describe("The destination currency, physical or crypto, e.g. JPY or EUR."),
-      },
-      series: false,
+      }),
+      params: (a) => ({ from_currency: a.from_currency, to_currency: a.to_currency }),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "fx_intraday",
       function: "FX_INTRADAY",
       description:
         "Alpha Vantage FX_INTRADAY (premium): intraday time series (timestamp, open, high, low, close) of an FX currency pair, updated realtime.",
-      shape: { ...FX_PAIR, interval: INTRADAY_INTERVAL, outputsize: OUTPUT_SIZE },
-      series: true,
+      inputSchema: z.object({
+        ...FX_PAIR,
+        interval: INTRADAY_INTERVAL,
+        outputsize: OUTPUT_SIZE,
+        maxPoints: maxPointsParam,
+      }),
+      params: (a) => ({
+        from_symbol: a.from_symbol,
+        to_symbol: a.to_symbol,
+        interval: a.interval,
+        outputsize: a.outputsize,
+      }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "fx_daily",
       function: "FX_DAILY",
       description:
         "Alpha Vantage FX_DAILY: daily time series (date, open, high, low, close) of an FX currency pair, updated realtime.",
-      shape: { ...FX_PAIR, outputsize: OUTPUT_SIZE },
-      series: true,
+      inputSchema: z.object({ ...FX_PAIR, outputsize: OUTPUT_SIZE, maxPoints: maxPointsParam }),
+      params: (a) => ({
+        from_symbol: a.from_symbol,
+        to_symbol: a.to_symbol,
+        outputsize: a.outputsize,
+      }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "fx_weekly",
       function: "FX_WEEKLY",
       description:
         "Alpha Vantage FX_WEEKLY: weekly time series (date, open, high, low, close) of an FX currency pair. The latest point covers the current, possibly partial, week.",
-      shape: FX_PAIR,
-      series: true,
+      inputSchema: z.object({ ...FX_PAIR, maxPoints: maxPointsParam }),
+      params: (a) => ({ from_symbol: a.from_symbol, to_symbol: a.to_symbol }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "fx_monthly",
       function: "FX_MONTHLY",
       description:
         "Alpha Vantage FX_MONTHLY: monthly time series (date, open, high, low, close) of an FX currency pair. The latest point covers the current, possibly partial, month.",
-      shape: FX_PAIR,
-      series: true,
+      inputSchema: z.object({ ...FX_PAIR, maxPoints: maxPointsParam }),
+      params: (a) => ({ from_symbol: a.from_symbol, to_symbol: a.to_symbol }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "crypto_intraday",
       function: "CRYPTO_INTRADAY",
       description:
         "Alpha Vantage CRYPTO_INTRADAY (premium): intraday time series (timestamp, open, high, low, close, volume) of a cryptocurrency on a market, updated realtime.",
-      shape: { ...CRYPTO_MARKET, interval: INTRADAY_INTERVAL, outputsize: OUTPUT_SIZE },
-      series: true,
+      inputSchema: z.object({
+        ...CRYPTO_MARKET,
+        interval: INTRADAY_INTERVAL,
+        outputsize: OUTPUT_SIZE,
+        maxPoints: maxPointsParam,
+      }),
+      params: (a) => ({
+        symbol: a.symbol,
+        market: a.market,
+        interval: a.interval,
+        outputsize: a.outputsize,
+      }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "digital_currency_daily",
       function: "DIGITAL_CURRENCY_DAILY",
       description: DIGITAL_DESCRIPTION("daily"),
-      shape: CRYPTO_MARKET,
-      series: true,
+      inputSchema: z.object({ ...CRYPTO_MARKET, maxPoints: maxPointsParam }),
+      params: (a) => ({ symbol: a.symbol, market: a.market }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "digital_currency_weekly",
       function: "DIGITAL_CURRENCY_WEEKLY",
       description: DIGITAL_DESCRIPTION("weekly"),
-      shape: CRYPTO_MARKET,
-      series: true,
+      inputSchema: z.object({ ...CRYPTO_MARKET, maxPoints: maxPointsParam }),
+      params: (a) => ({ symbol: a.symbol, market: a.market }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
-    alphaVantageTool(client, {
+    defineAlphaVantageTool(client, {
+      name: "digital_currency_monthly",
       function: "DIGITAL_CURRENCY_MONTHLY",
       description: DIGITAL_DESCRIPTION("monthly"),
-      shape: CRYPTO_MARKET,
-      series: true,
+      inputSchema: z.object({ ...CRYPTO_MARKET, maxPoints: maxPointsParam }),
+      params: (a) => ({ symbol: a.symbol, market: a.market }),
+      shape: (body, a) => limitSeries(body, a.maxPoints),
     }),
   ];
 }

@@ -35,6 +35,10 @@
       "types": "./dist/tools/web-search/index.d.ts",
       "import": "./dist/tools/web-search/index.js"
     },
+    "./tools/tavily": {
+      "types": "./dist/tools/tavily/index.d.ts",
+      "import": "./dist/tools/tavily/index.js"
+    },
     "./tools/web-fetch": {
       "types": "./dist/tools/web-fetch/index.d.ts",
       "import": "./dist/tools/web-fetch/index.js"

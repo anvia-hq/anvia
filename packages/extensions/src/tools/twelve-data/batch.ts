@@ -237,12 +237,48 @@ function batchInputSchema(limits: ResponseLimits) {
 
 type BatchRequest = z.output<ReturnType<typeof batchInputSchema>>["requests"][number];
 
+/**
+ * Toolkit policy enforced on every `batch` sub-request. `allowedTools` holds the tool names
+ * selected by the toolkit's `include`/`exclude` options; `requiresApproval` resolves a tool
+ * name to its per-tool approval requirement.
+ */
+export type BatchPolicy = {
+  allowedTools?: ReadonlySet<string> | undefined;
+  requiresApproval?: ((toolName: string) => unknown) | undefined;
+};
+
+/** Maps a normalized batch endpoint to the toolkit tool that serves it. */
+export function toolNameForEndpoint(endpoint: string): string {
+  const [first = "", ...rest] = endpoint.split("/");
+
+  if (TEMPLATED_ENDPOINTS.has(first) && rest.length === 1) {
+    if (first === "market_movers") return "market_movers";
+
+    if (first === "last_change") return "last_change";
+
+    return "sanctions";
+  }
+
+  if (endpoint.endsWith("/consolidated")) {
+    return `${endpoint.slice(0, -"/consolidated".length).replaceAll("/", "_")}_consolidated`;
+  }
+
+  return endpoint.replaceAll("/", "_");
+}
+
 /** Twelve Data's `/batch` endpoint: several read-only GET requests in one call. */
-export function batchTools(client: TwelveDataClient, limits: ResponseLimits): AnyTool[] {
+export function batchTools(
+  client: TwelveDataClient,
+  limits: ResponseLimits,
+  policy: BatchPolicy = {},
+): AnyTool[] {
+  const allowedTools = policy.allowedTools;
+  const approvalFor = policy.requiresApproval;
   const batch = createTool({
     name: "batch",
-    description: `Run up to ${MAX_BATCH_REQUESTS} Twelve Data GET requests in one call (POST /batch). Each request is { id, endpoint, params }; the response is keyed by id and one failing request does not affect the others. Credits are charged per sub-request, so the total is the sum of all of them. Responses are shortened to keep the output small.`,
+    description: `Run up to ${MAX_BATCH_REQUESTS} Twelve Data GET requests in one call (POST /batch). Each request is { id, endpoint, params }; the response is keyed by id and one failing request does not affect the others. Credits are charged per sub-request, so the total is the sum of all of them. A sub-request is rejected when its endpoint's tool was excluded from the toolkit with include/exclude, and the batch asks for approval when any sub-request's tool requires it. Responses are shortened to keep the output small.`,
     inputSchema: batchInputSchema(limits),
+    requiresApproval: (args) => batchRequiresApproval(args.requests, approvalFor),
     async handler(args, context) {
       const ids = new Set<string>();
       const entries: [string, { url: string }][] = [];
@@ -251,7 +287,7 @@ export function batchTools(client: TwelveDataClient, limits: ResponseLimits): An
         if (ids.has(request.id)) throw new Error(`Duplicate batch request id "${request.id}".`);
 
         ids.add(request.id);
-        entries.push([request.id, { url: buildRequestUrl(request) }]);
+        entries.push([request.id, { url: buildRequestUrl(request, allowedTools) }]);
       }
 
       const body = Object.fromEntries(entries);
@@ -269,8 +305,44 @@ export function batchTools(client: TwelveDataClient, limits: ResponseLimits): An
   return [batch];
 }
 
-function buildRequestUrl(request: BatchRequest): string {
+/**
+ * True when running this batch must ask for approval: any sub-request targets a tool whose
+ * own policy requires approval. Unknown endpoints are ignored here; the handler rejects
+ * them with an error.
+ */
+function batchRequiresApproval(
+  requests: readonly BatchRequest[],
+  approvalFor: ((toolName: string) => unknown) | undefined,
+): boolean {
+  if (approvalFor === undefined) return false;
+
+  return requests.some((request) => {
+    let endpoint: string;
+
+    try {
+      endpoint = normalizeEndpoint(request.endpoint);
+    } catch {
+      return false;
+    }
+
+    const requirement = approvalFor(toolNameForEndpoint(endpoint));
+
+    return requirement !== undefined && requirement !== false;
+  });
+}
+
+function buildRequestUrl(
+  request: BatchRequest,
+  allowedTools: ReadonlySet<string> | undefined,
+): string {
   const endpoint = normalizeEndpoint(request.endpoint);
+
+  if (allowedTools !== undefined && !allowedTools.has(toolNameForEndpoint(endpoint))) {
+    throw new Error(
+      `Batch request "${request.id}" targets "${endpoint}", whose tool is not in this toolkit (excluded by include/exclude).`,
+    );
+  }
+
   const query = new URLSearchParams();
 
   for (const [key, value] of Object.entries(request.params ?? {})) {

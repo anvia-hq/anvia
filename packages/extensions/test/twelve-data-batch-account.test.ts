@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { twelveData } from "../src/tools/twelve-data";
 import { accountTools } from "../src/tools/twelve-data/account";
-import { batchTools } from "../src/tools/twelve-data/batch";
+import { analysisSpecs } from "../src/tools/twelve-data/analysis";
+import { batchTools, toolNameForEndpoint } from "../src/tools/twelve-data/batch";
 import type { ResponseLimits } from "../src/tools/twelve-data/bound";
 import type { TwelveDataClient } from "../src/tools/twelve-data/client";
+import { coreDataSpecs } from "../src/tools/twelve-data/core-data";
+import { fundamentalsSpecs } from "../src/tools/twelve-data/fundamentals";
+import { fundSpecs } from "../src/tools/twelve-data/funds";
+import { referenceDataSpecs } from "../src/tools/twelve-data/reference-data";
+import { regulatorySpecs } from "../src/tools/twelve-data/regulatory";
+import { technicalIndicatorTools } from "../src/tools/twelve-data/technical-indicators";
 
 const limits: ResponseLimits = { maxPoints: 100, maxPointsLimit: 1_000, maxChars: 40_000 };
 
@@ -123,6 +131,181 @@ describe("batch", () => {
 
     expect(JSON.stringify(result).length).toBeLessThan(45_000);
     expect(JSON.stringify(result)).toContain("omitted");
+  });
+
+  it("maps every endpoint family to its toolkit tool", () => {
+    expect(toolNameForEndpoint("quote")).toBe("quote");
+    expect(toolNameForEndpoint("time_series/cross")).toBe("time_series_cross");
+    expect(toolNameForEndpoint("analyst_ratings/light")).toBe("analyst_ratings_light");
+    expect(toolNameForEndpoint("analyst_ratings/us_equities")).toBe("analyst_ratings_us_equities");
+    expect(toolNameForEndpoint("balance_sheet/consolidated")).toBe("balance_sheet_consolidated");
+    expect(toolNameForEndpoint("market_movers/stocks")).toBe("market_movers");
+    expect(toolNameForEndpoint("last_change/profile")).toBe("last_change");
+    expect(toolNameForEndpoint("sanctions/ofac")).toBe("sanctions");
+    expect(toolNameForEndpoint("api_usage")).toBe("api_usage");
+    expect(toolNameForEndpoint("rsi")).toBe("rsi");
+  });
+
+  it("every toolkit tool is reachable through batch", async () => {
+    const probeFetch = vi.fn<typeof fetch>(async () => jsonOk({ data: {} }));
+    const kit = twelveData({ apiKey: "key", fetch: probeFetch });
+    const batch = kit.tools.find((tool) => tool.name === "batch");
+
+    if (batch === undefined) throw new Error("No batch tool");
+
+    for (const endpoint of batchProbes()) {
+      await batch.call({ requests: [{ id: "probe", endpoint }] });
+    }
+
+    expect(probeFetch).toHaveBeenCalled();
+  });
+});
+
+/**
+ * One batch endpoint per toolkit tool, derived from the same specs the tools are built
+ * from, so adding a tool without batch coverage fails here. Templated paths use one
+ * representative value each.
+ */
+function batchProbes(): string[] {
+  const endpoints = new Set<string>();
+
+  for (const specs of [
+    referenceDataSpecs,
+    coreDataSpecs,
+    fundamentalsSpecs,
+    analysisSpecs,
+    regulatorySpecs,
+    fundSpecs,
+  ]) {
+    for (const spec of specs) {
+      endpoints.add(
+        spec.path
+          .replace("{market}", "stocks")
+          .replace("{endpoint}", "profile")
+          .replace("{source}", "ofac"),
+      );
+    }
+  }
+
+  for (const name of batchProbeIndicatorNames()) endpoints.add(`/${name}`);
+
+  endpoints.add("/api_usage");
+
+  const kit = twelveData({ apiKey: "key", fetch: async () => jsonOk({}) });
+
+  for (const endpoint of endpoints) {
+    const name = toolNameForEndpoint(endpoint.replace(/^\//, ""));
+
+    if (!kit.tools.some((tool) => tool.name === name)) {
+      throw new Error(`Batch endpoint "${endpoint}" maps to unknown tool "${name}"`);
+    }
+  }
+
+  return [...endpoints].map((endpoint) => endpoint.replace(/^\//, ""));
+}
+
+/** Indicator endpoint names, from the same builders the toolkit uses. */
+function batchProbeIndicatorNames(): string[] {
+  const stub: TwelveDataClient = {
+    request: async () => ({}),
+  };
+
+  return technicalIndicatorTools(stub, {
+    maxPoints: 100,
+    maxPointsLimit: 1_000,
+    maxChars: 40_000,
+  }).map((tool) => tool.name);
+}
+
+function jsonOk(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+describe("batch toolkit policy", () => {
+  const fetchOk = vi.fn<typeof fetch>(async () => jsonOk({ code: 200, status: "ok", data: {} }));
+
+  async function callBatch(
+    options: Partial<Parameters<typeof twelveData>[0]>,
+    requests: { id: string; endpoint: string; params?: Record<string, string> }[],
+  ): Promise<unknown> {
+    const kit = twelveData({ apiKey: "key", fetch: fetchOk, ...options });
+    const batch = kit.tools.find((tool) => tool.name === "batch");
+
+    if (batch === undefined) throw new Error("No batch tool");
+
+    return batch.call({ requests });
+  }
+
+  function approvalOf(tool: { requiresApproval?: unknown }) {
+    if (typeof tool.requiresApproval !== "function") {
+      throw new Error("Expected a requiresApproval predicate");
+    }
+
+    const predicate = tool.requiresApproval as (args: {
+      requests: { id: string; endpoint: string }[];
+    }) => boolean | Promise<boolean>;
+
+    return async (args: { requests: { id: string; endpoint: string }[] }): Promise<boolean> =>
+      predicate(args);
+  }
+
+  it("rejects a sub-request whose tool was excluded, without calling the API", async () => {
+    fetchOk.mockClear();
+
+    await expect(
+      callBatch({ exclude: ["quote"] }, [{ id: "q", endpoint: "quote" }]),
+    ).rejects.toThrow("whose tool is not in this toolkit");
+    expect(fetchOk).not.toHaveBeenCalled();
+  });
+
+  it("only allows the tools kept by include", async () => {
+    await expect(
+      callBatch({ include: ["batch", "price"] }, [{ id: "q", endpoint: "quote" }]),
+    ).rejects.toThrow("whose tool is not in this toolkit");
+
+    await expect(
+      callBatch({ include: ["batch", "quote"] }, [{ id: "q", endpoint: "quote" }]),
+    ).resolves.toBeDefined();
+  });
+
+  it("requires approval when any sub-request's tool requires it", async () => {
+    const kit = twelveData({
+      apiKey: "key",
+      fetch: fetchOk,
+      requiresApproval: { quote: true },
+    });
+    const batch = kit.tools.find((tool) => tool.name === "batch");
+
+    if (batch === undefined) throw new Error("No batch tool");
+
+    const needsApproval = approvalOf(batch);
+
+    await expect(needsApproval({ requests: [{ id: "q", endpoint: "quote" }] })).resolves.toBe(true);
+    await expect(needsApproval({ requests: [{ id: "p", endpoint: "price" }] })).resolves.toBe(
+      false,
+    );
+    await expect(
+      needsApproval({
+        requests: [
+          { id: "p", endpoint: "price" },
+          { id: "q", endpoint: "quote" },
+        ],
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it("asks no approval when no sub-request's tool requires it", async () => {
+    const kit = twelveData({ apiKey: "key", fetch: fetchOk });
+    const batch = kit.tools.find((tool) => tool.name === "batch");
+
+    if (batch === undefined) throw new Error("No batch tool");
+
+    await expect(approvalOf(batch)({ requests: [{ id: "p", endpoint: "price" }] })).resolves.toBe(
+      false,
+    );
   });
 });
 

@@ -67,17 +67,64 @@ export function twelveData(options: TwelveDataOptions): Toolkit {
   });
   const limits: ResponseLimits = { maxPoints, maxPointsLimit, maxChars };
 
+  const reference = referenceDataTools(client, limits);
+  const core = coreDataTools(client, limits);
+  const fundamentals = fundamentalsTools(client, limits);
+  const analysis = analysisTools(client, limits);
+  const regulatory = regulatoryTools(client, limits);
+  const funds = fundTools(client, limits);
+  const indicators = technicalIndicatorTools(client, limits);
+  const account = accountTools(client);
+
+  const selectable = [
+    ...reference,
+    ...core,
+    ...fundamentals,
+    ...analysis,
+    ...regulatory,
+    ...funds,
+    ...indicators,
+    ...account,
+  ];
   const tools: AnyTool[] = [
-    ...referenceDataTools(client, limits),
-    ...coreDataTools(client, limits),
-    ...fundamentalsTools(client, limits),
-    ...analysisTools(client, limits),
-    ...regulatoryTools(client, limits),
-    ...fundTools(client, limits),
-    ...technicalIndicatorTools(client, limits),
-    ...batchTools(client, limits),
-    ...accountTools(client),
+    ...selectable,
+    ...batchTools(client, limits, batchPolicy(options, selectable)),
   ];
 
   return createToolkit({ name: "twelve-data", tools, instructions: DEFAULT_INSTRUCTIONS }, options);
+}
+
+/**
+ * The `batch` mirror of the toolkit's own `include`/`exclude`/`requiresApproval` options, so
+ * a sub-request cannot reach an endpoint whose tool was excluded, nor dodge the approval its
+ * tool requires. Function requirements count as requiring approval without being called.
+ */
+function batchPolicy(
+  options: TwelveDataOptions,
+  selectable: readonly AnyTool[],
+): {
+  allowedTools: ReadonlySet<string>;
+  requiresApproval: (toolName: string) => unknown;
+} {
+  const include = options.include === undefined ? undefined : new Set(options.include);
+  const exclude = new Set(options.exclude ?? []);
+  const allowedTools = new Set<string>();
+
+  for (const tool of selectable) {
+    if (include !== undefined && !include.has(tool.name)) continue;
+
+    if (exclude.has(tool.name)) continue;
+
+    allowedTools.add(tool.name);
+  }
+
+  const global = options.requiresApproval;
+
+  const requiresApproval = (toolName: string): unknown => {
+    if (typeof global === "boolean" || global === undefined) return global;
+
+    return global[toolName];
+  };
+
+  return { allowedTools, requiresApproval };
 }

@@ -329,8 +329,6 @@ describe("bounded outputs", () => {
       trimmed?: unknown;
     };
 
-    // Trimming ran before the size bound: the client kept the newest maxPoints
-    // and reported the cut instead of a bare `truncated: true`.
     expect(Object.keys(result["Time Series FX (Daily)"])).toHaveLength(100);
     expect(result.trimmed).toMatchObject({
       "Time Series FX (Daily)": { returned: 100, available: 5000 },

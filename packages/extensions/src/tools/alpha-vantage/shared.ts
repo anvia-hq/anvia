@@ -196,9 +196,7 @@ function trimDataRows(
   if (!Array.isArray(data)) return undefined;
 
   const dated = data.every((row) => isRecord(row) && typeof row.date === "string");
-  const rows = dated
-    ? [...data].sort((a, b) => compareDesc(String(a.date), String(b.date)))
-    : data;
+  const rows = dated ? [...data].sort((a, b) => compareDesc(String(a.date), String(b.date))) : data;
 
   if (rows.length <= limit) {
     return dated && rows !== data ? { ...body, data: rows } : body;

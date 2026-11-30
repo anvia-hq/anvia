@@ -1,4 +1,4 @@
-import { providerFetchJson } from "../../internal/provider-fetch";
+import { providerFetchText } from "../../internal/provider-fetch";
 import { parseHttpUrl } from "../../internal/url-safety";
 import { boundJson } from "./bound";
 
@@ -113,7 +113,7 @@ export function createAlphaVantageClient(options: AlphaVantageClientOptions): Al
 
       let text: string;
       try {
-        text = (await providerFetchJson({
+        text = await providerFetchText({
           fetch: fetchImpl,
           url: url.toString(),
           method: "GET",
@@ -123,8 +123,7 @@ export function createAlphaVantageClient(options: AlphaVantageClientOptions): Al
           maxBytes,
           abortSignal: requestOptions?.abortSignal,
           secrets,
-          responseType: "text",
-        })) as string;
+        });
       } catch (error) {
         throw new Error(scrub(error instanceof Error ? error.message : String(error)));
       }

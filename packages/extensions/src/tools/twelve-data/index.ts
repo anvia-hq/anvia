@@ -1,5 +1,7 @@
 import { type AnyTool, createToolkit, type Toolkit, type ToolkitOptions } from "@anvia/core/tool";
+import { accountTools } from "./account";
 import { analysisTools } from "./analysis";
+import { batchTools } from "./batch";
 import type { ResponseLimits } from "./bound";
 import { createTwelveDataClient } from "./client";
 import { coreDataTools } from "./core-data";
@@ -7,6 +9,7 @@ import { fundamentalsTools } from "./fundamentals";
 import { fundTools } from "./funds";
 import { referenceDataTools } from "./reference-data";
 import { regulatoryTools } from "./regulatory";
+import { technicalIndicatorTools } from "./technical-indicators";
 
 export {
   createTwelveDataClient,
@@ -71,6 +74,9 @@ export function twelveData(options: TwelveDataOptions): Toolkit {
     ...analysisTools(client, limits),
     ...regulatoryTools(client, limits),
     ...fundTools(client, limits),
+    ...technicalIndicatorTools(client, limits),
+    ...batchTools(client, limits),
+    ...accountTools(client),
   ];
 
   return createToolkit({ name: "twelve-data", tools, instructions: DEFAULT_INSTRUCTIONS }, options);

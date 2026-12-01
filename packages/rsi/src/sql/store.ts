@@ -96,9 +96,18 @@ export class SqlRsiStore implements RsiStore {
     try {
       if (this.schemaMode === "create") {
         await this.driver.transaction(async (query) => {
+          await query(
+            "SELECT pg_advisory_xact_lock(hashtext('anvia_rsi'), hashtext('schema_init'))",
+          );
+
           for (const statement of POSTGRES_DDL) {
             await query(statement);
           }
+
+          await query(
+            "INSERT INTO anvia_rsi_meta (singleton, version) VALUES (1, $1::integer) ON CONFLICT (singleton) DO NOTHING",
+            [SQL_SCHEMA_VERSION],
+          );
         });
       }
 
@@ -118,26 +127,18 @@ export class SqlRsiStore implements RsiStore {
         );
       }
 
-      let versionRows = await this.driver.query(
+      const versionRows = await this.driver.query(
         "SELECT version FROM anvia_rsi_meta WHERE singleton = 1",
       );
 
-      if (versionRows.length === 0) {
-        await this.driver.query(
-          "INSERT INTO anvia_rsi_meta (singleton, version) VALUES (1, $1::integer) ON CONFLICT (singleton) DO NOTHING",
-          [SQL_SCHEMA_VERSION],
-        );
-        versionRows = await this.driver.query(
-          "SELECT version FROM anvia_rsi_meta WHERE singleton = 1",
-        );
-      }
+      if (versionRows.length > 0) {
+        const version = Number(versionRows[0]?.version);
 
-      const version = Number(versionRows[0]?.version);
-
-      if (version !== SQL_SCHEMA_VERSION) {
-        throw new RsiStorageError(
-          `Unsupported RSI Postgres schema version: ${String(versionRows[0]?.version)} (expected ${SQL_SCHEMA_VERSION}).`,
-        );
+        if (version !== SQL_SCHEMA_VERSION) {
+          throw new RsiStorageError(
+            `Unsupported RSI Postgres schema version: ${String(versionRows[0]?.version)} (expected ${SQL_SCHEMA_VERSION}).`,
+          );
+        }
       }
     } catch (error) {
       if (error instanceof RsiStorageError) throw error;

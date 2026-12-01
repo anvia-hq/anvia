@@ -1,5 +1,14 @@
 # @anvia/extensions
 
+## 0.5.0
+
+### Minor Changes
+
+- af30bef: Add `exaTools({ apiKey, baseUrl? })` at `@anvia/extensions/tools/exa`, a dedicated Exa toolkit with one tool per API endpoint named after docs.exa.ai: Search, Contents, Answer, Find Similar, Monitors, Agent runs, Batches, and the full Websets API (items, searches, enrichments, imports, monitors, webhooks, events), plus opt-in Team Management. The shared `webSearch` `exa()` adapter is unchanged.
+- 8a02f7f: Add the `alphaVantage({ apiKey, baseUrl? })` toolkit at `@anvia/extensions/tools/alpha-vantage`: one read-only, pure-`fetch` tool per Alpha Vantage API function with the parameter names from the Alpha Vantage docs. This release covers core stock time series, quotes, symbol search, market status, index data, options, Alpha Intelligence (news sentiment, transcripts, insider/congress/institutional data, analytics), and fundamentals. Alpha Vantage's 200-OK error, rate-limit, and premium notices become errors, the API key is scrubbed from errors, and responses are bounded with `maxPoints`, `maxItems`, `maxRows`, and `maxChars`.
+- ab05d6e: Add the `tavilyTools()` toolkit at `@anvia/extensions/tools/tavily`: one tool per Tavily API endpoint (search, extract, crawl, map, research, research task results, streamed research, feedback, usage, logs, and the Enterprise key endpoints) with parameters that follow docs.tavily.com, SSRF-checked URLs, bounded responses, and the API key scrubbed from errors and results. The existing `webSearch` `tavily()` adapter is unchanged.
+- 61c94bf: Add the `twelveData({ apiKey, baseUrl? })` toolkit (`@anvia/extensions/tools/twelve-data`): one read-only tool per Twelve Data REST endpoint for reference data, market data, fundamentals, analysis, regulatory data, ETFs, mutual funds, and money market funds, plus one tool per technical indicator, a `batch` tool, and `api_usage`. The `batch` tool honors the toolkit's `include`/`exclude` per sub-request and asks for approval when any sub-request's tool requires it. Pure `fetch` with the key sent in a header and scrubbed from errors, request timeouts, byte and character caps, `maxPoints`/`outputsize` trimming, and clear errors for API error payloads and per-minute credit limits.
+
 ## 0.4.0
 
 ### Minor Changes

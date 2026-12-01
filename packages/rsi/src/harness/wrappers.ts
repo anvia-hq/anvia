@@ -6,8 +6,19 @@ import {
   type CreateVectorContextOptions,
   type VectorContext,
 } from "@anvia/core/agent";
-import { isToolkit, type AnyTool, type Toolkit } from "@anvia/core/tool";
-import type { RsiCompactionConfig, RsiRetrievalConfig, RsiVirtualSkill } from "../types.js";
+import type { McpServer } from "@anvia/core/mcp";
+import type { SkillSet } from "@anvia/core/skills";
+import { createTool, isToolkit, type AnyTool, type Toolkit } from "@anvia/core/tool";
+import { z } from "zod";
+import type {
+  RsiCompactionConfig,
+  RsiRetrievalConfig,
+  RsiSkillsDeliveryMode,
+  RsiVirtualSkill,
+} from "../types.js";
+
+/** Default tool name used when `evolvable.skills.delivery` is set to `"tool"`. */
+export const DEFAULT_RSI_SKILLS_TOOL_NAME = "read_rsi_skill";
 
 function isAnyTool(input: AgentToolInput): input is AnyTool {
   return (
@@ -22,7 +33,7 @@ function isAnyTool(input: AgentToolInput): input is AnyTool {
   );
 }
 
-/** Extracts all concrete tool names registered across direct tools and toolkits. */
+/** Extracts tool names from direct tools and toolkits that support description wrapping. */
 export function extractToolNames(inputs: readonly AgentToolInput[] | undefined): readonly string[] {
   const names: string[] = [];
 
@@ -37,6 +48,66 @@ export function extractToolNames(inputs: readonly AgentToolInput[] | undefined):
 
     if (isAnyTool(input)) {
       names.push(input.name);
+    }
+  }
+
+  return names;
+}
+
+/**
+ * Extracts all tool names across every `Agent` tool source (`AnyTool`, `Toolkit`, `ToolIndex`,
+ * `ProviderTool`, `SkillSet.tools`, and `McpServer.tools`) for collision detection.
+ */
+export function extractAllAgentToolNames(options: {
+  readonly tools?: readonly AgentToolInput[] | undefined;
+  readonly skills?: SkillSet | undefined;
+  readonly mcpServers?: readonly McpServer[] | undefined;
+}): readonly string[] {
+  const names: string[] = [];
+
+  for (const input of options.tools ?? []) {
+    if (isToolkit(input)) {
+      for (const tool of input.tools) {
+        names.push(tool.name);
+      }
+
+      continue;
+    }
+
+    if (typeof input === "object" && input !== null && "kind" in input) {
+      if (input.kind === "tool-index" && "tools" in input && Array.isArray(input.tools)) {
+        for (const tool of input.tools) {
+          if (
+            typeof tool === "object" &&
+            tool !== null &&
+            "name" in tool &&
+            typeof tool.name === "string"
+          ) {
+            names.push(tool.name);
+          }
+        }
+
+        continue;
+      }
+
+      if (input.kind === "provider" && "name" in input && typeof input.name === "string") {
+        names.push(input.name);
+        continue;
+      }
+    }
+
+    if (isAnyTool(input)) {
+      names.push(input.name);
+    }
+  }
+
+  for (const tool of options.skills?.tools ?? []) {
+    names.push(tool.name);
+  }
+
+  for (const server of options.mcpServers ?? []) {
+    for (const tool of server.tools) {
+      names.push(tool.name);
     }
   }
 
@@ -191,25 +262,89 @@ export function applyRetrievalOverrides<T>(
   return createVectorContext<T>(denseOptions);
 }
 
-/** Renders virtual RSI skills as a structured playbook section appended to agent instructions. */
+/** Appends a non-empty instruction section to base instructions separated by a blank line. */
+export function appendInstructionsSection(
+  baseInstructions: string | undefined,
+  section: string | undefined,
+): string | undefined {
+  if (section === undefined || section.trim().length === 0) {
+    return baseInstructions;
+  }
+
+  if (baseInstructions === undefined || baseInstructions.trim().length === 0) {
+    return section;
+  }
+
+  return `${baseInstructions}\n\n${section}`;
+}
+
+/**
+ * Renders virtual RSI skills into agent instructions: either full playbooks (`"instructions"`)
+ * or a compact on-demand index pointing to the lazy skill reader tool (`"tool"`).
+ */
 export function mergeVirtualSkillsIntoInstructions(
   baseInstructions: string | undefined,
   skills: readonly RsiVirtualSkill[] | undefined,
+  options?: {
+    readonly delivery?: RsiSkillsDeliveryMode | undefined;
+    readonly toolName?: string | undefined;
+  },
 ): string | undefined {
   if (skills === undefined || skills.length === 0) {
     return baseInstructions;
+  }
+
+  if (options?.delivery === "tool") {
+    const toolName = options.toolName ?? DEFAULT_RSI_SKILLS_TOOL_NAME;
+    const indexLines = skills.map((skill) => `- ${skill.name}: ${skill.description}`);
+    const indexBlock = `<rsi_skills_index>\nCall tool "${toolName}" with the exact skill name when you need a playbook's full instructions:\n${indexLines.join("\n")}\n</rsi_skills_index>`;
+    return appendInstructionsSection(baseInstructions, indexBlock);
   }
 
   const sections = skills.map(
     (skill) => `### Skill: ${skill.name}\n${skill.description}\n\n${skill.instructions}`,
   );
   const playbook = `<rsi_skills>\n${sections.join("\n\n")}\n</rsi_skills>`;
+  return appendInstructionsSection(baseInstructions, playbook);
+}
 
-  if (baseInstructions === undefined || baseInstructions.trim().length === 0) {
-    return playbook;
+/** Builds the lazy on-demand reader tool for `evolvable.skills.delivery = "tool"`. */
+export function createVirtualSkillsTool(
+  skills: readonly RsiVirtualSkill[],
+  toolName = DEFAULT_RSI_SKILLS_TOOL_NAME,
+): AnyTool {
+  const byName = new Map<string, RsiVirtualSkill>();
+
+  for (const skill of skills) {
+    byName.set(skill.name, skill);
   }
 
-  return `${baseInstructions}\n\n${playbook}`;
+  return createTool({
+    name: toolName,
+    description:
+      "Load the full procedural instructions for an available RSI skill listed in <rsi_skills_index>.",
+    inputSchema: z.object({
+      name: z.string().min(1).describe("Exact skill name to read."),
+    }),
+    handler({ name }) {
+      const skill = byName.get(name);
+
+      if (skill === undefined) {
+        const available = [...byName.keys()].join(", ");
+        return {
+          found: false,
+          error: `Unknown RSI skill "${name}". Available skills: ${available || "none"}.`,
+        };
+      }
+
+      return {
+        found: true,
+        name: skill.name,
+        description: skill.description,
+        instructions: skill.instructions,
+      };
+    },
+  });
 }
 
 /** Applies bounded compaction overrides to `AgentMemoryOptions` without altering the underlying store. */

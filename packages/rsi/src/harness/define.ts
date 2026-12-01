@@ -1,4 +1,9 @@
-import { Agent, type AgentContextInput, type AgentOptions } from "@anvia/core/agent";
+import {
+  Agent,
+  type AgentContextInput,
+  type AgentOptions,
+  type AgentToolInput,
+} from "@anvia/core/agent";
 import type {
   CompletionControlValues,
   CompletionModel,
@@ -14,7 +19,9 @@ import type {
   HarnessBuildAgentOverrides,
   HarnessConfig,
   HarnessPatch,
+  RsiCustomSurfaceAgentContribution,
 } from "../types.js";
+import { isCustomCollectionSurface } from "./custom.js";
 import {
   applyHarnessPatch,
   assertValidEvolvableSpec,
@@ -25,9 +32,13 @@ import {
   validateHarnessConfig,
 } from "./schema.js";
 import {
+  DEFAULT_RSI_SKILLS_TOOL_NAME,
+  appendInstructionsSection,
   applyCompactionOverrides,
   applyRetrievalOverrides,
   applyToolDescriptionOverrides,
+  createVirtualSkillsTool,
+  extractAllAgentToolNames,
   extractToolNames,
   mergeVirtualSkillsIntoInstructions,
 } from "./wrappers.js";
@@ -82,6 +93,12 @@ export function defineEvolvableAgent<
   const retrievalKeySet = new Set(retrievalKeys);
   const toolNames = extractToolNames(options.tools);
   const toolNameSet = new Set(toolNames);
+  const allStaticToolNames = extractAllAgentToolNames({
+    tools: options.tools,
+    skills: options.skills,
+    mcpServers: options.mcpServers,
+  });
+  const allStaticToolNameSet = new Set(allStaticToolNames);
 
   if (options.defaultModel !== undefined && !modelKeySet.has(options.defaultModel)) {
     throw new RsiBoundsError(`defaultModel "${options.defaultModel}" is not present in models.`, [
@@ -89,9 +106,25 @@ export function defineEvolvableAgent<
     ]);
   }
 
+  const skillsDelivery = options.evolvable.skills?.delivery ?? "instructions";
+  const skillsToolName = options.evolvable.skills?.toolName ?? DEFAULT_RSI_SKILLS_TOOL_NAME;
+
+  if (skillsDelivery === "tool" && allStaticToolNameSet.has(skillsToolName)) {
+    throw new RsiBoundsError(
+      `evolvable.skills.toolName "${skillsToolName}" collides with a registered tool.`,
+      [`Duplicate tool name "${skillsToolName}".`],
+    );
+  }
+
+  const allowedDescriptionTools = new Set(toolNameSet);
+
+  if (skillsDelivery === "tool") {
+    allowedDescriptionTools.add(skillsToolName);
+  }
+
   if (options.evolvable.toolDescriptions !== undefined) {
     const missing = options.evolvable.toolDescriptions.allow.filter(
-      (name) => !toolNameSet.has(name),
+      (name) => !allowedDescriptionTools.has(name),
     );
 
     if (missing.length > 0) {
@@ -157,8 +190,93 @@ export function defineEvolvableAgent<
       }
 
       const rawInstructions = validated.instructions ?? options.instructions;
-      const instructions = mergeVirtualSkillsIntoInstructions(rawInstructions, validated.skills);
+      let instructions = mergeVirtualSkillsIntoInstructions(rawInstructions, validated.skills, {
+        delivery: skillsDelivery,
+        toolName: skillsToolName,
+      });
       const contextItems: AgentContextInput<ContextDocument>[] = [...(options.context ?? [])];
+      const combinedTools: AgentToolInput[] = [...(options.tools ?? [])];
+
+      const hasVirtualSkillsTool =
+        skillsDelivery === "tool" && validated.skills !== undefined && validated.skills.length > 0;
+
+      if (hasVirtualSkillsTool) {
+        combinedTools.push(createVirtualSkillsTool(validated.skills!, skillsToolName));
+      }
+
+      if (options.evolvable.custom !== undefined) {
+        for (const key of Object.keys(options.evolvable.custom).sort()) {
+          const surface = options.evolvable.custom[key];
+
+          if (surface?.apply === undefined) {
+            continue;
+          }
+
+          let surfaceValue: unknown;
+
+          if (validated.custom !== undefined && Object.hasOwn(validated.custom, key)) {
+            surfaceValue = validated.custom[key];
+          } else if (
+            initialConfig.custom !== undefined &&
+            Object.hasOwn(initialConfig.custom, key)
+          ) {
+            surfaceValue = initialConfig.custom[key];
+          } else if (isCustomCollectionSurface(surface)) {
+            surfaceValue = [...(surface.initial ?? [])];
+          } else {
+            surfaceValue = surface.initial;
+          }
+
+          const apply = surface.apply as (
+            value: unknown,
+          ) => RsiCustomSurfaceAgentContribution<ContextDocument> | void;
+          const contribution = apply(structuredClone(surfaceValue));
+
+          if (contribution == null) {
+            continue;
+          }
+
+          instructions = appendInstructionsSection(instructions, contribution.instructions);
+
+          if (contribution.context !== undefined && contribution.context.length > 0) {
+            contextItems.push(...contribution.context);
+          }
+
+          if (contribution.tools !== undefined && contribution.tools.length > 0) {
+            combinedTools.push(...contribution.tools);
+          }
+        }
+      }
+
+      const activeMcpServers =
+        overrides?.disableMcpServers === true ? undefined : options.mcpServers;
+      const allToolNames = extractAllAgentToolNames({
+        tools: combinedTools,
+        skills: options.skills,
+        mcpServers: activeMcpServers,
+      });
+      const seenToolNames = new Set<string>();
+
+      if (skillsDelivery === "tool" && !hasVirtualSkillsTool) {
+        seenToolNames.add(skillsToolName);
+      }
+
+      const duplicateToolNames: string[] = [];
+
+      for (const name of allToolNames) {
+        if (seenToolNames.has(name)) {
+          duplicateToolNames.push(name);
+        }
+
+        seenToolNames.add(name);
+      }
+
+      if (duplicateToolNames.length > 0) {
+        throw new RsiBoundsError(
+          "Agent tools contain duplicate tool names after applying custom surfaces.",
+          duplicateToolNames.map((name) => `Duplicate tool name "${name}".`),
+        );
+      }
 
       if (options.retrievalContext !== undefined) {
         for (const [key, vectorContext] of Object.entries(options.retrievalContext) as [
@@ -174,7 +292,7 @@ export function defineEvolvableAgent<
       }
 
       const overriddenTools = applyToolDescriptionOverrides(
-        options.tools,
+        combinedTools.length > 0 ? combinedTools : undefined,
         validated.toolDescriptions,
       );
       const tools =

@@ -1,3 +1,4 @@
+export { defineCustomCollection, defineCustomValue } from "./harness/custom.js";
 export { defineEvolvableAgent } from "./harness/define.js";
 export {
   applyHarnessPatch,
@@ -7,6 +8,7 @@ export {
   diffHarnessConfigs,
   validateHarnessConfig,
 } from "./harness/schema.js";
+export { DEFAULT_RSI_SKILLS_TOOL_NAME } from "./harness/wrappers.js";
 export { createRsi } from "./runtime/create-rsi.js";
 export { createRsiObserver, detectImplicitSignals } from "./runtime/observer.js";
 export { computeRevisionMetrics, routingBucket, selectRolloutTarget } from "./runtime/routing.js";
@@ -44,6 +46,9 @@ export type {
   EvolvableAgentHarness,
   EvolvableCompactionSpec,
   EvolvableControlsSpec,
+  EvolvableCustomCollectionSpec,
+  EvolvableCustomSurfaceSpec,
+  EvolvableCustomValueSpec,
   EvolvableInstructionsSpec,
   EvolvableModelSpec,
   EvolvableRetrievalEntrySpec,
@@ -67,6 +72,10 @@ export type {
   RsiCanaryOptions,
   RsiCoachOptions,
   RsiCompactionConfig,
+  RsiCustomCollectionPatch,
+  RsiCustomSurfaceAgentContribution,
+  RsiCustomSurfacePatch,
+  RsiCustomValidationResult,
   RsiCycleRecord,
   RsiEffectiveLayer,
   RsiEvalGateOptions,
@@ -92,6 +101,7 @@ export type {
   RsiRuntime,
   RsiSignalKind,
   RsiSignalRecord,
+  RsiSkillsDeliveryMode,
   RsiStore,
   RsiStreamResult,
   RsiToolStubInvocation,

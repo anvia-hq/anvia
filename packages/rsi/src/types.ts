@@ -154,10 +154,10 @@ export type EvolvableCompactionSpec = {
   readonly recentTokens?: NumericBound | undefined;
 };
 
-/** Evolvable controls surface with optional enum allowlists per control key. */
+/** Evolvable controls surface with required enum allowlists per control key. */
 export type EvolvableControlsSpec = {
   readonly initial?: JsonObject | undefined;
-  readonly allowedValues?: Readonly<Record<string, readonly JsonValue[]>> | undefined;
+  readonly allowedValues: Readonly<Record<string, readonly JsonValue[]>>;
 };
 
 /** Evolvable tool choice surface. */
@@ -477,6 +477,11 @@ export interface RsiStore {
     options?: { readonly since?: string | undefined; readonly limit?: number | undefined },
   ): Promise<readonly RsiCycleRecord[]>;
 
+  /**
+   * Acquires an exclusive lease for `key` owned by `owner`. Calling again with the current
+   * `owner` must extend `expiresAt` to support heartbeat renewal; returns `undefined` if
+   * another owner holds an unexpired lease.
+   */
   acquireLock(
     key: string,
     owner: string,

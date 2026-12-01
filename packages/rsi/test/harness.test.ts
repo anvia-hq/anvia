@@ -5,7 +5,7 @@ import { Usage, type CompletionModel, type CompletionResponse } from "@anvia/cor
 import { createTool } from "@anvia/core/tool";
 import type { EmbeddingModel } from "@anvia/core/embeddings";
 import { InMemoryVectorStore } from "@anvia/core/vector-store";
-import { RsiBoundsError, defineEvolvableAgent } from "../src/index.js";
+import { RsiBoundsError, defineEvolvableAgent, validateHarnessConfig } from "../src/index.js";
 
 function fakeModel(id: string): CompletionModel {
   return {
@@ -333,6 +333,35 @@ describe("defineEvolvableAgent", () => {
           maxTurns: { initial: 0, min: 0, max: 5 },
         },
       }),
+    ).toThrow(RsiBoundsError);
+
+    expect(() =>
+      defineEvolvableAgent({
+        id: "empty-controls-allowlist",
+        models: { fast: fakeModel("fast") },
+        evolvable: {
+          controls: { allowedValues: {} },
+        },
+      }),
+    ).toThrow(RsiBoundsError);
+
+    expect(() =>
+      defineEvolvableAgent({
+        id: "empty-control-values",
+        models: { fast: fakeModel("fast") },
+        evolvable: {
+          controls: { allowedValues: { effort: [] } },
+        },
+      }),
+    ).toThrow(RsiBoundsError);
+
+    expect(() =>
+      validateHarnessConfig(
+        {
+          controls: {} as unknown as { readonly allowedValues: Record<string, readonly string[]> },
+        },
+        { controls: { effort: "high" } },
+      ),
     ).toThrow(RsiBoundsError);
   });
 });

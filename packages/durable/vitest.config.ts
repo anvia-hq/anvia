@@ -46,6 +46,13 @@ const groupOrders: Record<string, number> = {
 export default defineConfig({
   test: {
     environment: "node",
+    /**
+     * The sqlite project runs the same scenarios as the adapter projects, many of which coordinate
+     * real workers, polling and PGlite. The adapter projects already allow 30s; leaving sqlite on the
+     * 5s default made the identical scenario fail there but pass on an adapter project under load.
+     */
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     projects: [
       { extends: true, test: { name: "sqlite" } },
       project("postgres", "postgres"),
@@ -62,8 +69,6 @@ function project(name: string, shim: string, only?: string[]) {
     test: {
       name,
       env: { ANVIA_TEST_STORE: "postgres" },
-      testTimeout: 30_000,
-      hookTimeout: 30_000,
       maxWorkers: 4,
       sequence: { groupOrder: groupOrders[name] ?? 3 },
       include: only ?? ["**/*.{test,spec}.?(c|m)[jt]s?(x)"],

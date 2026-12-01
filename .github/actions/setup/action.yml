@@ -1,0 +1,74 @@
+name: Setup workspace
+description: >-
+  Install Node/pnpm and dependencies with a lockfile-keyed cache. Restores the
+  pnpm store only, never build output: `dist/` must always be produced from the
+  checked-out sources of this commit.
+
+inputs:
+  node-version:
+    description: Node.js version to install.
+    required: false
+    default: "24"
+  pnpm-version:
+    description: pnpm version to install.
+    required: false
+    default: "11.0.4"
+  fetch-depth:
+    description: >-
+      Commits to fetch. Release validation diffs against the base branch, so it
+      needs the merge base; everything else works with the default shallow clone.
+    required: false
+    default: "1"
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      with:
+        fetch-depth: ${{ inputs.fetch-depth }}
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      with:
+        version: ${{ inputs.pnpm-version }}
+        run_install: false
+
+    - name: Setup Node
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    # setup-node's built-in `cache: pnpm` tars and untars the whole ~1 GB store on every run
+    # (~30s of the job). Restoring the store with actions/cache and letting pnpm hardlink from
+    # it is consistently cheaper, and the key is the lockfile so it can never go stale.
+    - name: Locate pnpm store
+      id: store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore pnpm store
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684b # v4
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-node${{ inputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: |
+          pnpm-store-${{ runner.os }}-${{ runner.arch }}-node${{ inputs.node-version }}-
+
+    - name: Install dependencies
+      shell: bash
+      # onnxruntime-node's postinstall downloads a CUDA build that 404s on Linux runners and is
+      # unused here; skipping it stops a noisy, non-fatal download from masking real failures.
+      env:
+        ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+      run: pnpm install --frozen-lockfile
+
+    - name: Save pnpm store
+      # Every job restores the same lockfile key and they run concurrently, so exactly one save can
+      # win the reservation. That is a cache miss, not a build failure: never fail a green job on it.
+      continue-on-error: true
+      if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684b # v4
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-node${{ inputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}

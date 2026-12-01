@@ -31,6 +31,13 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    /**
+     * durable-client-backend.test.ts waits on a separate worker polling a PGlite-backed store. That
+     * is real async work, not a unit call, so give it the same budget the durable package uses
+     * instead of the 5s default that makes this file fail under a loaded runner.
+     */
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

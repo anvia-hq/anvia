@@ -1,0 +1,53 @@
+/** Base error class for `@anvia/rsi` failures. */
+export class RsiError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "RsiError";
+    this.code = code;
+  }
+}
+
+/** Raised when a harness config or patch violates code-defined safety bounds. */
+export class RsiBoundsError extends RsiError {
+  readonly issues: readonly string[];
+
+  constructor(message: string, issues: readonly string[]) {
+    super("RSI_BOUNDS_ERROR", message);
+    this.name = "RsiBoundsError";
+    this.issues = Object.freeze([...issues]);
+  }
+}
+
+/** Raised when a revision or rollout transition violates the RSI state machine. */
+export class RsiStateError extends RsiError {
+  constructor(message: string) {
+    super("RSI_STATE_ERROR", message);
+    this.name = "RsiStateError";
+  }
+}
+
+/** Raised when a requested revision, run, or rollout record does not exist. */
+export class RsiNotFoundError extends RsiError {
+  constructor(message: string) {
+    super("RSI_NOT_FOUND", message);
+    this.name = "RsiNotFoundError";
+  }
+}
+
+/** Raised when an evolution worker cannot acquire a lease lock. */
+export class RsiLockError extends RsiError {
+  constructor(message: string) {
+    super("RSI_LOCK_ERROR", message);
+    this.name = "RsiLockError";
+  }
+}
+
+/** Raised on storage persistence or schema incompatibility errors. */
+export class RsiStorageError extends RsiError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("RSI_STORAGE_ERROR", message, options);
+    this.name = "RsiStorageError";
+  }
+}

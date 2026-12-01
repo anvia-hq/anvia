@@ -1,0 +1,285 @@
+import { MaxTurnsError } from "@anvia/core/agent";
+import type { Message, Usage } from "@anvia/core/completion";
+import type {
+  AgentObserver,
+  AgentRunEndArgs,
+  AgentRunErrorArgs,
+  AgentRunObserver,
+  AgentRunStartArgs,
+  AgentToolEndArgs,
+  AgentToolErrorArgs,
+  AgentToolObserver,
+  AgentToolStartArgs,
+} from "@anvia/core/observability";
+import type { Redactor } from "@anvia/core/redaction";
+import type {
+  RsiRunRecord,
+  RsiRunRole,
+  RsiSignalRecord,
+  RsiStore,
+  RsiToolTraceStep,
+} from "../types.js";
+
+const MAX_SNIPPET_LENGTH = 2_000;
+const MAX_TOOL_STEPS = 50;
+
+function extractPromptText(prompt: { readonly content: Message["content"] }): string {
+  if (typeof prompt.content === "string") {
+    return prompt.content;
+  }
+
+  const parts: string[] = [];
+
+  for (const part of prompt.content) {
+    if (part.type === "text") {
+      parts.push(part.text);
+    }
+  }
+
+  return parts.join("\n");
+}
+
+function truncateText(value: string, maxLength = MAX_SNIPPET_LENGTH): string {
+  if (value.length <= maxLength) return value;
+
+  return `${value.slice(0, maxLength - 3)}...`;
+}
+
+function formatError(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return String(error);
+}
+
+function redactText(value: string, redactor: Redactor | undefined): string {
+  const redacted = redactor === undefined ? value : redactor.redactString(value);
+  return truncateText(redacted);
+}
+
+/** Options for creating an `AgentObserver` that captures production runs and implicit signals. */
+export type CreateRsiObserverOptions = {
+  readonly agentId: string;
+  readonly revisionId: string;
+  readonly modelKey: string;
+  readonly role: RsiRunRole;
+  readonly runIdOverride?: string | undefined;
+  readonly sessionId?: string | undefined;
+  readonly scopeKey?: string | undefined;
+  readonly store: RsiStore;
+  readonly redactor?: Redactor | undefined;
+  readonly estimateCost?: ((usage: Usage, modelKey: string) => number | undefined) | undefined;
+  readonly now: () => Date;
+  readonly idGenerator: () => string;
+  readonly onRunId?: ((runId: string) => void) | undefined;
+};
+
+/**
+ * Builds an `@anvia/core` `AgentObserver` that records redacted run trajectories and
+ * extracts automatic implicit failure signals without touching the hot-path LLM loop.
+ */
+export function createRsiObserver(options: CreateRsiObserverOptions): AgentObserver {
+  return {
+    startRun(startArgs: AgentRunStartArgs): AgentRunObserver {
+      const startedAt = options.now().getTime();
+      const persistedRunId = options.runIdOverride ?? startArgs.runId;
+      const promptText = redactText(extractPromptText(startArgs.prompt), options.redactor);
+      const toolSteps: RsiToolTraceStep[] = [];
+      let turns = 0;
+
+      if (options.onRunId !== undefined) {
+        options.onRunId(persistedRunId);
+      }
+
+      const persistRunAndSignals = async (input: {
+        readonly status: RsiRunRecord["status"];
+        readonly blockedStage?: "input" | "output" | undefined;
+        readonly outputText: string;
+        readonly errorMessage?: string | undefined;
+        readonly exhaustedMaxTurns?: boolean | undefined;
+        readonly usage: Usage;
+      }): Promise<void> => {
+        const finishedAt = options.now();
+        const durationMs = Math.max(0, finishedAt.getTime() - startedAt);
+        const createdAt = finishedAt.toISOString();
+        const estimatedCost =
+          options.estimateCost === undefined
+            ? undefined
+            : options.estimateCost(input.usage, options.modelKey);
+
+        const runRecord: RsiRunRecord = {
+          runId: persistedRunId,
+          agentId: options.agentId,
+          revisionId: options.revisionId,
+          role: options.role,
+          sessionId: options.sessionId,
+          scopeKey: options.scopeKey,
+          status: input.status,
+          blockedStage: input.blockedStage,
+          prompt: promptText,
+          outputText: redactText(input.outputText, options.redactor),
+          errorMessage:
+            input.errorMessage === undefined
+              ? undefined
+              : redactText(input.errorMessage, options.redactor),
+          turns,
+          maxTurns: startArgs.maxTurns,
+          exhaustedMaxTurns: input.exhaustedMaxTurns,
+          durationMs,
+          usage: {
+            inputTokens: input.usage.inputTokens,
+            outputTokens: input.usage.outputTokens,
+            totalTokens: input.usage.totalTokens,
+            cachedInputTokens: input.usage.cachedInputTokens,
+            cacheCreationInputTokens: input.usage.cacheCreationInputTokens,
+          },
+          estimatedCost,
+          toolSteps,
+          createdAt,
+        };
+
+        await options.store.putRun(runRecord);
+
+        const signals = detectImplicitSignals(runRecord, options.idGenerator, createdAt);
+
+        for (const signal of signals) {
+          await options.store.putSignal(signal);
+        }
+      };
+
+      return {
+        startGeneration(genArgs) {
+          if (genArgs.turn > turns) {
+            turns = genArgs.turn;
+          }
+
+          return {
+            end() {},
+          };
+        },
+        startTool(toolArgs: AgentToolStartArgs): AgentToolObserver {
+          const redactedArgs = redactText(toolArgs.args, options.redactor);
+          return {
+            end(endArgs: AgentToolEndArgs) {
+              if (toolSteps.length >= MAX_TOOL_STEPS) return;
+
+              toolSteps.push({
+                turn: endArgs.turn,
+                toolName: endArgs.toolName,
+                args: redactedArgs,
+                result: redactText(endArgs.result, options.redactor),
+                skipped: endArgs.skipped,
+              });
+            },
+            error(errArgs: AgentToolErrorArgs) {
+              if (toolSteps.length >= MAX_TOOL_STEPS) return;
+
+              toolSteps.push({
+                turn: errArgs.turn,
+                toolName: errArgs.toolName,
+                args: redactedArgs,
+                error: redactText(formatError(errArgs.error), options.redactor),
+              });
+            },
+          };
+        },
+        async end(endArgs: AgentRunEndArgs): Promise<void> {
+          await persistRunAndSignals({
+            status: endArgs.status,
+            blockedStage: endArgs.status === "blocked" ? endArgs.stage : undefined,
+            outputText: endArgs.text,
+            usage: endArgs.usage,
+          });
+        },
+        async error(errArgs: AgentRunErrorArgs): Promise<void> {
+          await persistRunAndSignals({
+            status: errArgs.status,
+            outputText: "",
+            errorMessage: formatError(errArgs.error),
+            exhaustedMaxTurns: errArgs.error instanceof MaxTurnsError,
+            usage: errArgs.usage,
+          });
+        },
+      };
+    },
+  };
+}
+
+/** Extracts deterministic implicit failure signals from a completed or failed run record. */
+export function detectImplicitSignals(
+  run: RsiRunRecord,
+  idGenerator: () => string,
+  createdAt: string,
+): readonly RsiSignalRecord[] {
+  const signals: RsiSignalRecord[] = [];
+  const pushSignal = (
+    kind: RsiSignalRecord["kind"],
+    label: string,
+    comment?: string,
+    metadata?: RsiSignalRecord["metadata"],
+  ) => {
+    signals.push({
+      id: idGenerator(),
+      runId: run.runId,
+      agentId: run.agentId,
+      revisionId: run.revisionId,
+      kind,
+      source: "implicit",
+      score: 0,
+      label,
+      comment,
+      metadata,
+      createdAt,
+    });
+  };
+
+  if (run.status === "failed") {
+    pushSignal("run_failed", "run_failed", run.errorMessage);
+  }
+
+  if (run.status === "blocked") {
+    pushSignal(
+      "guardrail_blocked",
+      `guardrail_blocked:${run.blockedStage ?? "unknown"}`,
+      `Run blocked at ${run.blockedStage ?? "unknown"} guardrail stage.`,
+    );
+  }
+
+  if (run.exhaustedMaxTurns === true) {
+    pushSignal(
+      "max_turns_exhausted",
+      "max_turns_exhausted",
+      `Reached maxTurns (${run.maxTurns}).`,
+      { turns: run.turns, maxTurns: run.maxTurns },
+    );
+  }
+
+  const toolErrorCounts = new Map<string, number>();
+
+  for (const step of run.toolSteps) {
+    if (step.error === undefined) continue;
+
+    toolErrorCounts.set(step.toolName, (toolErrorCounts.get(step.toolName) ?? 0) + 1);
+  }
+
+  for (const [toolName, count] of toolErrorCounts) {
+    pushSignal(
+      "tool_error",
+      `tool_error:${toolName}`,
+      `Tool "${toolName}" errored ${count} time(s).`,
+      { toolName, count },
+    );
+
+    if (count >= 2) {
+      pushSignal(
+        "tool_retry_loop",
+        `tool_retry_loop:${toolName}`,
+        `Tool "${toolName}" failed ${count} times in a single run.`,
+        { toolName, count },
+      );
+    }
+  }
+
+  return signals;
+}

@@ -34,7 +34,16 @@ const DEFAULT_MAX_REJECTED_HISTORY = 10;
 const DEFAULT_NEGATIVE_FEEDBACK_THRESHOLD = 0.5;
 const DEFAULT_LOCK_TTL_MS = 5 * 60_000;
 const ROLLOUT_LOCK_TTL_MS = 30_000;
+const BOOTSTRAP_RETRY_ATTEMPTS = 25;
+const BOOTSTRAP_BASE_DELAY_MS = 20;
+const BOOTSTRAP_MAX_DELAY_MS = 100;
 const DAY_MS = 24 * 60 * 60_000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
 
 function extractSessionId<Output, M extends CompletionModel>(
   options: RsiRunOptions<Output, M>,
@@ -201,6 +210,45 @@ export function createRsi<
     return initialRollout;
   };
 
+  const bootstrapWithRetry = async (): Promise<RolloutState> => {
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt < BOOTSTRAP_RETRY_ATTEMPTS; attempt += 1) {
+      const existing = await store.getRollout(harness.id);
+
+      if (existing !== undefined) {
+        return existing;
+      }
+
+      try {
+        return await withRolloutLock(() => ensureBootstrappedUnlocked());
+      } catch (error) {
+        if (!(error instanceof RsiLockError)) {
+          throw error;
+        }
+
+        lastError = error;
+        const raced = await store.getRollout(harness.id);
+
+        if (raced !== undefined) {
+          return raced;
+        }
+
+        await sleep(Math.min(BOOTSTRAP_MAX_DELAY_MS, BOOTSTRAP_BASE_DELAY_MS * (attempt + 1)));
+      }
+    }
+
+    const finalRollout = await store.getRollout(harness.id);
+
+    if (finalRollout !== undefined) {
+      return finalRollout;
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new RsiLockError(`Failed to bootstrap rollout for agent "${harness.id}".`);
+  };
+
   const ensureBootstrapped = async (): Promise<RolloutState> => {
     const existing = await store.getRollout(harness.id);
 
@@ -209,7 +257,7 @@ export function createRsi<
     }
 
     if (bootstrapPromise === undefined) {
-      bootstrapPromise = withRolloutLock(() => ensureBootstrappedUnlocked()).finally(() => {
+      bootstrapPromise = bootstrapWithRetry().finally(() => {
         bootstrapPromise = undefined;
       });
     }
@@ -655,6 +703,34 @@ export function createRsi<
         );
       }
 
+      let lockReleased = false;
+      let leaseLost = false;
+      let inFlightRenewal: Promise<void> | undefined;
+      const renewIntervalMs = Math.min(
+        Math.max(10, Math.floor(lockTtlMs / 3)),
+        Math.max(1, Math.floor(lockTtlMs / 2)),
+      );
+      const renewTimer = setInterval(() => {
+        if (lockReleased || leaseLost || inFlightRenewal !== undefined) return;
+
+        inFlightRenewal = Promise.resolve()
+          .then(() => store.acquireLock(lockKey, lockOwner, lockTtlMs, now()))
+          .then((renewed) => {
+            if (renewed === undefined) {
+              leaseLost = true;
+              clearInterval(renewTimer);
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            inFlightRenewal = undefined;
+          });
+      }, renewIntervalMs);
+
+      if (typeof renewTimer.unref === "function") {
+        renewTimer.unref();
+      }
+
       try {
         const rollout = await ensureBootstrapped();
 
@@ -929,6 +1005,9 @@ export function createRsi<
           );
         });
       } finally {
+        lockReleased = true;
+        clearInterval(renewTimer);
+        await inFlightRenewal;
         await store.releaseLock(lockKey, lockOwner);
       }
     },
@@ -1091,6 +1170,18 @@ export function createRsi<
         if (revision.status !== "pending_approval") {
           throw new RsiStateError(
             `Only revisions in "pending_approval" can be approved (got "${revision.status}").`,
+          );
+        }
+
+        if (rollout.canaryId !== undefined) {
+          throw new RsiStateError(
+            `Cannot approve revision "${revisionId}" while canary "${rollout.canaryId}" is active.`,
+          );
+        }
+
+        if (revision.parentId !== rollout.championId) {
+          throw new RsiStateError(
+            `Revision "${revisionId}" was evaluated against "${revision.parentId ?? "unknown"}", which is no longer the active champion "${rollout.championId}".`,
           );
         }
 

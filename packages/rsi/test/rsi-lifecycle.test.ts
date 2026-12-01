@@ -905,4 +905,221 @@ describe("createRsi production lifecycle", () => {
       rsiA.rollback({ targetRevisionId: evolveOutcome.candidateRevisionId! }),
     ).rejects.toThrow(RsiStateError);
   });
+
+  it("handles cold-start bootstrap contention without failing hot-path generate() and blocks stale or canary-conflicting approve()", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "approve-guard-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request): Promise<CompletionResponse> {
+        const improved = (request.instructions ?? "").includes("GOOD");
+        return {
+          choice: [{ type: "text", text: improved ? "OK" : "NO" }],
+          usage: makeUsage(20, 10),
+          rawResponse: {},
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "bootstrap-guard-agent",
+      models: { primary: model },
+      evolvable: { instructions: { initial: "BASE", maxLength: 200 } },
+    });
+    const cases = defineEvalCases([{ id: "c1", input: "hi", expected: "OK" }]);
+    const exact = defineMetric<string, string, boolean, string, "exact">({
+      name: "exact",
+      dataType: "BOOLEAN",
+      evaluate({ output, case: testCase }) {
+        const ok = output === testCase.expected;
+        return ok ? EvalOutcome.pass(true) : EvalOutcome.fail(false);
+      },
+    });
+    const makeRuntime = () =>
+      createRsi({
+        harness,
+        store,
+        coach: {
+          minFailedRunsToTrigger: 1,
+          async propose() {
+            return {
+              proposal: {
+                diagnosis: "Base returns NO.",
+                rationale: "Switch to GOOD.",
+                patch: { instructions: "GOOD" },
+              },
+            };
+          },
+        },
+        evals: {
+          suite: { name: "guard-suite", cases, metrics: [exact] as const },
+          createTarget: (agent) =>
+            agentEvalTarget({
+              agent,
+              output: ({ response }) => response.text,
+            }),
+          gate: { primaryMetric: "exact", minQualityDelta: 0.5 },
+        },
+        rollout: {
+          mode: "manual",
+          canary: { stages: [0.2, 1.0], minRunsPerStage: 2 },
+        },
+      });
+
+    const peerLock = await store.acquireLock(
+      "rollout:bootstrap-guard-agent",
+      "other-process",
+      30_000,
+      new Date(),
+    );
+    expect(peerLock).toBeDefined();
+
+    let sawContention = false;
+    const originalAcquire = store.acquireLock.bind(store);
+    store.acquireLock = async (key, owner, ttlMs, at) => {
+      const lease = await originalAcquire(key, owner, ttlMs, at);
+
+      if (lease === undefined && key === "rollout:bootstrap-guard-agent" && !sawContention) {
+        sawContention = true;
+        await store.releaseLock("rollout:bootstrap-guard-agent", "other-process");
+      }
+
+      return lease;
+    };
+
+    const rsi1 = makeRuntime();
+    const firstRun = await rsi1.generate({ prompt: "hi", sessionId: "cold-1" });
+    expect(sawContention).toBe(true);
+    expect(firstRun.type).toBe("response");
+    store.acquireLock = originalAcquire;
+
+    await rsi1.recordFeedback(firstRun.rsi.runId, { score: 0, label: "bad" });
+    const cycle = await rsi1.evolve();
+    expect(cycle.status).toBe("pending_approval");
+    const pendingId = cycle.candidateRevisionId!;
+
+    const rollout = await rsi1.getRollout();
+    const altRevisionId = "rev_alt_champion";
+    await store.putRevision({
+      id: altRevisionId,
+      agentId: harness.id,
+      parentId: rollout.championId,
+      skeletonHash: harness.skeletonHash,
+      config: { instructions: "GOOD_ALT" },
+      rationale: "Alternative champion",
+      evidenceRunIds: [],
+      status: "pending_approval",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    await rsi1.approve(altRevisionId);
+    await expect(rsi1.approve(pendingId)).rejects.toThrow(/canary.*active/i);
+
+    await rsi1.promote(altRevisionId);
+    await expect(rsi1.approve(pendingId)).rejects.toThrow(/no longer the active champion/i);
+  });
+
+  it("renews evolve lease during long runs and drains in-flight renewals before releasing the lock", async () => {
+    const store = createInMemoryRsiStore();
+    const orderModel = createOrderAwareModel();
+    const harness = createOrderHarness(orderModel);
+
+    let renewalCount = 0;
+    let releaseRenewal!: () => void;
+    let renewalStarted!: () => void;
+    const renewalInFlight = new Promise<void>((resolve) => {
+      renewalStarted = resolve;
+    });
+    const allowRenewalToComplete = new Promise<void>((resolve) => {
+      releaseRenewal = resolve;
+    });
+
+    const originalAcquire = store.acquireLock.bind(store);
+    let initialEvolveOwner: string | undefined;
+
+    store.acquireLock = async (key, owner, ttlMs, at) => {
+      if (key === "evolve:order-support") {
+        if (initialEvolveOwner === undefined) {
+          initialEvolveOwner = owner;
+        } else if (owner === initialEvolveOwner) {
+          renewalCount += 1;
+
+          if (renewalCount === 2) {
+            renewalStarted();
+            await allowRenewalToComplete;
+          }
+        }
+      }
+
+      return originalAcquire(key, owner, ttlMs, at);
+    };
+
+    let finishCoach!: () => void;
+    const coachDone = new Promise<void>((resolve) => {
+      finishCoach = resolve;
+    });
+
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        async propose() {
+          await coachDone;
+          return {
+            proposal: {
+              diagnosis: "Missing ISO date rule.",
+              rationale: "Specify YYYY-MM-DD.",
+              patch: { instructions: "Use YYYY-MM-DD dates." },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0.5 },
+      },
+      rollout: { mode: "manual" },
+      budgets: { lockTtlMs: 90 },
+    });
+
+    await expect(rsi.generate({ prompt: "Find order" })).rejects.toThrow();
+
+    const evolvePromise = rsi.evolve();
+    await renewalInFlight;
+
+    const concurrentWhileRenewed = await rsi.evolve();
+    expect(concurrentWhileRenewed.status).toBe("skipped");
+
+    finishCoach();
+    setTimeout(() => {
+      releaseRenewal();
+    }, 15);
+
+    const cycle = await evolvePromise;
+    expect(cycle.status).toBe("pending_approval");
+    expect(renewalCount).toBeGreaterThanOrEqual(2);
+
+    const postReleaseLease = await originalAcquire(
+      "evolve:order-support",
+      "fresh-worker",
+      5_000,
+      new Date(),
+    );
+    expect(postReleaseLease?.owner).toBe("fresh-worker");
+  });
 });

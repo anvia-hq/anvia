@@ -133,9 +133,12 @@ describe("inspectInstalledUiItems", () => {
     }
   });
 
-  it("resolves workspace @anvia/react version in source mode without react.json", () => {
-    const item = createRegistryItem("markdown", { registryDirectory });
-    expect(item.dependencies[0]).toMatch(/^@anvia\/react@\d+\.\d+\.\d+/);
+  it("resolves workspace @anvia/react and @anvia/rsi versions in source mode without manifests", () => {
+    const reactItem = createRegistryItem("markdown", { registryDirectory });
+    expect(reactItem.dependencies[0]).toMatch(/^@anvia\/react@\d+\.\d+\.\d+/);
+
+    const rsiItem = createRegistryItem("rsi-console", { registryDirectory });
+    expect(rsiItem.dependencies[0]).toMatch(/^@anvia\/rsi@\d+\.\d+\.\d+/);
   });
 
   it("detects up-to-date, modified, and missing files", () => {
@@ -208,6 +211,24 @@ describe("updateUiItems", () => {
       });
       const written = [...(result?.created ?? []), ...(result?.updated ?? [])];
       expect(written.filter((path) => path.endsWith("attachment.tsx"))).toHaveLength(1);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("writes shared rsi-diff.tsx once across overlapping RSI items", async () => {
+    const cwd = createProject();
+
+    try {
+      writeFileSync(installedPath(cwd, "rsi-diff.tsx"), "// locally edited\n");
+      const { result } = await updateUiItems({
+        cwd,
+        items: ["rsi-approvals", "rsi-console"],
+        apply: true,
+        registryDirectory,
+      });
+      const written = [...(result?.created ?? []), ...(result?.updated ?? [])];
+      expect(written.filter((path) => path.endsWith("rsi-diff.tsx"))).toHaveLength(1);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

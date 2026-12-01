@@ -172,6 +172,7 @@ describe("CLI router, help, global flags, and version", () => {
     [["ui", "update", "--aply"], "Unknown option '--aply'"],
     [["ui", "add", "unknown"], 'Unknown UI item "unknown"'],
     [["ui", "add", "thred"], 'Did you mean "thread"'],
+    [["ui", "add", "rsi-consol"], 'Did you mean "rsi-console"'],
     [["ui", "init", "astro"], "must be `next` or `vite`"],
     [["skills", "list", "extra"], "does not accept positional arguments"],
     [["ui", "list", "--cwd", ""], "--cwd requires a non-empty path"],
@@ -242,6 +243,8 @@ describe("anvia ui commands", () => {
       expect(byName.get("chat")).toBe(false);
       expect(byName.get("thread")).toBe(false);
       expect(byName.get("message")).toBe(false);
+      expect(byName.get("rsi-feedback")).toBe(false);
+      expect(byName.get("rsi-console")).toBe(false);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

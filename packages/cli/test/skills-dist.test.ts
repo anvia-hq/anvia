@@ -140,11 +140,22 @@ describe.runIf(existsSync(distCli))("built CLI contract", () => {
     expect(invalid.stderr).toContain("--aply");
   });
 
-  it("uses the bundled React version independently of the CLI version", async () => {
+  it("uses the bundled React and RSI versions independently of the CLI version", async () => {
     const { createRegistryItem } = await import(join(import.meta.dirname, "../dist/index.js"));
     const reactPkg = JSON.parse(
       readFileSync(join(import.meta.dirname, "../../react/package.json"), "utf8"),
     ) as { version: string };
+    const rsiPkg = JSON.parse(
+      readFileSync(join(import.meta.dirname, "../../rsi/package.json"), "utf8"),
+    ) as { version: string; peerDependencies: { zod: string } };
+
     expect(createRegistryItem("chat").dependencies).toEqual([`@anvia/react@${reactPkg.version}`]);
+    expect(createRegistryItem("rsi-feedback").dependencies).toEqual([
+      `@anvia/rsi@${rsiPkg.version}`,
+    ]);
+    expect(createRegistryItem("rsi-console").dependencies).toEqual([
+      `@anvia/rsi@${rsiPkg.version}`,
+      `zod@${rsiPkg.peerDependencies.zod}`,
+    ]);
   });
 });

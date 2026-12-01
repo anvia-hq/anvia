@@ -139,6 +139,20 @@ export function assertValidEvolvableSpec<ModelKey extends string, RetrievalKey e
     issues.push("evolvable.toolChoice.allowed must contain at least one choice.");
   }
 
+  if (spec.controls !== undefined) {
+    const allowedEntries = Object.entries(spec.controls.allowedValues ?? {});
+
+    if (allowedEntries.length === 0) {
+      issues.push("evolvable.controls.allowedValues must define at least one allowlisted control.");
+    }
+
+    for (const [key, values] of allowedEntries) {
+      if (!Array.isArray(values) || values.length === 0) {
+        issues.push(`evolvable.controls.allowedValues["${key}"] must be a non-empty array.`);
+      }
+    }
+  }
+
   if (spec.retrieval !== undefined) {
     for (const [key, entry] of Object.entries(spec.retrieval) as [
       string,
@@ -543,13 +557,13 @@ export function validateHarnessConfig<ModelKey extends string, RetrievalKey exte
   if (config.controls !== undefined) {
     if (spec.controls === undefined) {
       issues.push('Field "controls" is not evolvable.');
-    } else if (spec.controls.allowedValues !== undefined) {
-      for (const [key, value] of Object.entries(config.controls)) {
-        const allowedValues = Object.hasOwn(spec.controls.allowedValues, key)
-          ? spec.controls.allowedValues[key]
-          : undefined;
+    } else {
+      const allowlist = spec.controls.allowedValues ?? {};
 
-        if (allowedValues === undefined) {
+      for (const [key, value] of Object.entries(config.controls)) {
+        const allowedValues = Object.hasOwn(allowlist, key) ? allowlist[key] : undefined;
+
+        if (!Array.isArray(allowedValues) || allowedValues.length === 0) {
           issues.push(`Control "${key}" is not allowlisted.`);
         } else if (!allowedValues.some((candidate) => deepEqual(candidate, value))) {
           issues.push(`Control "${key}" value is not in allowedValues.`);

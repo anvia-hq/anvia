@@ -514,6 +514,62 @@ describe("PostgresRsiStore", () => {
     await expect(badVersionStore.ensureSchema()).rejects.toThrow(RsiStorageError);
   });
 
+  it("keeps schema: verify strictly read-only and serializes schema: create with an advisory lock", async () => {
+    const basePool = createPglitePool();
+    const observedCreateSql: string[] = [];
+    const trackingPool: PostgresPoolLike = {
+      query(text, values) {
+        observedCreateSql.push(text);
+        return basePool.query(text, values);
+      },
+      async connect() {
+        const client = await basePool.connect();
+        return {
+          query(text, values) {
+            observedCreateSql.push(text);
+            return client.query(text, values);
+          },
+          release: () => client.release(),
+        };
+      },
+    };
+
+    const createdStore = createPostgresRsiStore({ pool: trackingPool }, { schema: "create" });
+    cleanup.push(() => createdStore.close());
+    await createdStore.ensureSchema();
+    expect(observedCreateSql.some((statement) => statement.includes("pg_advisory_xact_lock"))).toBe(
+      true,
+    );
+
+    const migrationPool = createPglitePool();
+    await applyPostgresSchema(migrationPool);
+    const guardReadOnly = (text: string): Promise<never> | undefined => {
+      if (/^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i.test(text)) {
+        return Promise.reject(new Error(`Read-only role rejected SQL: ${text}`));
+      }
+
+      return undefined;
+    };
+    const readOnlyPool: PostgresPoolLike = {
+      query(text, values) {
+        return guardReadOnly(text) ?? migrationPool.query(text, values);
+      },
+      async connect() {
+        const client = await migrationPool.connect();
+        return {
+          query(text, values) {
+            return guardReadOnly(text) ?? client.query(text, values);
+          },
+          release: () => client.release(),
+        };
+      },
+    };
+
+    const readOnlyStore = createPostgresRsiStore({ pool: readOnlyPool }, { schema: "verify" });
+    cleanup.push(() => readOnlyStore.close());
+    await expect(readOnlyStore.ensureSchema()).resolves.toBeUndefined();
+  });
+
   it("runs an end-to-end RSI evolution cycle over PostgresRsiStore", async () => {
     const pool = createPglitePool();
     const store = createPostgresRsiStore({ pool }, { schema: "create" });

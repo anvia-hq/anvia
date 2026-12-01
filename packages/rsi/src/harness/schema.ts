@@ -9,10 +9,22 @@ import type {
   HarnessPatch,
   NumericBound,
   RsiCompactionConfig,
+  RsiCustomSurfacePatch,
   RsiRetrievalConfig,
   RsiRetryConfig,
   RsiVirtualSkill,
 } from "../types.js";
+import {
+  applyCustomPatches,
+  assertValidCustomSurfacesSpec,
+  buildInitialCustomConfig,
+  computeCustomOverridePatch,
+  describeCustomBounds,
+  validateCustomConfig,
+} from "./custom.js";
+import { DEFAULT_RSI_SKILLS_TOOL_NAME } from "./wrappers.js";
+
+const SAFE_TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function assertValidNumericBound(
   name: string,
@@ -62,8 +74,12 @@ function assertValidNumericBound(
 }
 
 /** Validates the developer-supplied evolvable surface specification itself. */
-export function assertValidEvolvableSpec<ModelKey extends string, RetrievalKey extends string>(
-  spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey>,
+export function assertValidEvolvableSpec<
+  ModelKey extends string,
+  RetrievalKey extends string,
+  ContextDocument = unknown,
+>(
+  spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey, ContextDocument>,
   allowedModelKeys: ReadonlySet<string>,
   allowedRetrievalKeys: ReadonlySet<string>,
 ): void {
@@ -227,15 +243,39 @@ export function assertValidEvolvableSpec<ModelKey extends string, RetrievalKey e
     }
   }
 
+  if (spec.skills !== undefined) {
+    if (
+      spec.skills.delivery !== undefined &&
+      spec.skills.delivery !== "instructions" &&
+      spec.skills.delivery !== "tool"
+    ) {
+      issues.push('evolvable.skills.delivery must be "instructions" or "tool".');
+    }
+
+    if (
+      spec.skills.toolName !== undefined &&
+      (!SAFE_TOOL_NAME_PATTERN.test(spec.skills.toolName) ||
+        FORBIDDEN_OBJECT_KEYS.has(spec.skills.toolName))
+    ) {
+      issues.push(
+        "evolvable.skills.toolName must match /^[A-Za-z0-9_-]{1,64}$/ and cannot be a prototype key.",
+      );
+    }
+  }
+
+  assertValidCustomSurfacesSpec(spec.custom, issues);
+
   if (issues.length > 0) {
     throw new RsiBoundsError("Invalid evolvable harness specification.", issues);
   }
 }
 
 /** Builds the initial `HarnessConfig` from an evolvable specification. */
-export function buildInitialHarnessConfig<ModelKey extends string, RetrievalKey extends string>(
-  spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey>,
-): HarnessConfig {
+export function buildInitialHarnessConfig<
+  ModelKey extends string,
+  RetrievalKey extends string,
+  ContextDocument = unknown,
+>(spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey, ContextDocument>): HarnessConfig {
   const config: {
     instructions?: string;
     skills?: RsiVirtualSkill[];
@@ -249,6 +289,7 @@ export function buildInitialHarnessConfig<ModelKey extends string, RetrievalKey 
     toolChoice?: ToolChoice;
     retrieval?: Record<string, RsiRetrievalConfig>;
     compaction?: RsiCompactionConfig;
+    custom?: Record<string, JsonValue>;
   } = {};
 
   if (spec.instructions !== undefined) {
@@ -348,6 +389,12 @@ export function buildInitialHarnessConfig<ModelKey extends string, RetrievalKey 
     config.compaction = compaction;
   }
 
+  const initialCustom = buildInitialCustomConfig(spec.custom);
+
+  if (initialCustom !== undefined) {
+    config.custom = initialCustom;
+  }
+
   return config;
 }
 
@@ -413,9 +460,14 @@ function sortKeys(value: unknown): unknown {
 }
 
 /** Validates a full `HarnessConfig` against code-declared safety bounds. */
-export function validateHarnessConfig<ModelKey extends string, RetrievalKey extends string>(
-  spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey>,
+export function validateHarnessConfig<
+  ModelKey extends string,
+  RetrievalKey extends string,
+  ContextDocument = unknown,
+>(
+  spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey, ContextDocument>,
   config: HarnessConfig,
+  prevConfig?: HarnessConfig | undefined,
 ): HarnessConfig {
   const issues: string[] = [];
 
@@ -669,16 +721,35 @@ export function validateHarnessConfig<ModelKey extends string, RetrievalKey exte
     }
   }
 
+  const validatedCustom = validateCustomConfig(
+    spec.custom,
+    config.custom,
+    issues,
+    prevConfig?.custom,
+  );
+
   if (issues.length > 0) {
     throw new RsiBoundsError(`Harness config violated ${issues.length} bound(s).`, issues);
   }
 
-  return structuredClone(config);
+  const cloned = structuredClone(config) as {
+    custom?: Record<string, JsonValue>;
+  } & HarnessConfig;
+
+  if (validatedCustom !== undefined) {
+    cloned.custom = validatedCustom;
+  }
+
+  return cloned;
 }
 
 /** Applies a structured `HarnessPatch` to a base `HarnessConfig` and enforces bounds. */
-export function applyHarnessPatch<ModelKey extends string, RetrievalKey extends string>(
-  spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey>,
+export function applyHarnessPatch<
+  ModelKey extends string,
+  RetrievalKey extends string,
+  ContextDocument = unknown,
+>(
+  spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey, ContextDocument>,
   base: HarnessConfig,
   patch: HarnessPatch,
 ): HarnessConfig {
@@ -696,6 +767,7 @@ export function applyHarnessPatch<ModelKey extends string, RetrievalKey extends 
     toolChoice?: ToolChoice;
     retrieval?: Record<string, RsiRetrievalConfig>;
     compaction?: RsiCompactionConfig;
+    custom?: Record<string, JsonValue>;
   } = structuredClone(base) as Record<string, unknown>;
 
   if (patch.instructions !== undefined) {
@@ -891,11 +963,19 @@ export function applyHarnessPatch<ModelKey extends string, RetrievalKey extends 
     next.compaction = updated;
   }
 
+  if (patch.custom !== undefined) {
+    const mergedCustom = applyCustomPatches(spec.custom, next.custom, patch.custom, issues);
+
+    if (mergedCustom !== undefined) {
+      next.custom = mergedCustom;
+    }
+  }
+
   if (issues.length > 0) {
     throw new RsiBoundsError(`Harness patch violated ${issues.length} policy rule(s).`, issues);
   }
 
-  return validateHarnessConfig(spec, next);
+  return validateHarnessConfig(spec, next, base);
 }
 
 /** Computes a deterministic list of field-level differences between two configs. */
@@ -903,7 +983,7 @@ export function diffHarnessConfigs(
   before: HarnessConfig,
   after: HarnessConfig,
 ): readonly HarnessDiffEntry[] {
-  const fields: readonly (keyof HarnessConfig)[] = [
+  const fields: readonly (keyof Omit<HarnessConfig, "custom">)[] = [
     "instructions",
     "skills",
     "toolDescriptions",
@@ -932,16 +1012,47 @@ export function diffHarnessConfigs(
     }
   }
 
+  const customKeys = new Set<string>([
+    ...Object.keys(before.custom ?? {}),
+    ...Object.keys(after.custom ?? {}),
+  ]);
+
+  for (const key of [...customKeys].sort()) {
+    const left =
+      before.custom !== undefined && Object.hasOwn(before.custom, key)
+        ? before.custom[key]
+        : undefined;
+    const right =
+      after.custom !== undefined && Object.hasOwn(after.custom, key)
+        ? after.custom[key]
+        : undefined;
+
+    if (!deepEqual(left, right)) {
+      diffs.push({
+        field: `custom.${key}`,
+        before: left,
+        after: right,
+      });
+    }
+  }
+
   return diffs;
 }
 
 /**
  * Computes a minimal `HarnessPatch` capturing only the fields and nested keys
  * where `target` diverges from `base`, enabling `code -> global -> scopeKey` layering.
+ * Pass `spec` whenever `evolvable.custom` includes `kind: "collection"` surfaces so
+ * minimal `{ upsert, remove }` collection override patches are emitted.
  */
-export function computeHarnessOverridePatch(
+export function computeHarnessOverridePatch<
+  ModelKey extends string = string,
+  RetrievalKey extends string = string,
+  ContextDocument = unknown,
+>(
   base: HarnessConfig,
   target: HarnessConfig,
+  spec?: EvolvableSurfaceSpec<ModelKey, RetrievalKey, ContextDocument> | undefined,
 ): HarnessPatch {
   const patch: {
     instructions?: string;
@@ -959,6 +1070,7 @@ export function computeHarnessOverridePatch(
     toolChoice?: ToolChoice;
     retrieval?: Record<string, RsiRetrievalConfig>;
     compaction?: RsiCompactionConfig;
+    custom?: Record<string, RsiCustomSurfacePatch>;
   } = {};
 
   if (target.instructions !== undefined && target.instructions !== base.instructions) {
@@ -1135,13 +1247,26 @@ export function computeHarnessOverridePatch(
     }
   }
 
+  const customOverride = computeCustomOverridePatch(
+    base.custom,
+    target.custom,
+    spec?.custom,
+    deepEqual,
+  );
+
+  if (customOverride !== undefined) {
+    patch.custom = customOverride;
+  }
+
   return patch;
 }
 
 /** Produces a JSON-serializable description of all evolvable fields and bounds for the Coach. */
-export function describeEvolvableBounds<ModelKey extends string, RetrievalKey extends string>(
-  spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey>,
-): JsonObject {
+export function describeEvolvableBounds<
+  ModelKey extends string,
+  RetrievalKey extends string,
+  ContextDocument = unknown,
+>(spec: EvolvableSurfaceSpec<ModelKey, RetrievalKey, ContextDocument>): JsonObject {
   const result: Record<string, JsonValue> = {};
 
   if (spec.instructions !== undefined) {
@@ -1159,11 +1284,17 @@ export function describeEvolvableBounds<ModelKey extends string, RetrievalKey ex
   }
 
   if (spec.skills !== undefined) {
+    const delivery = spec.skills.delivery ?? "instructions";
     const entry: Record<string, JsonValue> = {
       allowCreate: spec.skills.allowCreate ?? true,
       allowUpdate: spec.skills.allowUpdate ?? true,
       allowDelete: spec.skills.allowDelete ?? true,
+      delivery,
     };
+
+    if (delivery === "tool") {
+      entry.toolName = spec.skills.toolName ?? DEFAULT_RSI_SKILLS_TOOL_NAME;
+    }
 
     if (spec.skills.maxSkills !== undefined) {
       entry.maxSkills = spec.skills.maxSkills;
@@ -1285,6 +1416,12 @@ export function describeEvolvableBounds<ModelKey extends string, RetrievalKey ex
     }
 
     result.compaction = compaction;
+  }
+
+  const customBounds = describeCustomBounds(spec.custom);
+
+  if (customBounds !== undefined) {
+    result.custom = customBounds;
   }
 
   return result;

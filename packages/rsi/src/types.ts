@@ -59,6 +59,28 @@ export type RsiCompactionConfig = {
   readonly recentTokens?: number | undefined;
 };
 
+/** Delivery mode for evolved virtual skills (`"instructions"` injects all playbooks; `"tool"` loads on demand). */
+export type RsiSkillsDeliveryMode = "instructions" | "tool";
+
+/** Agent extensions contributed dynamically by a custom evolvable surface when building an agent. */
+export type RsiCustomSurfaceAgentContribution<ContextDocument = unknown> = {
+  readonly instructions?: string | undefined;
+  readonly tools?: readonly AgentToolInput[] | undefined;
+  readonly context?: readonly AgentContextInput<ContextDocument>[] | undefined;
+};
+
+/** Validation result returned by a custom surface's `validate` or `validateItem` callback. */
+export type RsiCustomValidationResult = string | readonly string[] | void;
+
+/** Minimal upsert/remove patch for a keyed `collection` custom evolvable surface. */
+export type RsiCustomCollectionPatch = {
+  readonly upsert?: readonly JsonObject[] | undefined;
+  readonly remove?: readonly string[] | undefined;
+};
+
+/** Patch entry for a single custom evolvable surface (`JsonValue` for `value`, upsert/remove for `collection`). */
+export type RsiCustomSurfacePatch = JsonValue | RsiCustomCollectionPatch;
+
 /** Serializable, versioned agent harness configuration managed by RSI. */
 export type HarnessConfig = {
   readonly instructions?: string | undefined;
@@ -73,6 +95,7 @@ export type HarnessConfig = {
   readonly toolChoice?: ToolChoice | undefined;
   readonly retrieval?: Readonly<Record<string, RsiRetrievalConfig>> | undefined;
   readonly compaction?: RsiCompactionConfig | undefined;
+  readonly custom?: Readonly<Record<string, JsonValue>> | undefined;
 };
 
 /** Minimal diff patch proposed by the Coach to evolve a harness revision. */
@@ -94,6 +117,7 @@ export type HarnessPatch = {
   readonly toolChoice?: ToolChoice | undefined;
   readonly retrieval?: Readonly<Record<string, RsiRetrievalConfig>> | undefined;
   readonly compaction?: RsiCompactionConfig | undefined;
+  readonly custom?: Readonly<Record<string, RsiCustomSurfacePatch>> | undefined;
 };
 
 /** Structured field diff between two harness configurations. */
@@ -125,6 +149,8 @@ export type EvolvableSkillsSpec = {
   readonly allowDelete?: boolean | undefined;
   readonly maxSkills?: number | undefined;
   readonly maxSkillLength?: number | undefined;
+  readonly delivery?: RsiSkillsDeliveryMode | undefined;
+  readonly toolName?: string | undefined;
 };
 
 /** Evolvable tool description overrides specification. */
@@ -173,10 +199,69 @@ export type EvolvableRetriesSpec = {
   readonly max: number;
 };
 
+/** Single typed JSON-serializable value evolved as a unit via `evolvable.custom`. */
+export type EvolvableCustomValueSpec<T = JsonValue, ContextDocument = unknown> = {
+  readonly kind?: "value" | undefined;
+  readonly description?: string | undefined;
+  readonly schema: ZodType<T>;
+  readonly initial: T;
+  readonly maxBytes?: number | undefined;
+  validate?(next: T, prev: T | undefined): RsiCustomValidationResult;
+  apply?(value: T): RsiCustomSurfaceAgentContribution<ContextDocument> | void;
+};
+
+/** Keyed collection of typed JSON objects evolved via targeted upsert/remove patches. */
+export type EvolvableCustomCollectionSpec<
+  Item extends Record<string, unknown> = JsonObject,
+  ContextDocument = unknown,
+> = {
+  readonly kind: "collection";
+  readonly description?: string | undefined;
+  readonly idField?: string | undefined;
+  readonly itemSchema: ZodType<Item>;
+  readonly initial?: readonly Item[] | undefined;
+  readonly allowCreate?: boolean | undefined;
+  readonly allowUpdate?: boolean | undefined;
+  readonly allowDelete?: boolean | undefined;
+  readonly maxItems?: number | undefined;
+  readonly maxItemBytes?: number | undefined;
+  validateItem?(next: Item, prev: Item | undefined): RsiCustomValidationResult;
+  validate?(next: readonly Item[], prev: readonly Item[] | undefined): RsiCustomValidationResult;
+  apply?(items: readonly Item[]): RsiCustomSurfaceAgentContribution<ContextDocument> | void;
+};
+
+/** Type-erased custom evolvable surface stored in `EvolvableSurfaceSpec.custom`. */
+export type EvolvableCustomSurfaceSpec<ContextDocument = unknown> =
+  | {
+      readonly kind?: "value" | undefined;
+      readonly description?: string | undefined;
+      readonly schema: ZodType<unknown>;
+      readonly initial: unknown;
+      readonly maxBytes?: number | undefined;
+      validate?(next: never, prev: never): RsiCustomValidationResult;
+      apply?(value: never): RsiCustomSurfaceAgentContribution<ContextDocument> | void;
+    }
+  | {
+      readonly kind: "collection";
+      readonly description?: string | undefined;
+      readonly idField?: string | undefined;
+      readonly itemSchema: ZodType<unknown>;
+      readonly initial?: readonly Record<string, unknown>[] | undefined;
+      readonly allowCreate?: boolean | undefined;
+      readonly allowUpdate?: boolean | undefined;
+      readonly allowDelete?: boolean | undefined;
+      readonly maxItems?: number | undefined;
+      readonly maxItemBytes?: number | undefined;
+      validateItem?(next: never, prev: never): RsiCustomValidationResult;
+      validate?(next: never, prev: never): RsiCustomValidationResult;
+      apply?(items: never): RsiCustomSurfaceAgentContribution<ContextDocument> | void;
+    };
+
 /** Explicitly opted-in mutable surface and bounds for an evolvable harness. */
 export type EvolvableSurfaceSpec<
   ModelKey extends string = string,
   RetrievalKey extends string = string,
+  ContextDocument = unknown,
 > = {
   readonly instructions?: EvolvableInstructionsSpec | undefined;
   readonly skills?: EvolvableSkillsSpec | undefined;
@@ -190,6 +275,9 @@ export type EvolvableSurfaceSpec<
   readonly toolChoice?: EvolvableToolChoiceSpec | undefined;
   readonly retrieval?: Readonly<Record<RetrievalKey, EvolvableRetrievalEntrySpec>> | undefined;
   readonly compaction?: EvolvableCompactionSpec | undefined;
+  readonly custom?:
+    | Readonly<Record<string, EvolvableCustomSurfaceSpec<ContextDocument>>>
+    | undefined;
 };
 
 /** Input options for `defineEvolvableAgent()`. */
@@ -227,7 +315,11 @@ export type DefineEvolvableAgentOptions<
   readonly guardrails?: GuardrailPolicyInput | undefined;
   readonly middlewares?: readonly AgentMiddleware[] | undefined;
   readonly memory?: AgentMemoryOptions | undefined;
-  readonly evolvable: EvolvableSurfaceSpec<Extract<keyof Models, string>, RetrievalKey>;
+  readonly evolvable: EvolvableSurfaceSpec<
+    Extract<keyof Models, string>,
+    RetrievalKey,
+    ContextDocument
+  >;
 };
 
 /** Optional overrides passed when constructing a concrete `@anvia/core` agent from a harness. */
@@ -252,7 +344,11 @@ export type EvolvableAgentHarness<
 > = {
   readonly id: string;
   readonly skeletonHash: string;
-  readonly evolvable: EvolvableSurfaceSpec<Extract<keyof Models, string>, RetrievalKey>;
+  readonly evolvable: EvolvableSurfaceSpec<
+    Extract<keyof Models, string>,
+    RetrievalKey,
+    ContextDocument
+  >;
   readonly initialConfig: HarnessConfig;
   validateConfig(config: HarnessConfig): HarnessConfig;
   applyPatch(base: HarnessConfig, patch: HarnessPatch): HarnessConfig;

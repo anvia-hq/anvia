@@ -224,12 +224,18 @@ describe("@anvia/rsi/protocol parsers", () => {
     expect(() => parseRsiListRunsQuery(new URLSearchParams("role=admin"))).toThrow(
       RsiProtocolError,
     );
+    expect(() => parseRsiListRunsQuery(new URLSearchParams("scopeKey=t1&allScopes=true"))).toThrow(
+      RsiProtocolError,
+    );
     expect(() => parseRsiDiffQuery(new URLSearchParams("from=rev_1"))).toThrow(RsiProtocolError);
     expect(() => parseRsiMetricsQuery(new URLSearchParams("extra=1"))).toThrow(RsiProtocolError);
     expect(() => parseRsiOverviewQuery(new URLSearchParams("revisionLimit=-1"))).toThrow(
       RsiProtocolError,
     );
     expect(() => parseRsiOverviewQuery(new URLSearchParams("revisionLimit=201"))).toThrow(
+      RsiProtocolError,
+    );
+    expect(() => parseRsiOverviewQuery(new URLSearchParams("scopeKey=t1&allScopes=true"))).toThrow(
       RsiProtocolError,
     );
     expect(() => parseRsiScopeQuery(new URLSearchParams("scopeKey=  "))).toThrow(RsiProtocolError);

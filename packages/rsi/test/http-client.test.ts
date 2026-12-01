@@ -287,8 +287,45 @@ describe("@anvia/rsi/http and @anvia/rsi/client", () => {
     await expect(
       client.getRevisionMetrics(tenantARev.id, { scopeKey: "tenant-b" }),
     ).rejects.toMatchObject({ status: 404, code: "not_found" });
+    await expect(client.getRevisionMetrics(tenantARev.id)).rejects.toMatchObject({
+      status: 404,
+      code: "not_found",
+    });
+    expect(
+      (await client.getRevisionMetrics(tenantARev.id, { scopeKey: "tenant-a" })).revisionId,
+    ).toBe(tenantARev.id);
 
+    const globalRun = await runtime.generate({ prompt: "global hi" });
     const liveRun = await runtime.generate({ prompt: "hi", scopeKey: "tenant-a" });
+
+    expect((await client.listRuns()).map((r) => r.runId)).toEqual([globalRun.rsi.runId]);
+    expect((await client.listRuns({ scopeKey: "tenant-a" })).map((r) => r.runId)).toEqual([
+      liveRun.rsi.runId,
+    ]);
+    expect((await client.listRuns({ allScopes: true })).map((r) => r.runId)).toEqual([
+      liveRun.rsi.runId,
+      globalRun.rsi.runId,
+    ]);
+    expect(seenAuth.at(-1)).toMatchObject({
+      action: "list_runs",
+      allScopes: true,
+    });
+
+    const globalOverview = await client.getOverview();
+    expect(globalOverview.rollouts.map((r) => r.scopeKey)).toEqual([undefined]);
+    expect(globalOverview.recentRuns.map((r) => r.runId)).toEqual([globalRun.rsi.runId]);
+
+    const allScopesOverview = await client.getOverview({ allScopes: true });
+    expect(allScopesOverview.rollouts.length).toBe(3);
+    expect(allScopesOverview.recentRuns.map((r) => r.runId)).toEqual([
+      liveRun.rsi.runId,
+      globalRun.rsi.runId,
+    ]);
+    expect(seenAuth.at(-1)).toMatchObject({
+      action: "overview",
+      allScopes: true,
+    });
+
     await client.replayRuns([liveRun.rsi.runId], { scopeKey: "tenant-a" });
     expect(seenAuth.at(-1)).toMatchObject({
       action: "replay",
@@ -485,6 +522,99 @@ describe("@anvia/rsi/http and @anvia/rsi/client", () => {
     const crashedResp = await crashingHandler(new Request("https://api.test/overview"));
     expect(crashedResp.status).toBe(500);
     expect(onErrorCalls).toBe(1);
+
+    const authFirstHandler = createRsiHttpHandler({
+      runtime,
+      authenticate(request) {
+        return request.headers.get("x-session") === "valid";
+      },
+      authorize: () => true,
+    });
+    const unauthEvolve = await authFirstHandler(
+      new Request("https://api.test/evolve", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: "x".repeat(500),
+      }),
+    );
+    expect(unauthEvolve.status).toBe(401);
+    const unauthFeedback = await authFirstHandler(
+      new Request("https://api.test/feedback", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+      }),
+    );
+    expect(unauthFeedback.status).toBe(401);
+
+    const unauthControlCapHandler = createRsiHttpHandler({
+      runtime,
+      authorize: () => true,
+    });
+    const hugeControlBody = await unauthControlCapHandler(
+      new Request("https://api.test/rollout/rollback", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reason: "x".repeat(20_000) }),
+      }),
+    );
+    expect(hugeControlBody.status).toBe(413);
+
+    const originalAny = AbortSignal.any;
+    Object.defineProperty(AbortSignal, "any", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const baseController = new AbortController();
+      const reqController = new AbortController();
+      const compatClient = createRsiClient({
+        baseUrl: "https://api.test",
+        signal: baseController.signal,
+        fetch: (_input, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+              once: true,
+            });
+            reqController.abort(new Error("compat-aborted"));
+          }),
+      });
+      await expect(
+        compatClient.getOverview(undefined, { signal: reqController.signal }),
+      ).rejects.toThrow("compat-aborted");
+
+      const bodyBaseController = new AbortController();
+      const bodyReqController = new AbortController();
+      const bodyAbortClient = createRsiClient({
+        baseUrl: "https://api.test",
+        signal: bodyBaseController.signal,
+        fetch: (_input, init) =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            statusText: "OK",
+            headers: new Headers({ "content-type": "application/json" }),
+            json: () =>
+              new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+                  once: true,
+                });
+                bodyReqController.abort(new Error("aborted-during-body"));
+              }),
+          } as Response),
+      });
+      await expect(
+        bodyAbortClient.getOverview(undefined, { signal: bodyReqController.signal }),
+      ).rejects.toThrow("aborted-during-body");
+    } finally {
+      Object.defineProperty(AbortSignal, "any", {
+        value: originalAny,
+        configurable: true,
+        writable: true,
+      });
+    }
 
     const wrongMethod = await handler(
       new Request("https://api.test/overview", {

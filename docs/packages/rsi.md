@@ -100,7 +100,7 @@ await rsi.resume();
 
 ### Mounting the HTTP Handler (`@anvia/rsi/http`)
 
-`createRsiHttpHandler()` exposes a standard `(request: Request) => Promise<Response>` handler that works across Next.js App Router, Hono, Bun, Deno, and Node fetch servers. Every read and write route requires an explicit `authorize(request, resource)` check (fail-closed `403` before resource lookups).
+`createRsiHttpHandler()` exposes a standard `(request: Request) => Promise<Response>` handler that works across Next.js App Router, Hono, Bun, Deno, and Node fetch servers. Pass an optional `authenticate(request)` hook to reject unauthenticated requests (`401`) before any body bytes are read, plus a mandatory `authorize(request, resource)` check (fail-closed `403`) on every read and write route.
 
 ```ts
 import { createRsiHttpHandler } from "@anvia/rsi/http";
@@ -108,6 +108,7 @@ import { createRsiHttpHandler } from "@anvia/rsi/http";
 export const handler = createRsiHttpHandler({
   runtimes: { support: supportRsi, billing: billingRsi },
   basePath: "/api/rsi",
+  authenticate: (request) => hasValidSessionOrToken(request),
   authorize: async (request, resource) => {
     if (resource.action === "record_feedback") {
       return isAuthenticatedEndUser(request);
@@ -119,6 +120,8 @@ export const handler = createRsiHttpHandler({
 ```
 
 Single-runtime mode (`{ runtime }`) mounts routes directly under `basePath` (`/overview`, `/revisions`, `/runs/:runId/feedback`, `/feedback`, `/revisions/:id/approve`, `/scopes/:scopeKey/override`, etc.) and also accepts `/agents/:agentId/...`. Multi-agent mode (`{ runtimes }`) mounts `GET /agents` and `/agents/:agentId/...`.
+
+On revision-ID routes (`get_revision`, `get_receipt`, `approve`, `reject`, `promote`, `diff_revisions`), `authorize` receives `revisionId` (and `fromRevisionId` for diffs) before storage is queried so unauthenticated callers cannot probe revision existence; tenant-scoped authorizers should verify revision scope ownership via `runtime.getRevision(resource.revisionId)` (and `resource.fromRevisionId` for `diff_revisions`). Collection endpoints (`/overview`, `/revisions`, `/cycles`, `/runs`) default to the global scope unless `scopeKey` or `allScopes=true` is passed and authorized.
 
 ### Browser-Safe Client & UI View-Models (`@anvia/rsi/client`, `@anvia/rsi/protocol`)
 

@@ -73,10 +73,20 @@ jobs:
         # run serially so other typechecks never read a dist that is being rebuilt.
         run: pnpm --workspace-concurrency=1 --filter cookbook --filter './tests/**' typecheck
 
-  # The long pole. `packages/durable` is ~172s on its own, so it gets a dedicated runner rather
-  # than trailing behind whatever else the topological scheduler happens to enqueue.
+  # The long pole. `packages/durable` is ~172s on CI's 4-core runners, so it gets dedicated runners
+  # rather than trailing behind whatever the topological scheduler happens to enqueue. The suite is
+  # split along its existing vitest projects because they are already serialized within one process
+  # (PGlite is a single-instance dependency), so separate runners are the only way to overlap them.
   test-durable:
-    name: Test durable
+    name: Test durable (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: sqlite
+            projects: "--project sqlite"
+          - shard: adapters
+            projects: "--project postgres --project drizzle --project prisma"
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -92,7 +102,7 @@ jobs:
         run: pnpm --filter @anvia/durable... build
 
       - name: Test durable
-        run: pnpm --filter @anvia/durable test
+        run: pnpm --filter @anvia/durable exec vitest run ${{ matrix.projects }}
 
   test-packages:
     name: Test packages

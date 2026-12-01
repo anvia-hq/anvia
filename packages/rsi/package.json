@@ -42,10 +42,22 @@
     "./prisma": {
       "types": "./dist/prisma.d.ts",
       "import": "./dist/prisma.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "import": "./dist/http.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
     }
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/sqlite.ts src/postgres.ts src/drizzle.ts src/prisma.ts --format esm --dts --sourcemap --clean --no-fixed-extension",
+    "build": "tsdown src/index.ts src/sqlite.ts src/postgres.ts src/drizzle.ts src/prisma.ts src/protocol.ts src/http.ts src/client.ts --format esm --dts --sourcemap --clean --no-fixed-extension",
     "test": "vitest run",
     "typecheck": "tsrs --noEmit"
   },

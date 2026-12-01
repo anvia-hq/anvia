@@ -1,0 +1,77 @@
+export { defineEvolvableAgent } from "./harness/define.js";
+export {
+  applyHarnessPatch,
+  buildInitialHarnessConfig,
+  describeEvolvableBounds,
+  diffHarnessConfigs,
+  validateHarnessConfig,
+} from "./harness/schema.js";
+export { createRsi } from "./runtime/create-rsi.js";
+export { createRsiObserver, detectImplicitSignals } from "./runtime/observer.js";
+export { computeRevisionMetrics, routingBucket, selectRolloutTarget } from "./runtime/routing.js";
+export { triageFailingRuns } from "./engine/coach.js";
+export { DEFAULT_PROMOTION_POLICY, evaluateCandidateRevision } from "./gate/evaluator.js";
+export { decideCanaryTransition } from "./rollout/controller.js";
+export { InMemoryRsiStore, createInMemoryRsiStore } from "./store/memory.js";
+export {
+  RsiBoundsError,
+  RsiError,
+  RsiLockError,
+  RsiNotFoundError,
+  RsiStateError,
+  RsiStorageError,
+} from "./errors.js";
+export type {
+  CoachProposal,
+  CoachProposeContext,
+  CreateRsiOptions,
+  DefineEvolvableAgentOptions,
+  EvolvableAgentHarness,
+  EvolvableCompactionSpec,
+  EvolvableControlsSpec,
+  EvolvableInstructionsSpec,
+  EvolvableModelSpec,
+  EvolvableRetrievalEntrySpec,
+  EvolvableRetriesSpec,
+  EvolvableSkillsSpec,
+  EvolvableSurfaceSpec,
+  EvolvableToolChoiceSpec,
+  EvolvableToolDescriptionsSpec,
+  HarnessConfig,
+  HarnessDiffEntry,
+  HarnessPatch,
+  HarnessRevision,
+  ListRunsOptions,
+  NumericBound,
+  RevisionStatus,
+  RolloutCheckResult,
+  RolloutState,
+  RsiBudgetOptions,
+  RsiCanaryOptions,
+  RsiCoachOptions,
+  RsiCompactionConfig,
+  RsiCycleRecord,
+  RsiEvalGateOptions,
+  RsiEvalReceipt,
+  RsiFeedbackInput,
+  RsiGenerateOutcome,
+  RsiLockLease,
+  RsiPromotionPolicy,
+  RsiRetrievalConfig,
+  RsiRetryConfig,
+  RsiRevisionMetrics,
+  RsiRollbackThresholds,
+  RsiRolloutMode,
+  RsiRolloutOptions,
+  RsiRunMetadata,
+  RsiRunOptions,
+  RsiRunRecord,
+  RsiRunRole,
+  RsiRuntime,
+  RsiSignalKind,
+  RsiSignalRecord,
+  RsiStore,
+  RsiStreamResult,
+  RsiToolTraceStep,
+  RsiVirtualSkill,
+} from "./types.js";

@@ -11,6 +11,8 @@ import type {
   RsiCoachOptions,
   RsiCycleRecord,
   RsiEvalGateOptions,
+  RsiReplayExpected,
+  RsiReplayTargetOutput,
   RsiRolloutMode,
   RsiStore,
 } from "../types.js";
@@ -57,6 +59,13 @@ export async function executeEvolutionCycle<
       readonly observedTokens: number;
     }
   >;
+  readonly replayBaselineCache: Map<
+    string,
+    {
+      readonly result: EvalSuiteResult<string, RsiReplayTargetOutput, RsiReplayExpected>;
+      readonly observedTokens: number;
+    }
+  >;
   readonly transitions: RsiRolloutController<Output, Models, ContextDocument, RetrievalKey>;
   readonly now: () => Date;
   readonly idGenerator: () => string;
@@ -70,6 +79,7 @@ export async function executeEvolutionCycle<
     budgets,
     negativeFeedbackThreshold,
     baselineCache,
+    replayBaselineCache,
     transitions,
     now,
     idGenerator,
@@ -121,12 +131,15 @@ export async function executeEvolutionCycle<
   };
 
   if (lease === undefined) {
-    const currentRollout =
-      scopeKey === undefined
-        ? await store.getRollout(harness.id)
-        : ((await store.getRollout(harness.id, scopeKey)) ?? (await store.getRollout(harness.id)));
+    const globalRollout = await store.getRollout(harness.id);
+    const scopedRollout =
+      scopeKey === undefined ? undefined : await store.getRollout(harness.id, scopeKey);
+    const championId =
+      globalRollout !== undefined
+        ? await transitions.resolveLiveChampionId(scopedRollout ?? globalRollout, globalRollout)
+        : (scopedRollout?.championId ?? "unbootstrapped");
     return makeCycle(
-      currentRollout?.championId ?? "unbootstrapped",
+      championId,
       "skipped",
       "Another evolution worker currently holds the lease lock.",
     );
@@ -168,18 +181,18 @@ export async function executeEvolutionCycle<
     const globalChampion = await transitions.loadSingleCompatibleRevision(globalRollout.championId);
     const activeRollout =
       scopeKey === undefined ? globalRollout : await store.getRollout(harness.id, scopeKey);
+    const baselineRevisionId = await transitions.resolveLiveChampionId(
+      activeRollout,
+      globalRollout,
+    );
 
     if (activeRollout?.paused === true) {
-      return makeCycle(
-        activeRollout.championId,
-        "skipped",
-        "RSI evolution is paused for this agent.",
-      );
+      return makeCycle(baselineRevisionId, "skipped", "RSI evolution is paused for this agent.");
     }
 
     if (activeRollout?.canaryId !== undefined) {
       return makeCycle(
-        activeRollout.championId,
+        baselineRevisionId,
         "skipped",
         `Canary revision "${activeRollout.canaryId}" is still active; resolve rollout before evolving.`,
       );
@@ -187,16 +200,12 @@ export async function executeEvolutionCycle<
 
     if (activeRollout?.cooldownUntil !== undefined && activeRollout.cooldownUntil > startedIso) {
       return makeCycle(
-        activeRollout.championId,
+        baselineRevisionId,
         "skipped",
         `Evolution is in cooldown until ${activeRollout.cooldownUntil}.`,
       );
     }
 
-    const baselineRevisionId = await transitions.resolveLiveChampionId(
-      activeRollout,
-      globalRollout,
-    );
     const scopeRevisions = await store.listRevisions(harness.id, 100, { scopeKey });
     const existingPending = scopeRevisions.find(
       (rev) => rev.status === "pending_approval" && rev.parentId === baselineRevisionId,
@@ -376,6 +385,7 @@ export async function executeEvolutionCycle<
         evals,
         replayRuns: failingRuns,
         baselineCache,
+        replayBaselineCache,
         now,
         idGenerator,
       });

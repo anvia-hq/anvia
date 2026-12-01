@@ -299,6 +299,7 @@ const harnessPatchSchema: z.ZodType<HarnessPatch> = z
     toolChoice: toolChoiceSchema.optional(),
     retrieval: z.record(z.string(), retrievalConfigSchema).optional(),
     compaction: compactionConfigSchema.optional(),
+    custom: jsonObjectSchema.optional(),
   })
   .strict();
 

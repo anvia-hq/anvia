@@ -719,7 +719,11 @@ export function createRsi<
           const { revision: baselineRevision, effectiveConfig: baselineConfig } =
             await transitions.resolveEffectiveRevision(baselineId, globalChampion.config);
           const nextConfig = harness.applyPatch(baselineConfig, patch);
-          const overridePatch = computeHarnessOverridePatch(globalChampion.config, nextConfig);
+          const overridePatch = computeHarnessOverridePatch(
+            globalChampion.config,
+            nextConfig,
+            harness.evolvable,
+          );
           const timestamp = now().toISOString();
           const candidateId = `rev_${idGenerator()}`;
           const candidate: HarnessRevision = {
@@ -792,7 +796,11 @@ export function createRsi<
       }
 
       const nextConfig = harness.applyPatch(baselineConfig, patch);
-      const overridePatch = computeHarnessOverridePatch(globalChampion.config, nextConfig);
+      const overridePatch = computeHarnessOverridePatch(
+        globalChampion.config,
+        nextConfig,
+        harness.evolvable,
+      );
       const timestamp = now().toISOString();
       const candidateId = `rev_${idGenerator()}`;
       const candidate: HarnessRevision = {

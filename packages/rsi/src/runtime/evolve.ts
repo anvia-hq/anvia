@@ -279,16 +279,20 @@ export async function executeEvolutionCycle<
       .slice(0, coach.maxRejectedHistory ?? DEFAULT_MAX_REJECTED_HISTORY);
 
     const inspectedRunIds = failingRuns.map((run) => run.runId);
-    const { proposal, usage } = await proposeHarnessPatch(coach, {
-      agentId: harness.id,
-      scopeKey,
-      champion: effectiveChampionForCoach,
-      globalChampion: scopeKey !== undefined ? globalChampion : undefined,
-      bounds: harness.describeBounds(),
-      failingRuns,
-      signalsByRunId,
-      rejectedHistory,
-    });
+    const { proposal, usage } = await proposeHarnessPatch(
+      coach,
+      {
+        agentId: harness.id,
+        scopeKey,
+        champion: effectiveChampionForCoach,
+        globalChampion: scopeKey !== undefined ? globalChampion : undefined,
+        bounds: harness.describeBounds(),
+        failingRuns,
+        signalsByRunId,
+        rejectedHistory,
+      },
+      { evolvable: harness.evolvable },
+    );
 
     if (
       budgets?.maxCoachTokensPerCycle !== undefined &&
@@ -352,7 +356,7 @@ export async function executeEvolutionCycle<
 
     const overridePatch =
       scopeKey !== undefined
-        ? computeHarnessOverridePatch(globalChampion.config, nextConfig)
+        ? computeHarnessOverridePatch(globalChampion.config, nextConfig, harness.evolvable)
         : undefined;
     const candidateRevision: HarnessRevision = {
       id: candidateId,

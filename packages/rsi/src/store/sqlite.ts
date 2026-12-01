@@ -467,6 +467,8 @@ export class SqliteRsiStore implements RsiStore {
     if (scopeFilter !== undefined) {
       clauses.push("scope_key = ?");
       params.push(scopeFilter);
+    } else if (options.globalOnly === true) {
+      clauses.push("scope_key IS NULL");
     }
 
     if (options.since !== undefined) {

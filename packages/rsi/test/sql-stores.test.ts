@@ -296,10 +296,30 @@ async function exerciseFullStoreContract(store: RsiStore): Promise<void> {
     createdAt: "2026-12-01T10:00:20.000Z",
   });
 
+  await store.putRun({
+    runId: "run_global",
+    agentId: "agent-sql",
+    revisionId: "rev_g1",
+    role: "champion",
+    status: "completed",
+    prompt: "global hello",
+    outputText: "ok",
+    turns: 1,
+    maxTurns: 4,
+    durationMs: 10,
+    usage: ZERO_USAGE,
+    toolSteps: [],
+    createdAt: "2026-12-01T10:00:30.000Z",
+  });
+
   expect(
     (await store.listRuns({ agentId: "agent-sql", scopeKey: "tenant-a" })).map((r) => r.runId),
   ).toEqual(["run_1"]);
+  expect(
+    (await store.listRuns({ agentId: "agent-sql", globalOnly: true })).map((r) => r.runId),
+  ).toEqual(["run_global"]);
   expect((await store.listRuns({ agentId: "agent-sql" })).map((r) => r.runId)).toEqual([
+    "run_global",
     "run_2",
     "run_1",
   ]);

@@ -440,6 +440,11 @@ export type RsiReplayRunResult = {
 /** Configuration for optional deterministic production-trace replay inside the verification gate. */
 export type RsiTraceReplayGateOptions = {
   readonly enabled?: boolean | undefined;
+  /**
+   * When `true` (default), fails closed if replay is enabled but no replayable traces remain.
+   * Set to `false` to emit a `"skipped"` replay summary without failing the candidate.
+   */
+  readonly requireCases?: boolean | undefined;
   readonly maxCases?: number | undefined;
   readonly includeTruncatedTraces?: boolean | undefined;
   readonly stub?: RsiToolStubOptions | undefined;
@@ -453,10 +458,11 @@ export type RsiTraceReplayGateOptions = {
 export type RsiEvalReplaySummary = {
   readonly caseCount: number;
   readonly runIds: readonly string[];
-  readonly verdict: "passed" | "failed";
+  readonly verdict: "passed" | "failed" | "skipped";
+  readonly skipped?: boolean | undefined;
   readonly reasons: readonly string[];
   readonly qualityDelta?: number | undefined;
-  readonly comparison: EvalComparisonResult;
+  readonly comparison?: EvalComparisonResult | undefined;
 };
 
 /** Verification gate verdict and full `@anvia/core/evals` comparison receipt. */

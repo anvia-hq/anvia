@@ -208,12 +208,18 @@ export function createRolloutController<
     }
 
     const existing = await store.getRollout(harness.id, normalizedScope);
+    const globalRollout = await ensureGlobalBootstrapped();
 
     if (existing !== undefined) {
-      return existing;
+      const liveChampionId = await resolveLiveChampionId(existing, globalRollout);
+      return liveChampionId === existing.championId
+        ? existing
+        : {
+            ...existing,
+            championId: liveChampionId,
+          };
     }
 
-    const globalRollout = await ensureGlobalBootstrapped();
     const timestamp = now().toISOString();
     const scopedRollout: RolloutState = {
       agentId: harness.id,
@@ -424,6 +430,11 @@ export function createRolloutController<
 
     const iso = now().toISOString();
 
+    const championId =
+      rollout.scopeKey !== undefined
+        ? await resolveLiveChampionId(rollout, await ensureGlobalBootstrapped())
+        : rollout.championId;
+
     if (rollout.canaryId !== undefined && rollout.canaryId !== revisionId) {
       await maybeUpdateScopedStatus(rollout.canaryId, rollout.scopeKey, "superseded", {
         updatedAt: iso,
@@ -434,7 +445,7 @@ export function createRolloutController<
     const nextRollout: RolloutState = {
       agentId: harness.id,
       scopeKey: rollout.scopeKey,
-      championId: rollout.championId,
+      championId,
       canaryId: revisionId,
       canaryWeight: firstWeight,
       stageIndex: 0,
@@ -461,6 +472,10 @@ export function createRolloutController<
         : undefined;
 
     if (input.rollout.canaryId !== undefined && input.targetRevisionId === undefined) {
+      const championId =
+        input.rollout.scopeKey !== undefined
+          ? await resolveLiveChampionId(input.rollout, await ensureGlobalBootstrapped())
+          : input.rollout.championId;
       await maybeUpdateScopedStatus(input.rollout.canaryId, input.rollout.scopeKey, "rolled_back", {
         rejectionReason: input.reason ?? "Canary rolled back.",
         updatedAt: iso,
@@ -468,7 +483,7 @@ export function createRolloutController<
       const nextRollout: RolloutState = {
         agentId: harness.id,
         scopeKey: input.rollout.scopeKey,
-        championId: input.rollout.championId,
+        championId,
         canaryId: undefined,
         canaryWeight: 0,
         stageIndex: 0,
@@ -488,8 +503,9 @@ export function createRolloutController<
     }
 
     if (input.rollout.scopeKey !== undefined && champion.scopeKey !== input.rollout.scopeKey) {
+      const liveGlobalChampionId = (await ensureGlobalBootstrapped()).championId;
       throw new RsiStateError(
-        `Scope "${input.rollout.scopeKey}" is currently inheriting global champion "${champion.id}" and has no scoped champion to roll back.`,
+        `Scope "${input.rollout.scopeKey}" is currently inheriting global champion "${liveGlobalChampionId}" and has no scoped champion to roll back.`,
       );
     }
 

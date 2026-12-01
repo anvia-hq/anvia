@@ -3,6 +3,7 @@ import type { Agent, AgentRunOptions } from "@anvia/core/agent";
 import type { CompletionModel, CompletionModelControlsOf } from "@anvia/core/completion";
 import type { EvalMetric, EvalSuiteResult } from "@anvia/core/evals";
 import { createRedactor } from "@anvia/core/redaction";
+import { triageFailingRuns } from "../engine/coach.js";
 import { RsiBoundsError, RsiNotFoundError, RsiStateError } from "../errors.js";
 import { evaluateCandidateRevision } from "../gate/evaluator.js";
 import { computeHarnessOverridePatch } from "../harness/schema.js";
@@ -22,9 +23,12 @@ import type {
   RsiEffectiveLayer,
   RsiFeedbackInput,
   RsiGenerateOutcome,
+  RsiReplayExpected,
   RsiReplayRunResult,
+  RsiReplayTargetOutput,
   RsiRevisionMetrics,
   RsiRunOptions,
+  RsiRunRecord,
   RsiRunRole,
   RsiRuntime,
   RsiSignalRecord,
@@ -143,6 +147,13 @@ export function createRsi<
     string,
     {
       readonly result: EvalSuiteResult<EvalInput, EvalActual, EvalExpected>;
+      readonly observedTokens: number;
+    }
+  >();
+  const replayBaselineCache = new Map<
+    string,
+    {
+      readonly result: EvalSuiteResult<string, RsiReplayTargetOutput, RsiReplayExpected>;
       readonly observedTokens: number;
     }
   >();
@@ -423,6 +434,7 @@ export function createRsi<
         budgets: options.budgets,
         negativeFeedbackThreshold,
         baselineCache,
+        replayBaselineCache,
         transitions,
         now,
         idGenerator,
@@ -444,11 +456,22 @@ export function createRsi<
           return { action: "noop", reason: "No active canary rollout." };
         }
 
+        const globalRollout =
+          scopeKey === undefined ? rollout : await transitions.ensureGlobalBootstrapped();
+        const liveChampionId = await transitions.resolveLiveChampionId(rollout, globalRollout);
+        const effectiveRollout: RolloutState =
+          liveChampionId === rollout.championId
+            ? rollout
+            : {
+                ...rollout,
+                championId: liveChampionId,
+              };
+
         const canaryRuns = await store.listRuns({
           agentId: harness.id,
-          revisionId: rollout.canaryId,
+          revisionId: effectiveRollout.canaryId!,
           scopeKey,
-          since: rollout.stageStartedAt,
+          since: effectiveRollout.stageStartedAt,
           limit: 1_000,
         });
         const canarySignals =
@@ -456,12 +479,12 @@ export function createRsi<
             ? []
             : await store.listSignals({
                 agentId: harness.id,
-                revisionId: rollout.canaryId,
+                revisionId: effectiveRollout.canaryId!,
                 runIds: canaryRuns.map((run) => run.runId),
               });
         const championRuns = await store.listRuns({
           agentId: harness.id,
-          revisionId: rollout.championId,
+          revisionId: liveChampionId,
           scopeKey,
           limit: 1_000,
         });
@@ -470,25 +493,25 @@ export function createRsi<
             ? []
             : await store.listSignals({
                 agentId: harness.id,
-                revisionId: rollout.championId,
+                revisionId: liveChampionId,
                 runIds: championRuns.map((run) => run.runId),
               });
 
         const canaryMetrics = computeRevisionMetrics(
-          rollout.canaryId,
+          effectiveRollout.canaryId!,
           canaryRuns,
           canarySignals,
           negativeFeedbackThreshold,
         );
         const championMetrics = computeRevisionMetrics(
-          rollout.championId,
+          liveChampionId,
           championRuns,
           championSignals,
           negativeFeedbackThreshold,
         );
 
         const decision = decideCanaryTransition({
-          rollout,
+          rollout: effectiveRollout,
           canaryMetrics,
           championMetrics,
           canary: options.rollout?.canary,
@@ -502,20 +525,20 @@ export function createRsi<
 
         if (decision.action === "rolled_back") {
           await transitions.applyRollback({
-            rollout,
+            rollout: effectiveRollout,
             reason: decision.reasons.join(" "),
           });
           return decision;
         }
 
         if (decision.action === "promoted") {
-          await transitions.transitionPromoteToActive(rollout, decision.revisionId);
+          await transitions.transitionPromoteToActive(effectiveRollout, decision.revisionId);
           return decision;
         }
 
         const iso = currentTime.toISOString();
         await store.putRollout({
-          ...rollout,
+          ...effectiveRollout,
           stageIndex: decision.stageIndex,
           canaryWeight: decision.weight,
           stageStartedAt: iso,
@@ -613,13 +636,19 @@ export function createRsi<
         return transitions.ensureGlobalBootstrapped();
       }
 
+      const globalRollout = await transitions.ensureGlobalBootstrapped();
       const scoped = await store.getRollout(harness.id, scopeKey);
 
       if (scoped !== undefined) {
-        return scoped;
+        const liveChampionId = await transitions.resolveLiveChampionId(scoped, globalRollout);
+        return liveChampionId === scoped.championId
+          ? scoped
+          : {
+              ...scoped,
+              championId: liveChampionId,
+            };
       }
 
-      const globalRollout = await transitions.ensureGlobalBootstrapped();
       return {
         ...globalRollout,
         scopeKey,
@@ -627,8 +656,37 @@ export function createRsi<
     },
 
     async listRollouts(): Promise<readonly RolloutState[]> {
-      await transitions.ensureGlobalBootstrapped();
-      return store.listRollouts(harness.id);
+      const globalRollout = await transitions.ensureGlobalBootstrapped();
+      const rollouts = await store.listRollouts(harness.id);
+      const revisionCache = new Map<string, Promise<HarnessRevision | undefined>>();
+      const getCachedRevision = (revisionId: string): Promise<HarnessRevision | undefined> => {
+        let lookup = revisionCache.get(revisionId);
+
+        if (lookup === undefined) {
+          lookup = store.getRevision(revisionId);
+          revisionCache.set(revisionId, lookup);
+        }
+
+        return lookup;
+      };
+
+      return Promise.all(
+        rollouts.map(async (rollout) => {
+          if (rollout.scopeKey === undefined) return rollout;
+
+          const storedChampion = await getCachedRevision(rollout.championId);
+          const liveChampionId =
+            storedChampion === undefined || storedChampion.scopeKey === undefined
+              ? globalRollout.championId
+              : storedChampion.id;
+          return liveChampionId === rollout.championId
+            ? rollout
+            : {
+                ...rollout,
+                championId: liveChampionId,
+              };
+        }),
+      );
     },
 
     async setScopeOverride(
@@ -708,6 +766,31 @@ export function createRsi<
       const baselineId = await transitions.resolveLiveChampionId(existingScoped, globalRollout);
       const { revision: baselineRevision, effectiveConfig: baselineConfig } =
         await transitions.resolveEffectiveRevision(baselineId, globalChampion.config);
+      let replayRuns: readonly RsiRunRecord[] | undefined;
+
+      if (evals.replay?.enabled === true) {
+        const recentRuns = await store.listRuns({
+          agentId: harness.id,
+          revisionId: baselineRevision.id,
+          scopeKey,
+          limit: (coach.maxRunsPerCycle ?? 50) * 4,
+        });
+        const recentRunIds = recentRuns.map((run) => run.runId);
+        const recentSignals =
+          recentRunIds.length === 0
+            ? []
+            : await store.listSignals({
+                agentId: harness.id,
+                revisionId: baselineRevision.id,
+                runIds: recentRunIds,
+              });
+        const triaged = triageFailingRuns(recentRuns, recentSignals, {
+          negativeFeedbackThreshold,
+          maxRuns: coach.maxRunsPerCycle ?? 50,
+        });
+        replayRuns = triaged.failingRuns;
+      }
+
       const nextConfig = harness.applyPatch(baselineConfig, patch);
       const overridePatch = computeHarnessOverridePatch(globalChampion.config, nextConfig);
       const timestamp = now().toISOString();
@@ -740,7 +823,9 @@ export function createRsi<
           candidate,
           candidateConfig: nextConfig,
           evals,
+          replayRuns,
           baselineCache,
+          replayBaselineCache,
           now,
           idGenerator,
         });

@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildReplayEvalCases,
   canonicalizeToolArgs,
+  createInMemoryRsiStore,
   createRsi,
   defineEvolvableAgent,
 } from "../src/index.js";
@@ -709,5 +710,297 @@ describe("deterministic trace-to-eval replay", () => {
     expect(liveIndexSearchCalls).toBe(liveSearchCount);
     expect(liveSkillScriptCalls).toBe(1);
     expect(seenProviderTools).toBe(liveProviderCount);
+  });
+
+  it("fails closed when replay is enabled with no replayable traces, supports requireCases: false, and caches baseline replay", async () => {
+    let baselineReplayCalls = 0;
+    const model: CompletionModel = {
+      provider: "mock",
+      modelId: "mock-replay-cache",
+      capabilities: {
+        streaming: false,
+        tools: true,
+        toolChoice: true,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request): Promise<CompletionResponse> {
+        if (request.instructions?.includes("INITIAL")) {
+          baselineReplayCalls += 1;
+        }
+
+        return {
+          choice: [{ type: "text", text: request.instructions?.includes("GOOD") ? "GOOD" : "OK" }],
+          usage: BASE_USAGE,
+          rawResponse: {},
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "replay-empty-agent",
+      models: { primary: model },
+      evolvable: {
+        instructions: { initial: "INITIAL", maxLength: 500 },
+      },
+    });
+
+    const failClosedStore = createInMemoryRsiStore();
+    const failClosedRsi = createRsi({
+      harness,
+      store: failClosedStore,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        maxToolTraceLength: 10,
+        propose: async () => ({
+          proposal: {
+            diagnosis: "Improve prompt",
+            rationale: "Switch to GOOD",
+            patch: { instructions: "GOOD" },
+          },
+        }),
+      },
+      evals: {
+        suite: {
+          name: "replay-empty-suite",
+          cases: [{ id: "c1", input: "go" }],
+          metrics: [{ name: "ok", required: true, evaluate: () => EvalOutcome.pass(1) }],
+        },
+        createTarget: () => () => "ok",
+        replay: {
+          enabled: true,
+        },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    const truncatedLive = await failClosedRsi.generate({
+      prompt: "A".repeat(4_500),
+    });
+    await failClosedRsi.recordFeedback(truncatedLive.rsi.runId, { score: 0 });
+    const failClosedCycle = await failClosedRsi.evolve();
+    expect(failClosedCycle.status).toBe("gate_failed");
+    const failClosedReceipt = await failClosedStore.getLatestEvalReceipt(
+      failClosedCycle.candidateRevisionId!,
+    );
+    expect(failClosedReceipt?.replay?.verdict).toBe("failed");
+    expect(failClosedReceipt?.replay?.skipped).toBe(true);
+    expect(failClosedReceipt?.replay?.caseCount).toBe(0);
+    expect(failClosedReceipt?.reasons.some((reason) => reason.includes("Replay gate:"))).toBe(true);
+
+    const optOutStore = createInMemoryRsiStore();
+    const optOutRsi = createRsi({
+      harness,
+      store: optOutStore,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        propose: async () => ({
+          proposal: {
+            diagnosis: "Improve prompt",
+            rationale: "Switch to GOOD",
+            patch: { instructions: "GOOD" },
+          },
+        }),
+      },
+      evals: {
+        suite: {
+          name: "replay-optout-suite",
+          cases: [{ id: "c1", input: "go" }],
+          metrics: [{ name: "ok", required: true, evaluate: () => EvalOutcome.pass(1) }],
+        },
+        createTarget: () => () => "ok",
+        replay: {
+          enabled: true,
+          requireCases: false,
+          maxCases: 0,
+        },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    const optOutLive = await optOutRsi.generate({ prompt: "normal prompt" });
+    await optOutRsi.recordFeedback(optOutLive.rsi.runId, { score: 0 });
+    const optOutCycle = await optOutRsi.evolve();
+    expect(optOutCycle.status).toBe("promoted");
+    const optOutReceipt = await optOutStore.getLatestEvalReceipt(optOutCycle.candidateRevisionId!);
+    expect(optOutReceipt?.replay?.verdict).toBe("skipped");
+    expect(optOutReceipt?.replay?.skipped).toBe(true);
+    expect(optOutReceipt?.replay?.caseCount).toBe(0);
+
+    baselineReplayCalls = 0;
+    let proposalIndex = 0;
+    const cachedStore = createInMemoryRsiStore();
+    const cachedRsi = createRsi({
+      harness,
+      store: cachedStore,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        propose: async () => {
+          proposalIndex += 1;
+          return {
+            proposal: {
+              diagnosis: `Attempt ${proposalIndex}`,
+              rationale: `Try ${proposalIndex}`,
+              patch: { instructions: proposalIndex === 1 ? "TRY_1" : "GOOD" },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: {
+          name: "replay-cache-suite",
+          cases: [{ id: "c1", input: "go" }],
+          metrics: [{ name: "ok", required: true, evaluate: () => EvalOutcome.pass(1) }],
+        },
+        createTarget: () => () => "ok",
+        replay: {
+          enabled: true,
+          gate: { minQualityDelta: 0.5 },
+          metrics: [
+            {
+              name: "replay_good",
+              required: true,
+              evaluate({ output }) {
+                return output.text === "GOOD" ? EvalOutcome.pass(1) : EvalOutcome.fail(0);
+              },
+            },
+          ],
+        },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    const failingLive = await cachedRsi.generate({ prompt: "replay me" });
+    await cachedRsi.recordFeedback(failingLive.rsi.runId, { score: 0 });
+    const callsAfterLive = baselineReplayCalls;
+
+    const firstAttempt = await cachedRsi.evolve();
+    expect(firstAttempt.status).toBe("gate_failed");
+    expect(baselineReplayCalls).toBe(callsAfterLive + 1);
+
+    const secondAttempt = await cachedRsi.evolve();
+    expect(secondAttempt.status).toBe("promoted");
+    expect(baselineReplayCalls).toBe(callsAfterLive + 1);
+  });
+
+  it("ignores suite failFast during replay gating, forwards abort signals, and runs replay for evaluated setScopeOverride", async () => {
+    let sawAbortSignalOnReplay = false;
+    const model: CompletionModel = {
+      provider: "mock",
+      modelId: "mock-replay-controls",
+      capabilities: {
+        streaming: false,
+        tools: true,
+        toolChoice: true,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request, options): Promise<CompletionResponse> {
+        if (options?.abortSignal !== undefined && request.instructions?.includes("ABORT_ME")) {
+          sawAbortSignalOnReplay = true;
+          await new Promise<void>((_, reject) => {
+            if (options.abortSignal!.aborted) {
+              reject(options.abortSignal!.reason ?? new Error("Aborted"));
+              return;
+            }
+
+            options.abortSignal!.addEventListener(
+              "abort",
+              () => reject(options.abortSignal!.reason ?? new Error("Aborted")),
+              { once: true },
+            );
+          });
+        }
+
+        const text = request.instructions?.includes("FIXED") ? "FIXED_OK" : "BROKEN";
+        return {
+          choice: [{ type: "text", text }],
+          usage: BASE_USAGE,
+          rawResponse: {},
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "replay-controls-agent",
+      models: { primary: model },
+      evolvable: {
+        instructions: { initial: "INITIAL", maxLength: 500 },
+      },
+    });
+
+    const store = createInMemoryRsiStore();
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        propose: async () => ({
+          proposal: {
+            diagnosis: "Fix response",
+            rationale: "Set FIXED",
+            patch: { instructions: "FIXED" },
+          },
+        }),
+      },
+      evals: {
+        suite: {
+          name: "failfast-replay-suite",
+          failFast: true,
+          caseTimeoutMs: 250,
+          cases: [{ id: "c1", input: "go" }],
+          metrics: [{ name: "ok", required: true, evaluate: () => EvalOutcome.pass(1) }],
+        },
+        createTarget: () => () => "ok",
+        replay: {
+          enabled: true,
+          gate: { minQualityDelta: 0.5 },
+          metrics: [
+            {
+              name: "replay_fixed",
+              required: true,
+              evaluate({ output }) {
+                return output.text === "FIXED_OK" ? EvalOutcome.pass(1) : EvalOutcome.fail(0);
+              },
+            },
+          ],
+        },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    const emptyScopeOverride = await rsi.setScopeOverride(
+      "tenant-empty",
+      { instructions: "FIXED" },
+      { evaluate: true },
+    );
+    expect(emptyScopeOverride.status).toBe("rejected");
+    const emptyReceipt = await store.getLatestEvalReceipt(emptyScopeOverride.id);
+    expect(emptyReceipt?.replay?.verdict).toBe("failed");
+    expect(emptyReceipt?.replay?.skipped).toBe(true);
+
+    const tenantFail = await rsi.generate({ prompt: "fix me", scopeKey: "tenant-replay" });
+    await rsi.recordFeedback(tenantFail.rsi.runId, { score: 0 });
+    const scopedOverride = await rsi.setScopeOverride(
+      "tenant-replay",
+      { instructions: "FIXED" },
+      { evaluate: true },
+    );
+    expect(scopedOverride.status).toBe("active");
+    const scopedReceipt = await store.getLatestEvalReceipt(scopedOverride.id);
+    expect(scopedReceipt?.replay?.verdict).toBe("passed");
+    expect(scopedReceipt?.replay?.caseCount).toBe(1);
+
+    const timeoutFail = await rsi.generate({ prompt: "hang me", scopeKey: "tenant-timeout" });
+    await rsi.recordFeedback(timeoutFail.rsi.runId, { score: 0 });
+    const timedOut = await rsi.setScopeOverride(
+      "tenant-timeout",
+      { instructions: "ABORT_ME" },
+      { evaluate: true },
+    );
+    expect(timedOut.status).toBe("rejected");
+    expect(sawAbortSignalOnReplay).toBe(true);
   });
 });

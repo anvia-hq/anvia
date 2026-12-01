@@ -120,6 +120,7 @@ export async function replayRecordedRun<
   readonly run: RsiRunRecord;
   readonly stub?: RsiToolStubOptions | undefined;
   readonly observer?: AgentObserver | undefined;
+  readonly abortSignal?: AbortSignal | undefined;
 }): Promise<RsiReplayTargetOutput> {
   const controller = createRecordedToolStubController(input.run.toolSteps, input.stub);
   let turns = 0;
@@ -166,7 +167,10 @@ export async function replayRecordedRun<
   });
 
   try {
-    const outcome = await agent.generate({ prompt: input.run.prompt });
+    const outcome = await agent.generate({
+      prompt: input.run.prompt,
+      abortSignal: input.abortSignal,
+    });
     const toolInvocations = controller.getInvocations();
     const unmatchedToolCalls = controller.getUnmatchedCount();
 
@@ -209,6 +213,10 @@ export async function replayRecordedRun<
       unmatchedToolCalls,
     };
   } catch (error) {
+    if (input.abortSignal?.aborted === true) {
+      throw error;
+    }
+
     const message = error instanceof Error ? error.message : String(error);
     return {
       runId: observedRunId,
@@ -238,7 +246,7 @@ export function createTraceReplayTarget<
   readonly stub?: RsiToolStubOptions | undefined;
   readonly observer?: AgentObserver | undefined;
 }): EvalTarget<string, RsiReplayTargetOutput, RsiReplayExpected> {
-  return async (_prompt, testCase) => {
+  return async (_prompt, testCase, context) => {
     const runId =
       typeof testCase.metadata?.rsiReplayRunId === "string"
         ? testCase.metadata.rsiReplayRunId
@@ -260,6 +268,7 @@ export function createTraceReplayTarget<
       run,
       stub: input.stub,
       observer: input.observer,
+      abortSignal: context?.signal,
     });
   };
 }

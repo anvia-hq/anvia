@@ -405,4 +405,160 @@ describe("layered per-tenant scoped overrides (code -> global -> scopeKey)", () 
       "sys=GLOBAL_V1|tool=none",
     );
   });
+
+  it("tracks live global champion during scoped canary startup, checkRollouts, and rollback", async () => {
+    let nowMs = Date.parse("2026-12-01T10:00:00.000Z");
+    let globalCycle = 0;
+    const costModel: CompletionModel = {
+      provider: "mock",
+      modelId: "mock-cost",
+      capabilities: {
+        streaming: false,
+        tools: true,
+        toolChoice: true,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request): Promise<CompletionResponse> {
+        let totalTokens = 100;
+
+        if (request.instructions?.includes("GLOBAL_V2")) {
+          totalTokens = 10;
+        } else if (request.instructions?.includes("TENANT_CANARY")) {
+          totalTokens = 50;
+        }
+
+        return {
+          choice: [{ type: "text", text: `sys=${request.instructions ?? ""}` }],
+          usage: {
+            inputTokens: totalTokens,
+            outputTokens: 0,
+            totalTokens,
+            cachedInputTokens: 0,
+            cacheCreationInputTokens: 0,
+          },
+          rawResponse: {},
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "scope-canary-live-champion",
+      models: { primary: costModel },
+      evolvable: {
+        instructions: { initial: "GLOBAL_V0", maxLength: 500 },
+      },
+    });
+    const rsi = createRsi({
+      harness,
+      now: () => new Date(nowMs),
+      coach: {
+        minFailedRunsToTrigger: 1,
+        propose: async (context) => {
+          if (context.scopeKey !== undefined) {
+            return {
+              proposal: {
+                diagnosis: "Customize tenant",
+                rationale: "Set TENANT_CANARY",
+                patch: { instructions: "TENANT_CANARY" },
+              },
+            };
+          }
+
+          globalCycle += 1;
+          return {
+            proposal: {
+              diagnosis: `Upgrade global ${globalCycle}`,
+              rationale: `Set GLOBAL_V${globalCycle}`,
+              patch: { instructions: `GLOBAL_V${globalCycle}` },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: {
+          name: "canary-live-suite",
+          cases: [{ id: "c1", input: "hi" }],
+          metrics: [{ name: "ok", required: true, evaluate: () => EvalOutcome.pass(1) }],
+        },
+        createTarget: () => () => "ok",
+        gate: { minQualityDelta: 0, maxRegressions: 0 },
+      },
+      rollout: {
+        mode: "manual",
+        canary: {
+          stages: [0.5, 1],
+          minRunsPerStage: 2,
+          minStageDurationMs: 0,
+        },
+        rollbackOn: {
+          maxCostRatio: 2,
+          minRunsBeforeRollback: 2,
+        },
+      },
+    });
+
+    const initialGlobal = await rsi.bootstrap();
+    await rsi.bootstrap({ scopeKey: "tenant-x" });
+
+    const g0Run = await rsi.generate({ prompt: "hi" });
+    await rsi.recordFeedback(g0Run.rsi.runId, { score: 0 });
+    const g1Cycle = await rsi.evolve();
+    expect(g1Cycle.status).toBe("pending_approval");
+    const g1Rollout = await rsi.approve(g1Cycle.candidateRevisionId!, { directPromote: true });
+    expect(g1Rollout.championId).not.toBe(initialGlobal.championId);
+
+    const scopedViewBeforeCanary = await rsi.getRollout({ scopeKey: "tenant-x" });
+    expect(scopedViewBeforeCanary.championId).toBe(g1Rollout.championId);
+    const listedRollouts = await rsi.listRollouts();
+    expect(listedRollouts.find((r) => r.scopeKey === "tenant-x")?.championId).toBe(
+      g1Rollout.championId,
+    );
+
+    const tenantRunOnG1 = await rsi.generate({ prompt: "hi", scopeKey: "tenant-x" });
+    expect(tenantRunOnG1.rsi.revisionId).toBe(g1Rollout.championId);
+    await rsi.recordFeedback(tenantRunOnG1.rsi.runId, { score: 0 });
+
+    const tenantCycle = await rsi.evolve({ scopeKey: "tenant-x" });
+    expect(tenantCycle.status).toBe("pending_approval");
+    const canaryRollout = await rsi.approve(tenantCycle.candidateRevisionId!);
+    expect(canaryRollout.championId).toBe(g1Rollout.championId);
+    expect(canaryRollout.canaryId).toBe(tenantCycle.candidateRevisionId);
+
+    const g1Fail = await rsi.generate({ prompt: "hi" });
+    await rsi.recordFeedback(g1Fail.rsi.runId, { score: 0 });
+    const g2Cycle = await rsi.evolve();
+    const g2Rollout = await rsi.approve(g2Cycle.candidateRevisionId!, { directPromote: true });
+
+    await rsi.generate({
+      prompt: "hi",
+      scopeKey: "tenant-x",
+      revisionId: g2Rollout.championId,
+    });
+    await rsi.generate({
+      prompt: "hi",
+      scopeKey: "tenant-x",
+      revisionId: g2Rollout.championId,
+    });
+
+    nowMs += 1_000;
+    await rsi.generate({
+      prompt: "hi",
+      scopeKey: "tenant-x",
+      revisionId: canaryRollout.canaryId!,
+    });
+    await rsi.generate({
+      prompt: "hi",
+      scopeKey: "tenant-x",
+      revisionId: canaryRollout.canaryId!,
+    });
+
+    const check = await rsi.checkRollouts({ scopeKey: "tenant-x" });
+    expect(check.action).toBe("rolled_back");
+    expect(check.action === "rolled_back" && check.championId).toBe(g2Rollout.championId);
+    const afterRollback = await rsi.getRollout({ scopeKey: "tenant-x" });
+    expect(afterRollback.championId).toBe(g2Rollout.championId);
+    expect(afterRollback.canaryId).toBeUndefined();
+  });
 });

@@ -239,6 +239,9 @@ export async function evaluateCandidateRevision<
   >;
   readonly replayRuns?: readonly RsiRunRecord[] | undefined;
   readonly baselineCache: Map<string, CachedBaseline<EvalInput, EvalActual, EvalExpected>>;
+  readonly replayBaselineCache?:
+    | Map<string, CachedBaseline<string, RsiReplayTargetOutput, RsiReplayExpected>>
+    | undefined;
   readonly now: () => Date;
   readonly idGenerator: () => string;
 }): Promise<RsiEvalReceipt> {
@@ -367,20 +370,48 @@ export async function evaluateCandidateRevision<
 
   let replaySummary: RsiEvalReplaySummary | undefined;
 
-  if (
-    input.evals.replay?.enabled === true &&
-    input.replayRuns !== undefined &&
-    input.replayRuns.length > 0
-  ) {
-    const replayCases = buildReplayEvalCases(input.replayRuns, {
+  if (input.evals.replay?.enabled === true) {
+    const rawReplayRuns = input.replayRuns ?? [];
+    const replayCases = buildReplayEvalCases(rawReplayRuns, {
       maxCases: input.evals.replay.maxCases,
       includeTruncatedTraces: input.evals.replay.includeTruncatedTraces,
     });
 
-    if (replayCases.length > 0) {
+    if (replayCases.length === 0) {
+      let skipReason: string;
+
+      if (input.evals.replay.maxCases !== undefined && input.evals.replay.maxCases <= 0) {
+        skipReason = `Replay gate: Enabled but maxCases (${input.evals.replay.maxCases}) prevented any replay cases from running.`;
+      } else if (rawReplayRuns.length === 0) {
+        skipReason = "Replay gate: Enabled but no failing runs were available for replay.";
+      } else {
+        skipReason = `Replay gate: Enabled but none of the ${rawReplayRuns.length} candidate run(s) had a replayable trace.`;
+      }
+
+      const requireCases = input.evals.replay.requireCases ?? true;
+
+      if (requireCases) {
+        replaySummary = {
+          caseCount: 0,
+          runIds: [],
+          verdict: "failed",
+          skipped: true,
+          reasons: [skipReason],
+        };
+        reasons.push(skipReason);
+      } else {
+        replaySummary = {
+          caseCount: 0,
+          runIds: [],
+          verdict: "skipped",
+          skipped: true,
+          reasons: [skipReason],
+        };
+      }
+    } else {
       const runsById = new Map<string, RsiRunRecord>();
 
-      for (const run of input.replayRuns) {
+      for (const run of rawReplayRuns) {
         runsById.set(run.runId, run);
       }
 
@@ -395,15 +426,76 @@ export async function evaluateCandidateRevision<
         createReplayToolHygieneMetric(),
       ];
 
-      const baselineReplayCounter = createEvalUsageCounter();
+      const replayRunIds = replayCases.map((testCase) => testCase.expected!.originalRunId);
+      const sharedReplaySuiteOptions = {
+        concurrency: input.evals.suite.concurrency,
+        targetConcurrency: input.evals.suite.targetConcurrency,
+        metricConcurrency: input.evals.suite.metricConcurrency,
+        caseTimeoutMs: input.evals.suite.caseTimeoutMs,
+        signal: input.evals.suite.signal,
+      };
+      const stub = input.evals.replay.stub;
+      const canCacheReplayBaseline =
+        input.replayBaselineCache !== undefined && stub?.fallback === undefined;
+      const replayRunFingerprint = createHash("sha256")
+        .update(
+          JSON.stringify({
+            suiteName: input.evals.suite.name,
+            runIds: replayRunIds,
+            metricNames: replayMetrics.map((metric) => metric.name),
+            matchMode: stub?.matchMode,
+            reuseMatched: stub?.reuseMatched,
+            parseJsonResults: stub?.parseJsonResults,
+            bypassApproval: stub?.bypassApproval,
+            onUnmatched: stub?.onUnmatched,
+            allowLiveTools:
+              stub?.allowLiveTools !== undefined ? [...stub.allowLiveTools].sort() : undefined,
+            allowProviderTools: stub?.allowProviderTools,
+          }),
+        )
+        .digest("hex")
+        .slice(0, 16);
+      const replayCacheKey = `${input.baseline.id}:${baselineConfigHash}:${replayRunFingerprint}`;
+      let cachedBaselineReplay = canCacheReplayBaseline
+        ? input.replayBaselineCache.get(replayCacheKey)
+        : undefined;
+
+      if (cachedBaselineReplay === undefined) {
+        const baselineReplayCounter = createEvalUsageCounter();
+        const baselineReplayTarget = createTraceReplayTarget({
+          harness: input.harness,
+          config: baselineConfig,
+          runsById,
+          stub,
+          observer: baselineReplayCounter.observer,
+        });
+        const baselineReplaySuiteResult = await runEvalSuite({
+          ...sharedReplaySuiteOptions,
+          name: `${input.evals.suite.name}:replay`,
+          cases: replayCases,
+          metrics: replayMetrics,
+          target: baselineReplayTarget,
+        });
+        cachedBaselineReplay = {
+          result: baselineReplaySuiteResult,
+          observedTokens: baselineReplayCounter.getTotalTokens(),
+        };
+
+        if (canCacheReplayBaseline) {
+          if (input.replayBaselineCache.size >= MAX_BASELINE_CACHE_ENTRIES) {
+            const oldestKey = input.replayBaselineCache.keys().next().value;
+
+            if (oldestKey !== undefined) {
+              input.replayBaselineCache.delete(oldestKey);
+            }
+          }
+
+          input.replayBaselineCache.set(replayCacheKey, cachedBaselineReplay);
+        }
+      }
+
+      const baselineReplayResult = cachedBaselineReplay.result;
       const candidateReplayCounter = createEvalUsageCounter();
-      const baselineReplayTarget = createTraceReplayTarget({
-        harness: input.harness,
-        config: baselineConfig,
-        runsById,
-        stub: input.evals.replay.stub,
-        observer: baselineReplayCounter.observer,
-      });
       const candidateReplayTarget = createTraceReplayTarget({
         harness: input.harness,
         config: candidateConfig,
@@ -412,13 +504,8 @@ export async function evaluateCandidateRevision<
         observer: candidateReplayCounter.observer,
       });
 
-      const baselineReplayResult = await runEvalSuite({
-        name: `${input.evals.suite.name}:replay`,
-        cases: replayCases,
-        metrics: replayMetrics,
-        target: baselineReplayTarget,
-      });
       const candidateReplayResult = await runEvalSuite({
+        ...sharedReplaySuiteOptions,
         name: `${input.evals.suite.name}:replay`,
         cases: replayCases,
         metrics: replayMetrics,
@@ -453,7 +540,7 @@ export async function evaluateCandidateRevision<
         const baseReplayTokens =
           baselineReplayResult.usage.target.totalTokens > 0
             ? baselineReplayResult.usage.target.totalTokens
-            : baselineReplayCounter.getTotalTokens();
+            : cachedBaselineReplay.observedTokens;
         const candReplayTokens =
           candidateReplayResult.usage.target.totalTokens > 0
             ? candidateReplayResult.usage.target.totalTokens
@@ -487,7 +574,7 @@ export async function evaluateCandidateRevision<
 
       replaySummary = {
         caseCount: replayCases.length,
-        runIds: replayCases.map((testCase) => testCase.expected!.originalRunId),
+        runIds: replayRunIds,
         verdict: replayReasons.length === 0 ? "passed" : "failed",
         reasons: replayReasons,
         qualityDelta: replayEvaluation.qualityDelta,

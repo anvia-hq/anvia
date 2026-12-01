@@ -6,6 +6,11 @@ export const registryItemNames = [
   "attachment",
   "markdown",
   "tool-fallback",
+  "rsi-feedback",
+  "rsi-diff",
+  "rsi-rollout",
+  "rsi-approvals",
+  "rsi-console",
 ] as const;
 
 export type RegistryItemName = (typeof registryItemNames)[number];
@@ -14,12 +19,16 @@ export type RegistryCss = {
   [rule: string]: RegistryCss | string;
 };
 
+export type RegistryPackageKey = "react" | "rsi";
+
 export type RegistryCatalogEntry = {
   name: RegistryItemName;
   title: string;
   description: string;
   files: readonly string[];
   hasRevealCss: boolean;
+  packageKey: RegistryPackageKey;
+  requiresZod: boolean;
 };
 
 export const registryCatalog: Record<RegistryItemName, RegistryCatalogEntry> = {
@@ -37,6 +46,8 @@ export const registryCatalog: Record<RegistryItemName, RegistryCatalogEntry> = {
       "chat.tsx",
     ],
     hasRevealCss: true,
+    packageKey: "react",
+    requiresZod: false,
   },
   thread: {
     name: "thread",
@@ -44,6 +55,8 @@ export const registryCatalog: Record<RegistryItemName, RegistryCatalogEntry> = {
     description: "Editable Anvia thread UI.",
     files: ["attachment.tsx", "markdown.tsx", "tool-fallback.tsx", "message.tsx", "thread.tsx"],
     hasRevealCss: true,
+    packageKey: "react",
+    requiresZod: false,
   },
   message: {
     name: "message",
@@ -51,6 +64,8 @@ export const registryCatalog: Record<RegistryItemName, RegistryCatalogEntry> = {
     description: "Editable Anvia message UI.",
     files: ["attachment.tsx", "markdown.tsx", "tool-fallback.tsx", "message.tsx"],
     hasRevealCss: true,
+    packageKey: "react",
+    requiresZod: false,
   },
   composer: {
     name: "composer",
@@ -58,6 +73,8 @@ export const registryCatalog: Record<RegistryItemName, RegistryCatalogEntry> = {
     description: "Editable Anvia composer UI.",
     files: ["attachment.tsx", "composer.tsx"],
     hasRevealCss: false,
+    packageKey: "react",
+    requiresZod: false,
   },
   attachment: {
     name: "attachment",
@@ -65,6 +82,8 @@ export const registryCatalog: Record<RegistryItemName, RegistryCatalogEntry> = {
     description: "Editable Anvia attachment UI.",
     files: ["attachment.tsx"],
     hasRevealCss: false,
+    packageKey: "react",
+    requiresZod: false,
   },
   markdown: {
     name: "markdown",
@@ -72,6 +91,8 @@ export const registryCatalog: Record<RegistryItemName, RegistryCatalogEntry> = {
     description: "Editable Anvia markdown UI.",
     files: ["markdown.tsx"],
     hasRevealCss: true,
+    packageKey: "react",
+    requiresZod: false,
   },
   "tool-fallback": {
     name: "tool-fallback",
@@ -79,6 +100,53 @@ export const registryCatalog: Record<RegistryItemName, RegistryCatalogEntry> = {
     description: "Editable Anvia tool-fallback UI.",
     files: ["tool-fallback.tsx"],
     hasRevealCss: false,
+    packageKey: "react",
+    requiresZod: false,
+  },
+  "rsi-feedback": {
+    name: "rsi-feedback",
+    title: "Anvia RSI feedback",
+    description: "Thumbs up/down and comment widget wired to @anvia/rsi/client.",
+    files: ["rsi-feedback.tsx"],
+    hasRevealCss: false,
+    packageKey: "rsi",
+    requiresZod: false,
+  },
+  "rsi-diff": {
+    name: "rsi-diff",
+    title: "Anvia RSI diff",
+    description: "Structured harness configuration diff viewer for RSI revisions.",
+    files: ["rsi-diff.tsx"],
+    hasRevealCss: false,
+    packageKey: "rsi",
+    requiresZod: true,
+  },
+  "rsi-rollout": {
+    name: "rsi-rollout",
+    title: "Anvia RSI rollout",
+    description: "Rollout status, live metrics, and pause/evolve/rollback controls.",
+    files: ["rsi-rollout.tsx"],
+    hasRevealCss: false,
+    packageKey: "rsi",
+    requiresZod: true,
+  },
+  "rsi-approvals": {
+    name: "rsi-approvals",
+    title: "Anvia RSI approvals",
+    description: "Pending revision approval queue with eval proofs and inline diffs.",
+    files: ["rsi-diff.tsx", "rsi-approvals.tsx"],
+    hasRevealCss: false,
+    packageKey: "rsi",
+    requiresZod: true,
+  },
+  "rsi-console": {
+    name: "rsi-console",
+    title: "Anvia RSI console",
+    description: "Complete editable RSI admin console with rollout, approvals, and lineage.",
+    files: ["rsi-diff.tsx", "rsi-rollout.tsx", "rsi-approvals.tsx", "rsi-console.tsx"],
+    hasRevealCss: false,
+    packageKey: "rsi",
+    requiresZod: true,
   },
 };
 

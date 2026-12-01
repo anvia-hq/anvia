@@ -20,21 +20,64 @@ Embeddable, eval-gated Recursive Self-Improvement (RSI) for production Anvia age
 
 1. **Hot path (`generate` / `stream` / `resolveAgent`)**:
    - Deterministically routes sessions to the `champion` or sticky `canary` revision (no mid-session switching and zero extra LLM calls).
+   - Resolves layered overrides (`code -> global -> scopeKey`) so un-overridden tenants inherit global updates automatically while scoped tenants keep isolated overrides on top of global improvements.
    - Attaches `RsiObserver` alongside any user `AgentObserver`s, stamps `trace.version = revision.id`, redacts sensitive payloads via `@anvia/core/redaction`, and records automatic implicit failure signals (`run_failed`, `guardrail_blocked`, `max_turns_exhausted`, `tool_error`, `tool_retry_loop`).
    - Accepts explicit application feedback via `recordFeedback(runId, { score, label, comment, metadata })`.
-2. **Async Evolution (`evolve()`)**:
-   - Acquires an exclusive store lease lock and checks `paused`, active canary, cooldowns, and `maxCyclesPerDay`.
+2. **Async Evolution (`evolve({ scopeKey? })`)**:
+   - Acquires an exclusive store lease lock (per agent or per `(agent, scopeKey)`) with heartbeat renewal and enforces `paused`, active canary, cooldowns, and `maxCyclesPerDay`.
    - Triages failing and negatively scored runs, then invokes the Coach (`coach.model` or custom `coach.propose`) with the champion config, declared bounds, failure clusters, and rejection history.
    - Validates the proposed `HarnessPatch` against bounds and runs `@anvia/core/evals` (`runEvalSuite` + `compareEvalResults`) under a multi-objective `PromotionPolicy` (quality delta, max regressions, cost ratio, latency ratio).
-3. **Rollout & Circuit Breaker (`checkRollouts()`)**:
+   - When `evals.replay.enabled` is `true`, replays failing production traces against baseline and candidate using fail-closed recorded tool stubs (detaching MCP servers and live memory writes so replay never causes side effects).
+3. **Rollout & Circuit Breaker (`checkRollouts({ scopeKey? })`)**:
    - `mode: "manual"` (default): parks passing candidates at `pending_approval` until `approve(revisionId)` is called.
    - `mode: "canary"`: rolls out through configured traffic stages (`stages`, `minRunsPerStage`, `minStageDurationMs`) and automatically rolls back to the champion if live `errorRate`, `guardrailBlockRate`, `negativeFeedbackRate`, or `costRatio` exceeds `rollbackOn` thresholds.
    - `mode: "auto"`: promotes immediately after passing the eval gate.
 
 ## Subpath Exports
 
-- `@anvia/rsi`: `defineEvolvableAgent`, `createRsi`, `InMemoryRsiStore`, bounds/diff helpers, observer/routing/gate/rollout utilities, and typed errors.
+- `@anvia/rsi`: `defineEvolvableAgent`, `createRsi`, `InMemoryRsiStore`, bounds/diff/override helpers, deterministic trace replay helpers (`createRecordedToolStubController`, `buildReplayEvalCases`, `replayRecordedRun`, `createTraceReplayTarget`, `createReplayHealthMetric`, `createReplayToolHygieneMetric`), observer/routing/gate/rollout utilities, and typed errors.
 - `@anvia/rsi/sqlite`: `SqliteRsiStore` and `createSqliteRsiStore` backed by Node's built-in `node:sqlite`.
+- `@anvia/rsi/postgres`: `PostgresRsiStore`, `createPostgresRsiStore`, `postgresDriver`, `POSTGRES_DDL`, and `postgresSchemaSql` over `pg.Pool` or a connection string.
+- `@anvia/rsi/drizzle`: `DrizzleRsiStore`, `createDrizzleRsiStore`, `drizzleDriver`, and `anviaRsiTables` Drizzle `pgTable` definitions.
+- `@anvia/rsi/prisma`: `PrismaRsiStore`, `createPrismaRsiStore`, `prismaDriver`, `prismaRsiSchema`, and `prismaRsiModelNames`.
+
+## Multi-Host Stores
+
+```ts
+import { createPostgresRsiStore } from "@anvia/rsi/postgres";
+import { createDrizzleRsiStore, anviaRsiTables } from "@anvia/rsi/drizzle";
+import { createPrismaRsiStore, prismaRsiSchema } from "@anvia/rsi/prisma";
+
+const pgStore = createPostgresRsiStore({ connectionString }, { schema: "create" });
+const drizzleStore = createDrizzleRsiStore(db);
+const prismaStore = createPrismaRsiStore(prisma);
+```
+
+## Deterministic Trace Replay
+
+```ts
+const replayResults = await rsi.replayRuns([failedRunId], {
+  revisionId: candidateRevisionId,
+  stub: {
+    matchMode: "exact",
+    onUnmatched: "error",
+  },
+});
+```
+
+## Layered Per-Tenant Overrides
+
+```ts
+await rsi.setScopeOverride("tenant-acme", {
+  toolDescriptions: { searchOrders: "Use Acme order prefixes AC-*" },
+  maxTurns: 8,
+});
+
+await rsi.evolve({ scopeKey: "tenant-acme" });
+await rsi.listRollouts();
+await rsi.rollback({ scopeKey: "tenant-acme", reason: "Revert tenant override" });
+await rsi.clearScope("tenant-acme");
+```
 
 ## Control Operations
 

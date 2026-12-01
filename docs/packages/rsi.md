@@ -143,3 +143,19 @@ const diff = await client.diffRevisions(overview.rollout.championId, candidateId
 ```
 
 When authenticating browser requests with cookies (`credentials: "include"`), enforce CSRF protection (`Origin` / `Referer` validation, `SameSite=Lax|Strict` cookies, or a custom CSRF header checked inside `authorize`).
+
+### Editable UI Components (`@anvia/cli ui`)
+
+Scaffold editable, Tailwind/shadcn-styled React components wired to `@anvia/rsi/client` and `@anvia/rsi/protocol` directly into your app:
+
+```sh
+pnpm dlx @anvia/cli ui add rsi-feedback rsi-console
+```
+
+Available RSI registry items:
+
+- `rsi-feedback` — Thumbs up/down and optional comment/tag widget for end-user chat messages.
+- `rsi-diff` — Structured harness configuration diff viewer (`formatHarnessDiff`).
+- `rsi-rollout` — Live rollout status, canary vs. champion metrics, and pause/resume/check/evolve/rollback controls.
+- `rsi-approvals` — Pending approval queue with Coach rationale, eval/replay proofs, inline diff inspection, and approve/promote/reject actions.
+- `rsi-console` — Complete composite RSI admin console combining multi-agent selector, tenant `scopeKey` switcher, rollout controls, approvals, revision lineage, and cycle history.

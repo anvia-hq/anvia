@@ -65,12 +65,14 @@ In an existing Next.js or Vite application:
 pnpm dlx @anvia/cli ui init
 pnpm dlx @anvia/cli ui list
 pnpm dlx @anvia/cli ui add chat
+pnpm dlx @anvia/cli ui add rsi-feedback rsi-console
 pnpm dlx @anvia/cli ui update
 pnpm dlx @anvia/cli ui update --apply
 ```
 
-`ui init` auto-detects Next.js or Vite and configures shadcn; `ui add` accepts one or more items
-(`chat`, `thread`, `message`, `composer`, `attachment`, `markdown`, `tool-fallback`) and writes
+`ui init` auto-detects Next.js or Vite and configures shadcn; `ui add` accepts one or more chat items
+(`chat`, `thread`, `message`, `composer`, `attachment`, `markdown`, `tool-fallback`) or RSI control
+items (`rsi-feedback`, `rsi-diff`, `rsi-rollout`, `rsi-approvals`, `rsi-console`) and writes
 editable components under your configured components alias.
 
 ## Install locally

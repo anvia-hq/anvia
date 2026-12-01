@@ -9,12 +9,13 @@ Embeddable, eval-gated Recursive Self-Improvement (RSI) for production Anvia age
 1. **Code-owned immutable skeleton** — `id`, `guardrails`, `outputSchema`, tool implementations (`call`, `parseInput`, `requiresApproval`), `mcpServers`, `memory.store`, `observability`, `middlewares`, `lifecycle`, and the allowlisted `models` catalog. RSI can never weaken or alter these boundaries.
 2. **Bounded evolvable surface** — explicitly opted-in harness configuration validated against min/max and allowlist bounds:
    - `instructions`
-   - `skills` (virtual playbooks with `allowCreate` / `allowUpdate` / `allowDelete`, `maxSkills`, `maxSkillLength`)
+   - `skills` (virtual playbooks with `allowCreate` / `allowUpdate` / `allowDelete`, `maxSkills`, `maxSkillLength`, plus `delivery: "instructions" | "tool"` for on-demand loading via `read_rsi_skill`)
    - `toolDescriptions` (allowlisted tools)
    - `model` (allowlisted model catalog keys)
    - `controls`, `temperature`, `maxTokens`, `maxTurns`, `retries`, `toolChoice`
    - `retrieval` (named `VectorContext` `topK`, `minScore`, `candidateTopK`)
    - `compaction` (`afterTokens`, `recentTurns`, `recentTokens`)
+   - `custom` (developer-registered `defineCustomValue` and `defineCustomCollection` domain surfaces with Zod schemas, `validate` / `validateItem` invariants, and dynamic `apply()` hooks returning `{ tools?, context?, instructions? }`)
 
 ## Production Loop
 
@@ -35,7 +36,7 @@ Embeddable, eval-gated Recursive Self-Improvement (RSI) for production Anvia age
 
 ## Subpath Exports
 
-- `@anvia/rsi`: `defineEvolvableAgent`, `createRsi`, `InMemoryRsiStore`, bounds/diff/override helpers, deterministic trace replay helpers (`createRecordedToolStubController`, `buildReplayEvalCases`, `replayRecordedRun`, `createTraceReplayTarget`, `createReplayHealthMetric`, `createReplayToolHygieneMetric`), observer/routing/gate/rollout utilities, and typed errors.
+- `@anvia/rsi`: `defineEvolvableAgent`, `defineCustomValue`, `defineCustomCollection`, `DEFAULT_RSI_SKILLS_TOOL_NAME`, `createRsi`, `InMemoryRsiStore`, bounds/diff/override helpers, deterministic trace replay helpers (`createRecordedToolStubController`, `buildReplayEvalCases`, `replayRecordedRun`, `createTraceReplayTarget`, `createReplayHealthMetric`, `createReplayToolHygieneMetric`), observer/routing/gate/rollout utilities, and typed errors.
 - `@anvia/rsi/sqlite`: `SqliteRsiStore` and `createSqliteRsiStore` backed by Node's built-in `node:sqlite`.
 - `@anvia/rsi/postgres`: `PostgresRsiStore`, `createPostgresRsiStore`, `postgresDriver`, `POSTGRES_DDL`, and `postgresSchemaSql` over `pg.Pool` or a connection string.
 - `@anvia/rsi/drizzle`: `DrizzleRsiStore`, `createDrizzleRsiStore`, `drizzleDriver`, and `anviaRsiTables` Drizzle `pgTable` definitions.
@@ -43,6 +44,57 @@ Embeddable, eval-gated Recursive Self-Improvement (RSI) for production Anvia age
 - `@anvia/rsi/protocol`: browser-safe Zod request/query parsers (`parseRsiFeedbackBody`, `parseRsiSetScopeOverrideBody`, `parseRsiReplayBody`, query parsers, `RsiProtocolError`) and pure UI view-model helpers (`buildRevisionGraph`, `formatHarnessDiff`, `summarizeEvalReceipt`, `summarizeRolloutStatus`, `buildRsiOverviewFromData`).
 - `@anvia/rsi/http`: framework-agnostic Web Standard `Request -> Response` handler (`createRsiHttpHandler`), server-side dashboard aggregator (`getRsiOverview`), and sanitized error mapper (`mapRsiErrorToHttp`) supporting both single-runtime and multi-agent registries.
 - `@anvia/rsi/client`: zero-Node-dependency, browser-safe typed `fetch` client (`createRsiClient`, `RsiClientError`) for end-user feedback buttons and admin control dashboards.
+
+## Custom Evolvable Surfaces (`evolvable.custom`)
+
+Register domain-specific evolvable artifacts—such as expert knowledge bases, few-shot banks, or escalation rules—using `defineCustomCollection` (keyed `upsert`/`remove` patches) or `defineCustomValue` (single Zod-typed value):
+
+```ts
+import { createTool } from "@anvia/core/tool";
+import { defineCustomCollection, defineEvolvableAgent } from "@anvia/rsi";
+import { z } from "zod";
+
+const ExpertDocSchema = z.object({
+  id: z.string().min(1),
+  topic: z.string().min(1),
+  body: z.string().min(1),
+  locked: z.boolean().optional(),
+});
+
+const harness = defineEvolvableAgent({
+  id: "support-agent",
+  models: { fast: fastModel },
+  evolvable: {
+    custom: {
+      expertKnowledge: defineCustomCollection({
+        description: "SME playbooks fetched on demand by the agent.",
+        itemSchema: ExpertDocSchema,
+        initial: expertDocs,
+        maxItems: 100,
+        validateItem(next, prev) {
+          if (prev?.locked && next.body !== prev.body) {
+            return "Cannot edit locked expert knowledge.";
+          }
+        },
+        apply(docs) {
+          return {
+            tools: [
+              createTool({
+                name: "lookupExpertKnowledge",
+                description: "Look up an expert playbook by id.",
+                inputSchema: z.object({ id: z.string().min(1) }),
+                handler: ({ id }) => docs.find((d) => d.id === id)?.body ?? "not_found",
+              }),
+            ],
+          };
+        },
+      }),
+    },
+  },
+});
+```
+
+Tools returned by `apply()` automatically inherit deterministic trace-replay stubbing, and `collection` surfaces compute minimal `{ upsert, remove }` overrides for per-tenant `scopeKey` layering and per-surface diffs (`custom.<key>`) in `<RsiDiff />` / `<RsiApprovals />` / `<RsiConsole />`. Custom schemas should be JSON-idempotent (re-parsing the JSON output succeeds). When using `evals.replay.enabled: true` alongside `evolvable.skills.delivery: "tool"` or pure in-memory lookup tools from `apply()`, you can add those read-only lookup tools to `evals.replay.stub.allowLiveTools` so candidates that introduce new entries not seen in the recorded trace can still query them during replay.
 
 ## Multi-Host Stores
 

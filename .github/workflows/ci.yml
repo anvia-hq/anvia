@@ -23,10 +23,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: ./.github/actions/setup
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # Release validation diffs against the base branch, which needs the merge base.
           fetch-depth: 0
+
+      - uses: ./.github/actions/setup
 
       - name: Check formatting and linting
         run: pnpm check
@@ -46,6 +49,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - uses: ./.github/actions/setup
 
       - name: Build core package
@@ -74,6 +80,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - uses: ./.github/actions/setup
 
       - name: Build core package
@@ -90,6 +99,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - uses: ./.github/actions/setup
 
       - name: Build packages under test
@@ -119,6 +131,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - uses: ./.github/actions/setup
 
       - name: Setup Bun
@@ -153,6 +168,9 @@ jobs:
       ANVIA_PRISMA_TEST_URL: postgresql://postgres@127.0.0.1:5432/postgres
       ANVIA_POSTGRES_TEST_URL: postgresql://postgres@127.0.0.1:5432/postgres
     steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - uses: ./.github/actions/setup
 
       - name: Build core package

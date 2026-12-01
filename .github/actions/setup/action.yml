@@ -2,7 +2,8 @@ name: Setup workspace
 description: >-
   Install Node/pnpm and dependencies with a lockfile-keyed cache. Restores the
   pnpm store only, never build output: `dist/` must always be produced from the
-  checked-out sources of this commit.
+  checked-out sources of this commit. Check the repository out first — a local
+  action cannot be resolved until the repository is on disk.
 
 inputs:
   node-version:
@@ -13,21 +14,10 @@ inputs:
     description: pnpm version to install.
     required: false
     default: "11.0.4"
-  fetch-depth:
-    description: >-
-      Commits to fetch. Release validation diffs against the base branch, so it
-      needs the merge base; everything else works with the default shallow clone.
-    required: false
-    default: "1"
 
 runs:
   using: composite
   steps:
-    - name: Checkout
-      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      with:
-        fetch-depth: ${{ inputs.fetch-depth }}
-
     - name: Setup pnpm
       uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       with:

@@ -33,6 +33,7 @@ export type RsiHttpErrorCode =
   | "invalid_request"
   | "unsupported_media_type"
   | "payload_too_large"
+  | "unauthorized"
   | "forbidden"
   | "not_found"
   | "method_not_allowed"
@@ -149,6 +150,7 @@ export type RsiListRunsQuery = {
   readonly revisionId?: string | undefined;
   readonly role?: RsiRunRole | undefined;
   readonly scopeKey?: string | undefined;
+  readonly allScopes?: boolean | undefined;
   readonly since?: string | undefined;
 };
 
@@ -167,6 +169,7 @@ export type RsiDiffQuery = {
 /** Parsed query parameters for `GET /overview`. */
 export type RsiOverviewQuery = {
   readonly scopeKey?: string | undefined;
+  readonly allScopes?: boolean | undefined;
   readonly revisionLimit?: number | undefined;
   readonly cycleLimit?: number | undefined;
   readonly runLimit?: number | undefined;
@@ -581,14 +584,23 @@ export function parseRsiListCyclesQuery(
   };
 }
 
-/** Validates query parameters for listing recorded runs (`limit`, `revisionId`, `role`, `scopeKey`, `since`). */
+/** Validates query parameters for listing recorded runs (`limit`, `revisionId`, `role`, `scopeKey`, `allScopes`, `since`). */
 export function parseRsiListRunsQuery(
   source: URLSearchParams | Readonly<Record<string, string | undefined>>,
 ): RsiListRunsQuery {
   const params = readSingleParams(
     source,
-    new Set(["limit", "revisionId", "role", "scopeKey", "since"]),
+    new Set(["limit", "revisionId", "role", "scopeKey", "allScopes", "since"]),
   );
+  const allScopes = parseOptionalBoolean(params.allScopes, "allScopes");
+  const scopeKey = parseOptionalScopeParam(params.scopeKey);
+
+  if (allScopes === true && scopeKey !== undefined) {
+    throw new RsiProtocolError('Cannot specify both "scopeKey" and "allScopes=true".', {
+      issues: ['Cannot combine "scopeKey" with "allScopes=true".'],
+    });
+  }
+
   let role: RsiRunRole | undefined;
 
   if (params.role !== undefined) {
@@ -608,7 +620,8 @@ export function parseRsiListRunsQuery(
     limit: parseOptionalLimit(params.limit),
     revisionId: parseOptionalIdParam(params.revisionId, "revisionId"),
     role,
-    scopeKey: parseOptionalScopeParam(params.scopeKey),
+    scopeKey,
+    allScopes,
     since: parseOptionalIsoTimestamp(params.since, "since"),
   };
 }
@@ -641,16 +654,26 @@ export function parseRsiDiffQuery(
   return { from, to };
 }
 
-/** Validates query parameters for `GET /overview` (`scopeKey`, `revisionLimit`, `cycleLimit`, `runLimit`, `since`). */
+/** Validates query parameters for `GET /overview` (`scopeKey`, `allScopes`, `revisionLimit`, `cycleLimit`, `runLimit`, `since`). */
 export function parseRsiOverviewQuery(
   source: URLSearchParams | Readonly<Record<string, string | undefined>>,
 ): RsiOverviewQuery {
   const params = readSingleParams(
     source,
-    new Set(["scopeKey", "revisionLimit", "cycleLimit", "runLimit", "since"]),
+    new Set(["scopeKey", "allScopes", "revisionLimit", "cycleLimit", "runLimit", "since"]),
   );
+  const allScopes = parseOptionalBoolean(params.allScopes, "allScopes");
+  const scopeKey = parseOptionalScopeParam(params.scopeKey);
+
+  if (allScopes === true && scopeKey !== undefined) {
+    throw new RsiProtocolError('Cannot specify both "scopeKey" and "allScopes=true".', {
+      issues: ['Cannot combine "scopeKey" with "allScopes=true".'],
+    });
+  }
+
   return {
-    scopeKey: parseOptionalScopeParam(params.scopeKey),
+    scopeKey,
+    allScopes,
     revisionLimit: parseOptionalLimit(
       params.revisionLimit,
       "revisionLimit",

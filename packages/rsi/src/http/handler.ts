@@ -31,8 +31,14 @@ import { normalizeScopeKey } from "../runtime/scope.js";
 import { getRsiOverview, type RsiControlRuntime } from "./overview.js";
 
 const DEFAULT_MAX_BODY_BYTES = 262_144;
+const PRE_AUTH_CONTROL_BODY_BYTES = 16_384;
 
-/** Authorization resource context passed to `authorize(request, resource)` before any RSI action runs. */
+/**
+ * Authorization resource context passed to `authorize(request, resource)` before any RSI action runs.
+ * Note: revision-ID routes (`get_revision`, `get_receipt`, `approve`, `reject`, `promote`, `diff_revisions`)
+ * pass `revisionId` (and `fromRevisionId`) without pre-loading the revision from storage to avoid
+ * unauthenticated existence oracles; tenant-scoped authorizers should verify revision ownership via `getRevision()`.
+ */
 export type RsiHttpAuthorization = {
   readonly action: RsiHttpAction;
   readonly agentId?: string | undefined;
@@ -51,7 +57,17 @@ export type RsiRuntimeRegistry =
   | ((agentId: string) => RsiControlRuntime | undefined | Promise<RsiControlRuntime | undefined>);
 
 type RsiHttpHandlerCommonOptions = {
-  /** Authenticate and authorize every operation, including reads. Return `false` to deny (403). */
+  /**
+   * Optional request-level authentication hook executed before any body parsing, query validation,
+   * or `authorize` call. Return `false` to reject immediately with `401 Unauthorized`.
+   */
+  readonly authenticate?: ((request: Request) => boolean | Promise<boolean>) | undefined;
+  /**
+   * Authenticate and authorize every operation, including reads. Return `false` to deny (`403`).
+   * Runs before body reading on all path-addressed routes; on body-derived routes (`POST /feedback`,
+   * `/evolve`, `/rollouts/check`, `/rollout/rollback|pause|resume`, `/replay`), runs immediately
+   * after parsing the bounded request body so `scopeKey`/`runId`/`runIds` can be authorized.
+   */
   readonly authorize: (
     request: Request,
     resource: RsiHttpAuthorization,
@@ -89,6 +105,8 @@ function statusToProtocolCode(status: number): RsiHttpErrorCode {
   if (status === 413) return "payload_too_large";
 
   if (status === 415) return "unsupported_media_type";
+
+  if (status === 401) return "unauthorized";
 
   if (status === 403) return "forbidden";
 
@@ -444,6 +462,12 @@ function methodNotAllowed(allowedMethods: readonly string[]): Response {
 export function createRsiHttpHandler(
   options: CreateRsiHttpHandlerOptions,
 ): (request: Request) => Promise<Response> {
+  if (options.authenticate !== undefined && typeof options.authenticate !== "function") {
+    throw new RsiBoundsError("createRsiHttpHandler() authenticate option must be a function.", [
+      "authenticate must be a function when provided.",
+    ]);
+  }
+
   if (typeof options.authorize !== "function") {
     throw new RsiBoundsError("createRsiHttpHandler() requires an authorize callback.", [
       "authorize must be a function.",
@@ -462,6 +486,10 @@ export function createRsiHttpHandler(
 
   const basePath = normalizeBasePath(options.basePath);
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const controlBodyLimit =
+    options.authenticate !== undefined
+      ? maxBodyBytes
+      : Math.min(maxBodyBytes, PRE_AUTH_CONTROL_BODY_BYTES);
   const allowEvolutionTriggers = options.allowEvolutionTriggers ?? true;
   const resolver = createRuntimeResolver(options);
 
@@ -503,6 +531,14 @@ export function createRsiHttpHandler(
         return errorResponse("not_found", "Not found.", 404);
       }
 
+      if (options.authenticate !== undefined) {
+        const authenticated = await options.authenticate(request);
+
+        if (!authenticated) {
+          return errorResponse("unauthorized", "Unauthorized.", 401);
+        }
+      }
+
       const rawSegments = relativePath.split("/").filter((segment) => segment.length > 0);
       const method = request.method.toUpperCase();
 
@@ -538,6 +574,7 @@ export function createRsiHttpHandler(
           action: "overview",
           agentId,
           scopeKey: query.scopeKey,
+          allScopes: query.allScopes,
         });
 
         if (denied !== undefined) return denied;
@@ -583,7 +620,7 @@ export function createRsiHttpHandler(
         if (method !== "POST") return methodNotAllowed(["POST"]);
 
         const body = parseRsiScopeBody(
-          await readJsonBody(request, maxBodyBytes, { optional: true }),
+          await readJsonBody(request, controlBodyLimit, { optional: true }),
         );
         const denied = await assertAuthorized(request, {
           action: "check_rollouts",
@@ -605,7 +642,7 @@ export function createRsiHttpHandler(
           if (method !== "POST") return methodNotAllowed(["POST"]);
 
           const body = parseRsiRollbackBody(
-            await readJsonBody(request, maxBodyBytes, { optional: true }),
+            await readJsonBody(request, controlBodyLimit, { optional: true }),
           );
           const denied = await assertAuthorized(request, {
             action: "rollback",
@@ -625,7 +662,7 @@ export function createRsiHttpHandler(
           if (method !== "POST") return methodNotAllowed(["POST"]);
 
           const body = parseRsiScopeBody(
-            await readJsonBody(request, maxBodyBytes, { optional: true }),
+            await readJsonBody(request, controlBodyLimit, { optional: true }),
           );
           const denied = await assertAuthorized(request, {
             action: "pause",
@@ -644,7 +681,7 @@ export function createRsiHttpHandler(
           if (method !== "POST") return methodNotAllowed(["POST"]);
 
           const body = parseRsiScopeBody(
-            await readJsonBody(request, maxBodyBytes, { optional: true }),
+            await readJsonBody(request, controlBodyLimit, { optional: true }),
           );
           const denied = await assertAuthorized(request, {
             action: "resume",
@@ -773,9 +810,7 @@ export function createRsiHttpHandler(
 
           if (
             revision === undefined ||
-            (query.scopeKey !== undefined &&
-              revision.scopeKey !== undefined &&
-              revision.scopeKey !== query.scopeKey)
+            (revision.scopeKey !== undefined && revision.scopeKey !== query.scopeKey)
           ) {
             throw new RsiNotFoundError(
               `Revision "${revisionId}" not found for agent "${agentId}".`,
@@ -871,20 +906,24 @@ export function createRsiHttpHandler(
           action: "list_runs",
           agentId,
           scopeKey: query.scopeKey,
+          allScopes: query.allScopes,
           revisionId: query.revisionId,
         });
 
         if (denied !== undefined) return denied;
 
         const runtime = await requireRuntime(agentId);
-        const runs = await runtime.store.listRuns({
+        const globalOnly = query.scopeKey === undefined && query.allScopes !== true;
+        const rawRuns = await runtime.store.listRuns({
           agentId: runtime.agentId,
           revisionId: query.revisionId,
           role: query.role,
           scopeKey: query.scopeKey,
+          globalOnly,
           since: query.since,
           limit: query.limit,
         });
+        const runs = globalOnly ? rawRuns.filter((run) => run.scopeKey === undefined) : rawRuns;
         return jsonResponse({ runs });
       }
 
@@ -922,7 +961,7 @@ export function createRsiHttpHandler(
         if (method !== "POST") return methodNotAllowed(["POST"]);
 
         const body = parseRsiFeedbackBody(
-          await readJsonBody(request, maxBodyBytes, { optional: false }),
+          await readJsonBody(request, controlBodyLimit, { optional: false }),
         );
 
         if (body.runId === undefined) {
@@ -959,7 +998,7 @@ export function createRsiHttpHandler(
         }
 
         const body = parseRsiScopeBody(
-          await readJsonBody(request, maxBodyBytes, { optional: true }),
+          await readJsonBody(request, controlBodyLimit, { optional: true }),
         );
         const denied = await assertAuthorized(request, {
           action: "evolve",
@@ -1022,7 +1061,7 @@ export function createRsiHttpHandler(
         if (method !== "POST") return methodNotAllowed(["POST"]);
 
         const body = parseRsiReplayBody(
-          await readJsonBody(request, maxBodyBytes, { optional: false }),
+          await readJsonBody(request, controlBodyLimit, { optional: false }),
         );
         const denied = await assertAuthorized(request, {
           action: "replay",

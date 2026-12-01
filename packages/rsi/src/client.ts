@@ -245,12 +245,46 @@ function appendQueryParams(
 function combineSignals(
   baseSignal: AbortSignal | undefined,
   requestSignal: AbortSignal | undefined,
-): AbortSignal | undefined {
-  if (baseSignal === undefined) return requestSignal;
+): { readonly signal?: AbortSignal | undefined; readonly cleanup?: (() => void) | undefined } {
+  if (baseSignal === undefined) return { signal: requestSignal };
 
-  if (requestSignal === undefined) return baseSignal;
+  if (requestSignal === undefined || baseSignal === requestSignal) return { signal: baseSignal };
 
-  return AbortSignal.any([baseSignal, requestSignal]);
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+    return { signal: AbortSignal.any([baseSignal, requestSignal]) };
+  }
+
+  const controller = new AbortController();
+
+  if (baseSignal.aborted) {
+    controller.abort(baseSignal.reason);
+    return { signal: controller.signal };
+  }
+
+  if (requestSignal.aborted) {
+    controller.abort(requestSignal.reason);
+    return { signal: controller.signal };
+  }
+
+  const onBaseAbort = (): void => {
+    requestSignal.removeEventListener("abort", onRequestAbort);
+    controller.abort(baseSignal.reason);
+  };
+  const onRequestAbort = (): void => {
+    baseSignal.removeEventListener("abort", onBaseAbort);
+    controller.abort(requestSignal.reason);
+  };
+
+  baseSignal.addEventListener("abort", onBaseAbort, { once: true });
+  requestSignal.addEventListener("abort", onRequestAbort, { once: true });
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      baseSignal.removeEventListener("abort", onBaseAbort);
+      requestSignal.removeEventListener("abort", onRequestAbort);
+    },
+  };
 }
 
 function isErrorEnvelope(value: unknown): value is RsiHttpErrorBody {
@@ -336,7 +370,7 @@ export function createRsiClient(options: CreateRsiClientOptions): RsiClient {
       headers.set("accept", "application/json");
     }
 
-    const signal = combineSignals(options.signal, input.requestOptions?.signal);
+    const { signal, cleanup } = combineSignals(options.signal, input.requestOptions?.signal);
     const init: RequestInit = {
       method: input.method,
       headers,
@@ -354,51 +388,55 @@ export function createRsiClient(options: CreateRsiClientOptions): RsiClient {
       init.signal = signal;
     }
 
-    const response = await fetchFn(url, init);
+    try {
+      const response = await fetchFn(url, init);
 
-    if (!response.ok) {
-      let parsedBody: unknown;
-      const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
-      const rawText = await response.text().catch(() => "");
+      if (!response.ok) {
+        let parsedBody: unknown;
+        const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+        const rawText = await response.text().catch(() => "");
 
-      if (rawText.length > 0 && contentType.includes("json")) {
-        try {
-          parsedBody = JSON.parse(rawText) as unknown;
-        } catch {
+        if (rawText.length > 0 && contentType.includes("json")) {
+          try {
+            parsedBody = JSON.parse(rawText) as unknown;
+          } catch {
+            parsedBody = rawText;
+          }
+        } else if (rawText.length > 0) {
           parsedBody = rawText;
         }
-      } else if (rawText.length > 0) {
-        parsedBody = rawText;
+
+        if (isErrorEnvelope(parsedBody)) {
+          throw new RsiClientError(parsedBody.error.message, {
+            status: response.status,
+            code: parsedBody.error.code,
+            issues: parsedBody.error.issues,
+            body: parsedBody,
+          });
+        }
+
+        throw new RsiClientError(
+          `RSI HTTP request failed with status ${response.status} (${response.statusText || "Error"}).`,
+          {
+            status: response.status,
+            code: "http_error",
+            body: parsedBody,
+          },
+        );
       }
 
-      if (isErrorEnvelope(parsedBody)) {
-        throw new RsiClientError(parsedBody.error.message, {
-          status: response.status,
-          code: parsedBody.error.code,
-          issues: parsedBody.error.issues,
-          body: parsedBody,
-        });
+      if (input.expectEmpty === true || response.status === 204) {
+        if (response.status !== 204) {
+          await response.body?.cancel().catch(() => undefined);
+        }
+
+        return undefined as T;
       }
 
-      throw new RsiClientError(
-        `RSI HTTP request failed with status ${response.status} (${response.statusText || "Error"}).`,
-        {
-          status: response.status,
-          code: "http_error",
-          body: parsedBody,
-        },
-      );
+      return (await response.json()) as T;
+    } finally {
+      cleanup?.();
     }
-
-    if (input.expectEmpty === true || response.status === 204) {
-      if (response.status !== 204) {
-        await response.body?.cancel().catch(() => undefined);
-      }
-
-      return undefined as T;
-    }
-
-    return (await response.json()) as T;
   };
 
   return {
@@ -434,6 +472,7 @@ export function createRsiClient(options: CreateRsiClientOptions): RsiClient {
             ? undefined
             : {
                 scopeKey: query.scopeKey,
+                allScopes: query.allScopes,
                 revisionLimit: query.revisionLimit,
                 cycleLimit: query.cycleLimit,
                 runLimit: query.runLimit,
@@ -582,6 +621,7 @@ export function createRsiClient(options: CreateRsiClientOptions): RsiClient {
                 revisionId: query.revisionId,
                 role: query.role,
                 scopeKey: query.scopeKey,
+                allScopes: query.allScopes,
                 since: query.since,
               },
         requestOptions,

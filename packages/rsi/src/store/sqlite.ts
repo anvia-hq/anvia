@@ -18,6 +18,144 @@ import type {
 const SCHEMA_VERSION = 2;
 const SQLITE_IN_CLAUSE_CHUNK = 400;
 
+const SQLITE_V2_SCHEMA_DDL = `
+  CREATE TABLE IF NOT EXISTS anvia_rsi_revisions (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    agent_id TEXT NOT NULL,
+    scope_key TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    record TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS anvia_rsi_revisions_agent ON anvia_rsi_revisions(agent_id, scope_key, seq DESC);
+
+  CREATE TABLE IF NOT EXISTS anvia_rsi_rollouts (
+    agent_id TEXT NOT NULL,
+    scope_key TEXT NOT NULL DEFAULT '',
+    record TEXT NOT NULL,
+    PRIMARY KEY (agent_id, scope_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS anvia_rsi_runs (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL UNIQUE,
+    agent_id TEXT NOT NULL,
+    revision_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    scope_key TEXT,
+    created_at TEXT NOT NULL,
+    record TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS anvia_rsi_runs_agent_rev ON anvia_rsi_runs(agent_id, revision_id, seq DESC);
+  CREATE INDEX IF NOT EXISTS anvia_rsi_runs_agent_scope ON anvia_rsi_runs(agent_id, scope_key, seq DESC);
+
+  CREATE TABLE IF NOT EXISTS anvia_rsi_signals (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    run_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    revision_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    record TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS anvia_rsi_signals_agent ON anvia_rsi_signals(agent_id, revision_id, seq DESC);
+  CREATE INDEX IF NOT EXISTS anvia_rsi_signals_run ON anvia_rsi_signals(run_id);
+
+  CREATE TABLE IF NOT EXISTS anvia_rsi_eval_receipts (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    agent_id TEXT NOT NULL,
+    revision_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    record TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS anvia_rsi_eval_receipts_rev ON anvia_rsi_eval_receipts(revision_id, seq DESC);
+  CREATE INDEX IF NOT EXISTS anvia_rsi_eval_receipts_agent ON anvia_rsi_eval_receipts(agent_id, seq DESC);
+
+  CREATE TABLE IF NOT EXISTS anvia_rsi_cycles (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    agent_id TEXT NOT NULL,
+    scope_key TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    record TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS anvia_rsi_cycles_agent ON anvia_rsi_cycles(agent_id, scope_key, seq DESC);
+
+  CREATE TABLE IF NOT EXISTS anvia_rsi_locks (
+    lock_key TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+`;
+
+const SQLITE_RSI_DATA_TABLES = [
+  "anvia_rsi_revisions",
+  "anvia_rsi_rollouts",
+  "anvia_rsi_runs",
+  "anvia_rsi_signals",
+  "anvia_rsi_eval_receipts",
+  "anvia_rsi_cycles",
+  "anvia_rsi_locks",
+] as const;
+
+type V1MigratableTable =
+  | "anvia_rsi_revisions"
+  | "anvia_rsi_rollouts"
+  | "anvia_rsi_runs"
+  | "anvia_rsi_cycles";
+
+function getTableColumns(db: DatabaseSync, table: V1MigratableTable): readonly string[] {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: string }[];
+  return columns
+    .map((entry) => entry.name)
+    .filter((name): name is string => typeof name === "string");
+}
+
+function migrateV1ToV2(db: DatabaseSync): void {
+  const revisionColumns = getTableColumns(db, "anvia_rsi_revisions");
+
+  if (revisionColumns.length > 0 && !revisionColumns.includes("scope_key")) {
+    db.exec("ALTER TABLE anvia_rsi_revisions ADD COLUMN scope_key TEXT NOT NULL DEFAULT ''");
+  }
+
+  db.exec("DROP INDEX IF EXISTS anvia_rsi_revisions_agent");
+
+  const rolloutColumns = getTableColumns(db, "anvia_rsi_rollouts");
+
+  if (rolloutColumns.length > 0 && !rolloutColumns.includes("scope_key")) {
+    db.exec(`
+      ALTER TABLE anvia_rsi_rollouts RENAME TO anvia_rsi_rollouts_v1;
+      CREATE TABLE anvia_rsi_rollouts (
+        agent_id TEXT NOT NULL,
+        scope_key TEXT NOT NULL DEFAULT '',
+        record TEXT NOT NULL,
+        PRIMARY KEY (agent_id, scope_key)
+      );
+      INSERT INTO anvia_rsi_rollouts (agent_id, scope_key, record)
+        SELECT agent_id, '', record FROM anvia_rsi_rollouts_v1;
+      DROP TABLE anvia_rsi_rollouts_v1;
+    `);
+  }
+
+  const runColumns = getTableColumns(db, "anvia_rsi_runs");
+
+  if (runColumns.length > 0 && !runColumns.includes("scope_key")) {
+    db.exec("ALTER TABLE anvia_rsi_runs ADD COLUMN scope_key TEXT");
+  }
+
+  const cycleColumns = getTableColumns(db, "anvia_rsi_cycles");
+
+  if (cycleColumns.length > 0 && !cycleColumns.includes("scope_key")) {
+    db.exec("ALTER TABLE anvia_rsi_cycles ADD COLUMN scope_key TEXT NOT NULL DEFAULT ''");
+  }
+
+  db.exec("DROP INDEX IF EXISTS anvia_rsi_cycles_agent");
+  db.exec(SQLITE_V2_SCHEMA_DDL);
+  db.prepare("UPDATE anvia_rsi_meta SET version = ? WHERE singleton = 1").run(SCHEMA_VERSION);
+}
+
 function resolveUpdatedRejectionReason(
   existing: HarnessRevision,
   status: RevisionStatus,
@@ -59,81 +197,13 @@ export class SqliteRsiStore implements RsiStore {
         PRAGMA busy_timeout = 5000;
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = FULL;
+      `);
 
+      this.db.exec("BEGIN IMMEDIATE");
+      this.db.exec(`
         CREATE TABLE IF NOT EXISTS anvia_rsi_meta (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           version INTEGER NOT NULL
-        );
-        INSERT OR IGNORE INTO anvia_rsi_meta (singleton, version) VALUES (1, ${SCHEMA_VERSION});
-
-        CREATE TABLE IF NOT EXISTS anvia_rsi_revisions (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          id TEXT NOT NULL UNIQUE,
-          agent_id TEXT NOT NULL,
-          scope_key TEXT NOT NULL DEFAULT '',
-          status TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          record TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS anvia_rsi_revisions_agent ON anvia_rsi_revisions(agent_id, scope_key, seq DESC);
-
-        CREATE TABLE IF NOT EXISTS anvia_rsi_rollouts (
-          agent_id TEXT NOT NULL,
-          scope_key TEXT NOT NULL DEFAULT '',
-          record TEXT NOT NULL,
-          PRIMARY KEY (agent_id, scope_key)
-        );
-
-        CREATE TABLE IF NOT EXISTS anvia_rsi_runs (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          run_id TEXT NOT NULL UNIQUE,
-          agent_id TEXT NOT NULL,
-          revision_id TEXT NOT NULL,
-          role TEXT NOT NULL,
-          scope_key TEXT,
-          created_at TEXT NOT NULL,
-          record TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS anvia_rsi_runs_agent_rev ON anvia_rsi_runs(agent_id, revision_id, seq DESC);
-        CREATE INDEX IF NOT EXISTS anvia_rsi_runs_agent_scope ON anvia_rsi_runs(agent_id, scope_key, seq DESC);
-
-        CREATE TABLE IF NOT EXISTS anvia_rsi_signals (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          id TEXT NOT NULL UNIQUE,
-          run_id TEXT NOT NULL,
-          agent_id TEXT NOT NULL,
-          revision_id TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          record TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS anvia_rsi_signals_agent ON anvia_rsi_signals(agent_id, revision_id, seq DESC);
-        CREATE INDEX IF NOT EXISTS anvia_rsi_signals_run ON anvia_rsi_signals(run_id);
-
-        CREATE TABLE IF NOT EXISTS anvia_rsi_eval_receipts (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          id TEXT NOT NULL UNIQUE,
-          agent_id TEXT NOT NULL,
-          revision_id TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          record TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS anvia_rsi_eval_receipts_rev ON anvia_rsi_eval_receipts(revision_id, seq DESC);
-        CREATE INDEX IF NOT EXISTS anvia_rsi_eval_receipts_agent ON anvia_rsi_eval_receipts(agent_id, seq DESC);
-
-        CREATE TABLE IF NOT EXISTS anvia_rsi_cycles (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          id TEXT NOT NULL UNIQUE,
-          agent_id TEXT NOT NULL,
-          scope_key TEXT NOT NULL DEFAULT '',
-          created_at TEXT NOT NULL,
-          record TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS anvia_rsi_cycles_agent ON anvia_rsi_cycles(agent_id, scope_key, seq DESC);
-
-        CREATE TABLE IF NOT EXISTS anvia_rsi_locks (
-          lock_key TEXT PRIMARY KEY,
-          owner TEXT NOT NULL,
-          expires_at TEXT NOT NULL
         );
       `);
 
@@ -141,12 +211,35 @@ export class SqliteRsiStore implements RsiStore {
         .prepare("SELECT version FROM anvia_rsi_meta WHERE singleton = 1")
         .get() as { version?: number } | undefined;
 
-      if (row?.version !== SCHEMA_VERSION) {
-        throw new RsiStorageError(
-          `Unsupported RSI SQLite schema version: ${String(row?.version)}.`,
-        );
+      if (row === undefined) {
+        const placeholders = SQLITE_RSI_DATA_TABLES.map(() => "?").join(", ");
+        const existingTables = this.db
+          .prepare(
+            `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${placeholders})`,
+          )
+          .all(...SQLITE_RSI_DATA_TABLES) as { name?: string }[];
+
+        if (existingTables.length > 0) {
+          throw new RsiStorageError(
+            `Unversioned RSI SQLite database contains existing tables without a schema version row: ${existingTables.map((entry) => String(entry.name)).join(", ")}.`,
+          );
+        }
+
+        this.db.exec(SQLITE_V2_SCHEMA_DDL);
+        this.db
+          .prepare("INSERT INTO anvia_rsi_meta (singleton, version) VALUES (1, ?)")
+          .run(SCHEMA_VERSION);
+      } else if (row.version === 1) {
+        migrateV1ToV2(this.db);
+      } else if (row.version === SCHEMA_VERSION) {
+        this.db.exec(SQLITE_V2_SCHEMA_DDL);
+      } else {
+        throw new RsiStorageError(`Unsupported RSI SQLite schema version: ${String(row.version)}.`);
       }
+
+      this.db.exec("COMMIT");
     } catch (error) {
+      this.safeRollback();
       this.db.close();
 
       if (error instanceof RsiStorageError) throw error;

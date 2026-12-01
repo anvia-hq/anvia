@@ -40,6 +40,9 @@ Embeddable, eval-gated Recursive Self-Improvement (RSI) for production Anvia age
 - `@anvia/rsi/postgres`: `PostgresRsiStore`, `createPostgresRsiStore`, `postgresDriver`, `POSTGRES_DDL`, and `postgresSchemaSql` over `pg.Pool` or a connection string.
 - `@anvia/rsi/drizzle`: `DrizzleRsiStore`, `createDrizzleRsiStore`, `drizzleDriver`, and `anviaRsiTables` Drizzle `pgTable` definitions.
 - `@anvia/rsi/prisma`: `PrismaRsiStore`, `createPrismaRsiStore`, `prismaDriver`, `prismaRsiSchema`, and `prismaRsiModelNames`.
+- `@anvia/rsi/protocol`: browser-safe Zod request/query parsers (`parseRsiFeedbackBody`, `parseRsiSetScopeOverrideBody`, `parseRsiReplayBody`, query parsers, `RsiProtocolError`) and pure UI view-model helpers (`buildRevisionGraph`, `formatHarnessDiff`, `summarizeEvalReceipt`, `summarizeRolloutStatus`, `buildRsiOverviewFromData`).
+- `@anvia/rsi/http`: framework-agnostic Web Standard `Request -> Response` handler (`createRsiHttpHandler`), server-side dashboard aggregator (`getRsiOverview`), and sanitized error mapper (`mapRsiErrorToHttp`) supporting both single-runtime and multi-agent registries.
+- `@anvia/rsi/client`: zero-Node-dependency, browser-safe typed `fetch` client (`createRsiClient`, `RsiClientError`) for end-user feedback buttons and admin control dashboards.
 
 ## Multi-Host Stores
 
@@ -92,3 +95,48 @@ await rsi.rollback({ reason: "Incident mitigation" });
 await rsi.pause();
 await rsi.resume();
 ```
+
+## API & UI Integration
+
+### Mounting the HTTP Handler (`@anvia/rsi/http`)
+
+`createRsiHttpHandler()` exposes a standard `(request: Request) => Promise<Response>` handler that works across Next.js App Router, Hono, Bun, Deno, and Node fetch servers. Every read and write route requires an explicit `authorize(request, resource)` check (fail-closed `403` before resource lookups).
+
+```ts
+import { createRsiHttpHandler } from "@anvia/rsi/http";
+
+export const handler = createRsiHttpHandler({
+  runtimes: { support: supportRsi, billing: billingRsi },
+  basePath: "/api/rsi",
+  authorize: async (request, resource) => {
+    if (resource.action === "record_feedback") {
+      return isAuthenticatedEndUser(request);
+    }
+
+    return isAdminOperator(request);
+  },
+});
+```
+
+Single-runtime mode (`{ runtime }`) mounts routes directly under `basePath` (`/overview`, `/revisions`, `/runs/:runId/feedback`, `/feedback`, `/revisions/:id/approve`, `/scopes/:scopeKey/override`, etc.) and also accepts `/agents/:agentId/...`. Multi-agent mode (`{ runtimes }`) mounts `GET /agents` and `/agents/:agentId/...`.
+
+### Browser-Safe Client & UI View-Models (`@anvia/rsi/client`, `@anvia/rsi/protocol`)
+
+Both `@anvia/rsi/client` and `@anvia/rsi/protocol` have zero `node:*` dependencies and can be imported directly in browser bundles:
+
+```ts
+import { createRsiClient } from "@anvia/rsi/client";
+import { buildRevisionGraph, formatHarnessDiff, summarizeEvalReceipt } from "@anvia/rsi/protocol";
+
+const client = createRsiClient({
+  baseUrl: "/api/rsi",
+  agentId: "support",
+  credentials: "include",
+});
+
+const overview = await client.getOverview({ scopeKey: "tenant-acme" });
+const lineage = overview.lineage;
+const diff = await client.diffRevisions(overview.rollout.championId, candidateId);
+```
+
+When authenticating browser requests with cookies (`credentials: "include"`), enforce CSRF protection (`Origin` / `Referer` validation, `SameSite=Lax|Strict` cookies, or a custom CSRF header checked inside `authorize`).

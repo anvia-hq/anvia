@@ -60,6 +60,37 @@ await rsi.evolve({ scopeKey: tenantId });
 await rsi.checkRollouts();
 ```
 
+## API & UI Integration
+
+Mount a Web Standard `Request -> Response` API handler (Next.js App Router, Hono, Bun, Node) and call it from any frontend or admin dashboard with the browser-safe client:
+
+```ts
+// Server route (e.g. app/api/rsi/[...path]/route.ts)
+import { createRsiHttpHandler } from "@anvia/rsi/http";
+
+const handler = createRsiHttpHandler({
+  runtime: rsi,
+  basePath: "/api/rsi",
+  authorize: (request, resource) => verifyOperatorOrFeedbackAuth(request, resource),
+});
+
+export { handler as GET, handler as POST, handler as PUT, handler as DELETE };
+```
+
+```ts
+// Browser UI or admin console
+import { createRsiClient } from "@anvia/rsi/client";
+import { formatHarnessDiff, summarizeEvalReceipt } from "@anvia/rsi/protocol";
+
+const client = createRsiClient({ baseUrl: "/api/rsi", credentials: "include" });
+
+await client.submitFeedback(runId, { score: 0, label: "wrong_date_format" });
+
+const overview = await client.getOverview();
+const diff = await client.diffRevisions(overview.rollout.championId, candidateId);
+await client.approve(candidateId);
+```
+
 ## Documentation
 
 See the full package guide at [docs/packages/rsi.md](../../docs/packages/rsi.md).

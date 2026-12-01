@@ -496,6 +496,12 @@ export function validateHarnessConfig<ModelKey extends string, RetrievalKey exte
   if (config.toolDescriptions !== undefined) {
     if (spec.toolDescriptions === undefined) {
       issues.push('Field "toolDescriptions" is not evolvable.');
+    } else if (
+      typeof config.toolDescriptions !== "object" ||
+      config.toolDescriptions === null ||
+      Array.isArray(config.toolDescriptions)
+    ) {
+      issues.push('Field "toolDescriptions" must be a record of tool descriptions.');
     } else {
       const allowed = new Set(spec.toolDescriptions.allow);
 
@@ -506,6 +512,7 @@ export function validateHarnessConfig<ModelKey extends string, RetrievalKey exte
 
         if (typeof description !== "string" || description.trim().length === 0) {
           issues.push(`Tool description for "${toolName}" must be a non-empty string.`);
+          continue;
         }
 
         if (

@@ -363,5 +363,34 @@ describe("defineEvolvableAgent", () => {
         { controls: { effort: "high" } },
       ),
     ).toThrow(RsiBoundsError);
+
+    expect(() =>
+      validateHarnessConfig(
+        { toolDescriptions: { allow: ["searchOrders"], maxLength: 80 } },
+        {
+          toolDescriptions: {
+            searchOrders: null as unknown as string,
+          },
+        },
+      ),
+    ).toThrow(RsiBoundsError);
+
+    expect(() =>
+      validateHarnessConfig(
+        { toolDescriptions: { allow: ["searchOrders"], maxLength: 80 } },
+        {
+          toolDescriptions: null as unknown as Record<string, string>,
+        },
+      ),
+    ).toThrow(RsiBoundsError);
+
+    expect(() =>
+      validateHarnessConfig(
+        { toolDescriptions: { allow: ["searchOrders"], maxLength: 80 } },
+        {
+          toolDescriptions: ["bad"] as unknown as Record<string, string>,
+        },
+      ),
+    ).toThrow(RsiBoundsError);
   });
 });

@@ -3,20 +3,26 @@ import type { Agent, AgentRunOptions } from "@anvia/core/agent";
 import type { CompletionModel, CompletionModelControlsOf } from "@anvia/core/completion";
 import type { EvalMetric, EvalSuiteResult } from "@anvia/core/evals";
 import { createRedactor } from "@anvia/core/redaction";
-import { proposeHarnessPatch, triageFailingRuns } from "../engine/coach.js";
-import { RsiBoundsError, RsiLockError, RsiNotFoundError, RsiStateError } from "../errors.js";
+import { RsiBoundsError, RsiNotFoundError, RsiStateError } from "../errors.js";
 import { evaluateCandidateRevision } from "../gate/evaluator.js";
+import { computeHarnessOverridePatch } from "../harness/schema.js";
+import { replayRecordedRun } from "../replay/trace-replay.js";
 import { decideCanaryTransition } from "../rollout/controller.js";
 import { createInMemoryRsiStore } from "../store/memory.js";
 import type {
   CreateRsiOptions,
+  HarnessConfig,
   HarnessDiffEntry,
+  HarnessPatch,
   HarnessRevision,
+  ListScopeFilter,
   RolloutCheckResult,
   RolloutState,
   RsiCycleRecord,
+  RsiEffectiveLayer,
   RsiFeedbackInput,
   RsiGenerateOutcome,
+  RsiReplayRunResult,
   RsiRevisionMetrics,
   RsiRunOptions,
   RsiRunRole,
@@ -24,26 +30,15 @@ import type {
   RsiSignalRecord,
   RsiStore,
   RsiStreamResult,
+  RsiToolStubOptions,
 } from "../types.js";
+import { executeEvolutionCycle } from "./evolve.js";
 import { createRsiObserver } from "./observer.js";
 import { computeRevisionMetrics, selectRolloutTarget } from "./routing.js";
+import { normalizeScopeKey, requireScopeKey } from "./scope.js";
+import { createRolloutController } from "./transitions.js";
 
-const DEFAULT_MIN_FAILED_RUNS = 5;
-const DEFAULT_MAX_RUNS_PER_CYCLE = 50;
-const DEFAULT_MAX_REJECTED_HISTORY = 10;
 const DEFAULT_NEGATIVE_FEEDBACK_THRESHOLD = 0.5;
-const DEFAULT_LOCK_TTL_MS = 5 * 60_000;
-const ROLLOUT_LOCK_TTL_MS = 30_000;
-const BOOTSTRAP_RETRY_ATTEMPTS = 25;
-const BOOTSTRAP_BASE_DELAY_MS = 20;
-const BOOTSTRAP_MAX_DELAY_MS = 100;
-const DAY_MS = 24 * 60 * 60_000;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
 
 function extractSessionId<Output, M extends CompletionModel>(
   options: RsiRunOptions<Output, M>,
@@ -106,8 +101,8 @@ function assertValidCanaryStages(stages: readonly number[] | undefined): void {
 
 /**
  * Creates a production RSI runtime and control handle backed by an `RsiStore`,
- * connecting live agent execution, signal capture, offline Coach + eval gating,
- * and progressive rollout with circuit-breaker rollback.
+ * connecting live agent execution, signal capture, offline Coach + eval/replay gating,
+ * layered per-tenant overrides, and progressive rollout with circuit-breaker rollback.
  */
 export function createRsi<
   Output = string,
@@ -152,171 +147,106 @@ export function createRsi<
     }
   >();
 
-  let localRolloutQueue: Promise<unknown> = Promise.resolve();
-  let bootstrapPromise: Promise<RolloutState> | undefined;
-
-  const withRolloutLock = async <T>(fn: () => Promise<T>): Promise<T> => {
-    const run = async (): Promise<T> => {
-      const lockKey = `rollout:${harness.id}`;
-      const owner = `rsi-rollout:${idGenerator()}`;
-      const lease = await store.acquireLock(lockKey, owner, ROLLOUT_LOCK_TTL_MS, now());
-
-      if (lease === undefined) {
-        throw new RsiLockError(`Rollout lock "${lockKey}" is currently held by another process.`);
-      }
-
-      try {
-        return await fn();
-      } finally {
-        await store.releaseLock(lockKey, owner);
-      }
-    };
-
-    const next = localRolloutQueue.then(run, run);
-    localRolloutQueue = next.catch(() => undefined);
-    return next;
-  };
-
-  const ensureBootstrappedUnlocked = async (): Promise<RolloutState> => {
-    const existing = await store.getRollout(harness.id);
-
-    if (existing !== undefined) {
-      return existing;
-    }
-
-    const timestamp = now().toISOString();
-    const initialRevision: HarnessRevision = {
-      id: `rev_${idGenerator()}`,
-      agentId: harness.id,
-      skeletonHash: harness.skeletonHash,
-      config: harness.initialConfig,
-      rationale: "Initial code-defined harness baseline.",
-      evidenceRunIds: [],
-      status: "active",
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    };
-    const initialRollout: RolloutState = {
-      agentId: harness.id,
-      championId: initialRevision.id,
-      canaryWeight: 0,
-      stageIndex: 0,
-      paused: false,
-      updatedAt: timestamp,
-    };
-
-    await store.putRevision(initialRevision);
-    await store.putRollout(initialRollout);
-    return initialRollout;
-  };
-
-  const bootstrapWithRetry = async (): Promise<RolloutState> => {
-    let lastError: unknown;
-
-    for (let attempt = 0; attempt < BOOTSTRAP_RETRY_ATTEMPTS; attempt += 1) {
-      const existing = await store.getRollout(harness.id);
-
-      if (existing !== undefined) {
-        return existing;
-      }
-
-      try {
-        return await withRolloutLock(() => ensureBootstrappedUnlocked());
-      } catch (error) {
-        if (!(error instanceof RsiLockError)) {
-          throw error;
-        }
-
-        lastError = error;
-        const raced = await store.getRollout(harness.id);
-
-        if (raced !== undefined) {
-          return raced;
-        }
-
-        await sleep(Math.min(BOOTSTRAP_MAX_DELAY_MS, BOOTSTRAP_BASE_DELAY_MS * (attempt + 1)));
-      }
-    }
-
-    const finalRollout = await store.getRollout(harness.id);
-
-    if (finalRollout !== undefined) {
-      return finalRollout;
-    }
-
-    throw lastError instanceof Error
-      ? lastError
-      : new RsiLockError(`Failed to bootstrap rollout for agent "${harness.id}".`);
-  };
-
-  const ensureBootstrapped = async (): Promise<RolloutState> => {
-    const existing = await store.getRollout(harness.id);
-
-    if (existing !== undefined) {
-      return existing;
-    }
-
-    if (bootstrapPromise === undefined) {
-      bootstrapPromise = bootstrapWithRetry().finally(() => {
-        bootstrapPromise = undefined;
-      });
-    }
-
-    return bootstrapPromise;
-  };
-
-  const loadCompatibleRevision = async (revisionId: string): Promise<HarnessRevision> => {
-    const revision = await store.getRevision(revisionId);
-
-    if (revision === undefined || revision.agentId !== harness.id) {
-      throw new RsiNotFoundError(`Revision "${revisionId}" not found for agent "${harness.id}".`);
-    }
-
-    if (revision.skeletonHash === harness.skeletonHash) {
-      return revision;
-    }
-
-    try {
-      const validated = harness.validateConfig(revision.config);
-      return {
-        ...revision,
-        config: validated,
-      };
-    } catch {
-      return {
-        ...revision,
-        config: harness.initialConfig,
-      };
-    }
-  };
+  const transitions = createRolloutController({
+    harness,
+    store,
+    canaryStages,
+    budgets: options.budgets,
+    now,
+    idGenerator,
+  });
 
   const resolveRevision = async (routing?: {
     readonly sessionId?: string | undefined;
     readonly scopeKey?: string | undefined;
     readonly revisionId?: string | undefined;
-  }): Promise<{ readonly revision: HarnessRevision; readonly role: RsiRunRole }> => {
-    const rollout = await ensureBootstrapped();
+  }): Promise<{
+    readonly revision: HarnessRevision;
+    readonly role: RsiRunRole;
+    readonly effectiveLayer: RsiEffectiveLayer;
+    readonly effectiveConfig: HarnessConfig;
+  }> => {
+    const scopeKey = normalizeScopeKey(routing?.scopeKey);
+    const globalRollout = await transitions.ensureGlobalBootstrapped();
+    const globalChampion = await transitions.loadSingleCompatibleRevision(globalRollout.championId);
 
     if (routing?.revisionId !== undefined) {
-      const explicit = await loadCompatibleRevision(routing.revisionId);
-      const role: RsiRunRole = explicit.id === rollout.canaryId ? "canary" : "champion";
-      return { revision: explicit, role };
+      const { revision, effectiveConfig } = await transitions.resolveEffectiveRevision(
+        routing.revisionId,
+        globalChampion.config,
+      );
+
+      if (
+        scopeKey !== undefined &&
+        revision.scopeKey !== undefined &&
+        revision.scopeKey !== scopeKey
+      ) {
+        throw new RsiNotFoundError(
+          `Revision "${routing.revisionId}" not found for agent "${harness.id}" and scope "${scopeKey}".`,
+        );
+      }
+
+      let activeRollout = globalRollout;
+
+      if (revision.scopeKey !== undefined) {
+        activeRollout = (await store.getRollout(harness.id, revision.scopeKey)) ?? globalRollout;
+      }
+
+      const role: RsiRunRole = revision.id === activeRollout.canaryId ? "canary" : "champion";
+      const effectiveLayer: RsiEffectiveLayer =
+        revision.scopeKey !== undefined ? "scope" : "global";
+      return { revision, role, effectiveLayer, effectiveConfig };
     }
 
-    const routingKey = routing?.sessionId ?? routing?.scopeKey ?? idGenerator();
-    const selected = selectRolloutTarget(rollout, routingKey);
-    const revision = await loadCompatibleRevision(selected.revisionId);
-    return { revision, role: selected.role };
+    const routingKey = routing?.sessionId ?? scopeKey ?? idGenerator();
+
+    if (scopeKey !== undefined) {
+      const scopedRollout = await store.getRollout(harness.id, scopeKey);
+
+      if (scopedRollout !== undefined) {
+        const selected = selectRolloutTarget(scopedRollout, routingKey);
+
+        if (selected.role === "canary") {
+          const { revision, effectiveConfig } = await transitions.resolveEffectiveRevision(
+            selected.revisionId,
+            globalChampion.config,
+          );
+          const effectiveLayer: RsiEffectiveLayer =
+            revision.scopeKey !== undefined ? "scope" : "global";
+          return { revision, role: "canary", effectiveLayer, effectiveConfig };
+        }
+
+        const liveChampionId = await transitions.resolveLiveChampionId(
+          scopedRollout,
+          globalRollout,
+        );
+        const { revision, effectiveConfig } = await transitions.resolveEffectiveRevision(
+          liveChampionId,
+          globalChampion.config,
+        );
+        const effectiveLayer: RsiEffectiveLayer =
+          revision.scopeKey !== undefined ? "scope" : "global";
+        return { revision, role: "champion", effectiveLayer, effectiveConfig };
+      }
+    }
+
+    const selected = selectRolloutTarget(globalRollout, routingKey);
+    const { revision, effectiveConfig } = await transitions.resolveEffectiveRevision(
+      selected.revisionId,
+      globalChampion.config,
+    );
+    return { revision, role: selected.role, effectiveLayer: "global", effectiveConfig };
   };
 
   const buildObservedAgent = (input: {
     readonly revision: HarnessRevision;
+    readonly effectiveConfig: HarnessConfig;
     readonly role: RsiRunRole;
     readonly runIdOverride?: string | undefined;
     readonly sessionId?: string | undefined;
     readonly scopeKey?: string | undefined;
   }): Agent<Output, Models[keyof Models], ContextDocument> => {
-    const modelKey = input.revision.config.model ?? harness.initialConfig.model ?? "default";
+    const modelKey = input.effectiveConfig.model ?? harness.initialConfig.model ?? "default";
     const observer = createRsiObserver({
       agentId: harness.id,
       revisionId: input.revision.id,
@@ -327,239 +257,66 @@ export function createRsi<
       scopeKey: input.scopeKey,
       store,
       redactor,
+      maxToolTraceLength: coach.maxToolTraceLength,
       estimateCost: coach.estimateCost,
       now,
       idGenerator,
     });
 
-    return harness.buildAgent(input.revision.config, {
+    return harness.buildAgent(input.effectiveConfig, {
       observability: {
         observers: { rsi: observer },
       },
     });
   };
 
-  const transitionPromoteToActive = async (
-    rollout: RolloutState,
-    revisionId: string,
-    optionsInternal?: { readonly allowEvaluating?: boolean | undefined },
-  ): Promise<RolloutState> => {
-    const target = await store.getRevision(revisionId);
-
-    if (target === undefined || target.agentId !== harness.id) {
-      throw new RsiNotFoundError(`Revision "${revisionId}" not found for agent "${harness.id}".`);
-    }
-
-    const allowedStatuses = new Set<HarnessRevision["status"]>([
-      "pending_approval",
-      "canary",
-      "superseded",
-      "active",
-    ]);
-
-    if (optionsInternal?.allowEvaluating === true) {
-      allowedStatuses.add("evaluating");
-    }
-
-    if (!allowedStatuses.has(target.status)) {
-      throw new RsiStateError(
-        `Cannot promote revision "${revisionId}" in status "${target.status}".`,
-      );
-    }
-
-    const timestamp = now();
-    const iso = timestamp.toISOString();
-
-    if (rollout.championId !== revisionId) {
-      await store.updateRevisionStatus(rollout.championId, "superseded", { updatedAt: iso });
-    }
-
-    if (rollout.canaryId !== undefined && rollout.canaryId !== revisionId) {
-      await store.updateRevisionStatus(rollout.canaryId, "superseded", { updatedAt: iso });
-    }
-
-    await store.updateRevisionStatus(revisionId, "active", { updatedAt: iso });
-
-    const cooldownMs = options.budgets?.cooldownAfterPromotionMs;
-    const cooldownUntil =
-      cooldownMs !== undefined && cooldownMs > 0
-        ? new Date(timestamp.getTime() + cooldownMs).toISOString()
-        : undefined;
-
-    const nextRollout: RolloutState = {
-      agentId: harness.id,
-      championId: revisionId,
-      canaryId: undefined,
-      canaryWeight: 0,
-      stageIndex: 0,
-      stageStartedAt: undefined,
-      paused: rollout.paused,
-      cooldownUntil,
-      updatedAt: iso,
-    };
-    await store.putRollout(nextRollout);
-    return nextRollout;
-  };
-
-  const startCanaryRollout = async (
-    rollout: RolloutState,
-    revisionId: string,
-    optionsInternal?: { readonly allowEvaluating?: boolean | undefined },
-  ): Promise<RolloutState> => {
-    const firstWeight = canaryStages[0] ?? 0.1;
-
-    if (firstWeight >= 1) {
-      return transitionPromoteToActive(rollout, revisionId, optionsInternal);
-    }
-
-    const iso = now().toISOString();
-
-    if (rollout.canaryId !== undefined && rollout.canaryId !== revisionId) {
-      await store.updateRevisionStatus(rollout.canaryId, "superseded", { updatedAt: iso });
-    }
-
-    await store.updateRevisionStatus(revisionId, "canary", { updatedAt: iso });
-    const nextRollout: RolloutState = {
-      agentId: harness.id,
-      championId: rollout.championId,
-      canaryId: revisionId,
-      canaryWeight: firstWeight,
-      stageIndex: 0,
-      stageStartedAt: iso,
-      paused: rollout.paused,
-      cooldownUntil: rollout.cooldownUntil,
-      updatedAt: iso,
-    };
-    await store.putRollout(nextRollout);
-    return nextRollout;
-  };
-
-  const applyRollback = async (input: {
-    readonly rollout: RolloutState;
-    readonly targetRevisionId?: string | undefined;
-    readonly reason?: string | undefined;
-  }): Promise<RolloutState> => {
-    const timestamp = now();
-    const iso = timestamp.toISOString();
-    const cooldownMs = options.budgets?.cooldownAfterRollbackMs;
-    const cooldownUntil =
-      cooldownMs !== undefined && cooldownMs > 0
-        ? new Date(timestamp.getTime() + cooldownMs).toISOString()
-        : undefined;
-
-    if (input.rollout.canaryId !== undefined && input.targetRevisionId === undefined) {
-      await store.updateRevisionStatus(input.rollout.canaryId, "rolled_back", {
-        rejectionReason: input.reason ?? "Canary rolled back.",
-        updatedAt: iso,
-      });
-      const nextRollout: RolloutState = {
-        agentId: harness.id,
-        championId: input.rollout.championId,
-        canaryId: undefined,
-        canaryWeight: 0,
-        stageIndex: 0,
-        stageStartedAt: undefined,
-        paused: input.rollout.paused,
-        cooldownUntil,
-        updatedAt: iso,
-      };
-      await store.putRollout(nextRollout);
-      return nextRollout;
-    }
-
-    const champion = await store.getRevision(input.rollout.championId);
-
-    if (champion === undefined || champion.agentId !== harness.id) {
-      throw new RsiNotFoundError(`Active champion "${input.rollout.championId}" not found.`);
-    }
-
-    const targetId = input.targetRevisionId ?? champion.parentId;
-
-    if (targetId === undefined) {
-      throw new RsiStateError(`Champion "${champion.id}" has no parent revision to roll back to.`);
-    }
-
-    if (targetId === champion.id) {
-      throw new RsiStateError(`Cannot roll back champion "${champion.id}" to itself.`);
-    }
-
-    const target = await store.getRevision(targetId);
-
-    if (target === undefined || target.agentId !== harness.id) {
-      throw new RsiNotFoundError(`Rollback target revision "${targetId}" not found.`);
-    }
-
-    if (
-      target.status === "rejected" ||
-      target.status === "candidate" ||
-      target.status === "evaluating"
-    ) {
-      throw new RsiStateError(
-        `Cannot roll back to revision "${target.id}" in status "${target.status}".`,
-      );
-    }
-
-    await store.updateRevisionStatus(champion.id, "rolled_back", {
-      rejectionReason: input.reason ?? "Champion rolled back.",
-      updatedAt: iso,
-    });
-
-    if (input.rollout.canaryId !== undefined) {
-      await store.updateRevisionStatus(input.rollout.canaryId, "rolled_back", {
-        rejectionReason: input.reason ?? "Canary aborted during champion rollback.",
-        updatedAt: iso,
-      });
-    }
-
-    await store.updateRevisionStatus(target.id, "active", { updatedAt: iso });
-    const nextRollout: RolloutState = {
-      agentId: harness.id,
-      championId: target.id,
-      canaryId: undefined,
-      canaryWeight: 0,
-      stageIndex: 0,
-      stageStartedAt: undefined,
-      paused: input.rollout.paused,
-      cooldownUntil,
-      updatedAt: iso,
-    };
-    await store.putRollout(nextRollout);
-    return nextRollout;
-  };
-
   return {
     agentId: harness.id,
     store,
 
-    bootstrap(): Promise<RolloutState> {
-      return ensureBootstrapped();
+    async bootstrap(bootstrapOptions?: {
+      readonly scopeKey?: string | undefined;
+    }): Promise<RolloutState> {
+      const scopeKey = normalizeScopeKey(bootstrapOptions?.scopeKey);
+
+      if (scopeKey === undefined) {
+        return transitions.ensureGlobalBootstrapped();
+      }
+
+      return transitions.withRolloutLock(scopeKey, () =>
+        transitions.ensureScopeRolloutUnlocked(scopeKey),
+      );
     },
 
     resolveRevision,
 
     async resolveAgent(routing) {
-      const { revision, role } = await resolveRevision(routing);
+      const normalizedScope = normalizeScopeKey(routing?.scopeKey);
+      const { revision, role, effectiveLayer, effectiveConfig } = await resolveRevision(routing);
       const agent = buildObservedAgent({
         revision,
+        effectiveConfig,
         role,
         sessionId: routing?.sessionId,
-        scopeKey: routing?.scopeKey,
+        scopeKey: normalizedScope,
       });
-      return { agent, revision, role };
+      return { agent, revision, role, effectiveLayer, effectiveConfig };
     },
 
     async generate(runOptions): Promise<RsiGenerateOutcome<Output>> {
       const sessionId = extractSessionId(runOptions);
-      const { revision, role } = await resolveRevision({
+      const scopeKey = normalizeScopeKey(runOptions.scopeKey);
+      const { revision, role, effectiveLayer, effectiveConfig } = await resolveRevision({
         sessionId,
-        scopeKey: runOptions.scopeKey,
+        scopeKey,
         revisionId: runOptions.revisionId,
       });
       const agent = buildObservedAgent({
         revision,
+        effectiveConfig,
         role,
         sessionId,
-        scopeKey: runOptions.scopeKey,
+        scopeKey,
       });
       const outcome = await agent.generate(extractAgentRunOptions(runOptions, revision.id));
       return {
@@ -568,24 +325,28 @@ export function createRsi<
           runId: outcome.runId,
           revisionId: revision.id,
           role,
+          scopeKey,
+          effectiveLayer,
         },
       };
     },
 
     async stream(runOptions): Promise<RsiStreamResult<Output>> {
       const sessionId = extractSessionId(runOptions);
-      const { revision, role } = await resolveRevision({
+      const scopeKey = normalizeScopeKey(runOptions.scopeKey);
+      const { revision, role, effectiveLayer, effectiveConfig } = await resolveRevision({
         sessionId,
-        scopeKey: runOptions.scopeKey,
+        scopeKey,
         revisionId: runOptions.revisionId,
       });
       const streamRunId = idGenerator();
       const agent = buildObservedAgent({
         revision,
+        effectiveConfig,
         role,
         runIdOverride: streamRunId,
         sessionId,
-        scopeKey: runOptions.scopeKey,
+        scopeKey,
       });
       const stream = agent.stream(extractAgentRunOptions(runOptions, revision.id));
       return {
@@ -594,6 +355,8 @@ export function createRsi<
           runId: streamRunId,
           revisionId: revision.id,
           role,
+          scopeKey,
+          effectiveLayer,
         },
       };
     },
@@ -649,469 +412,42 @@ export function createRsi<
       return signal;
     },
 
-    async evolve(): Promise<RsiCycleRecord> {
-      const startedAt = now();
-      const startedIso = startedAt.toISOString();
-      const lockKey = `evolve:${harness.id}`;
-      const lockOwner = `rsi-worker:${idGenerator()}`;
-      const lockTtlMs = options.budgets?.lockTtlMs ?? DEFAULT_LOCK_TTL_MS;
-      const lease = await store.acquireLock(lockKey, lockOwner, lockTtlMs, startedAt);
-
-      const makeCycle = (
-        championRevisionId: string,
-        status: RsiCycleRecord["status"],
-        reason: string,
-        extra?: {
-          readonly candidateRevisionId?: string | undefined;
-          readonly inspectedRunIds?: readonly string[] | undefined;
-          readonly coachUsage?: RsiCycleRecord["coachUsage"];
-        },
-      ): RsiCycleRecord => ({
-        id: `cyc_${idGenerator()}`,
-        agentId: harness.id,
-        championRevisionId,
-        candidateRevisionId: extra?.candidateRevisionId,
-        status,
-        reason,
-        inspectedRunIds: extra?.inspectedRunIds ?? [],
-        coachUsage: extra?.coachUsage,
-        createdAt: startedIso,
-        completedAt: now().toISOString(),
+    evolve(evolveOptions?: { readonly scopeKey?: string | undefined }): Promise<RsiCycleRecord> {
+      return executeEvolutionCycle({
+        scopeKey: evolveOptions?.scopeKey,
+        harness,
+        store,
+        coach,
+        evals,
+        rolloutMode,
+        budgets: options.budgets,
+        negativeFeedbackThreshold,
+        baselineCache,
+        transitions,
+        now,
+        idGenerator,
       });
-
-      const recordExecutedCycle = async (
-        championRevisionId: string,
-        status: Exclude<RsiCycleRecord["status"], "skipped">,
-        reason: string,
-        extra?: {
-          readonly candidateRevisionId?: string | undefined;
-          readonly inspectedRunIds?: readonly string[] | undefined;
-          readonly coachUsage?: RsiCycleRecord["coachUsage"];
-        },
-      ): Promise<RsiCycleRecord> => {
-        const cycle = makeCycle(championRevisionId, status, reason, extra);
-        await store.putCycle(cycle);
-        return cycle;
-      };
-
-      if (lease === undefined) {
-        const currentRollout = await store.getRollout(harness.id);
-        return makeCycle(
-          currentRollout?.championId ?? "unbootstrapped",
-          "skipped",
-          "Another evolution worker currently holds the lease lock.",
-        );
-      }
-
-      let lockReleased = false;
-      let leaseLost = false;
-      let leaseExpiresAt = lease.expiresAt;
-      let inFlightRenewal: Promise<void> | undefined;
-      const renewIntervalMs = Math.min(
-        Math.max(10, Math.floor(lockTtlMs / 3)),
-        Math.max(1, Math.floor(lockTtlMs / 2)),
-      );
-      const renewTimer = setInterval(() => {
-        if (lockReleased || leaseLost || inFlightRenewal !== undefined) return;
-
-        inFlightRenewal = Promise.resolve()
-          .then(() => store.acquireLock(lockKey, lockOwner, lockTtlMs, now()))
-          .then((renewed) => {
-            if (renewed === undefined) {
-              leaseLost = true;
-              clearInterval(renewTimer);
-            } else {
-              leaseExpiresAt = renewed.expiresAt;
-            }
-          })
-          .catch(() => undefined)
-          .finally(() => {
-            inFlightRenewal = undefined;
-          });
-      }, renewIntervalMs);
-
-      if (typeof renewTimer.unref === "function") {
-        renewTimer.unref();
-      }
-
-      try {
-        const rollout = await ensureBootstrapped();
-
-        if (rollout.paused) {
-          return makeCycle(
-            rollout.championId,
-            "skipped",
-            "RSI evolution is paused for this agent.",
-          );
-        }
-
-        if (rollout.canaryId !== undefined) {
-          return makeCycle(
-            rollout.championId,
-            "skipped",
-            `Canary revision "${rollout.canaryId}" is still active; resolve rollout before evolving.`,
-          );
-        }
-
-        if (rollout.cooldownUntil !== undefined && rollout.cooldownUntil > startedIso) {
-          return makeCycle(
-            rollout.championId,
-            "skipped",
-            `Evolution is in cooldown until ${rollout.cooldownUntil}.`,
-          );
-        }
-
-        const allRevisions = await store.listRevisions(harness.id, 100);
-        const existingPending = allRevisions.find(
-          (rev) => rev.status === "pending_approval" && rev.parentId === rollout.championId,
-        );
-
-        if (existingPending !== undefined) {
-          return makeCycle(
-            rollout.championId,
-            "skipped",
-            `Candidate "${existingPending.id}" is already pending approval for champion "${rollout.championId}".`,
-          );
-        }
-
-        if (options.budgets?.maxCyclesPerDay !== undefined) {
-          const sinceDay = new Date(startedAt.getTime() - DAY_MS).toISOString();
-          const recentCycles = await store.listCycles(harness.id, {
-            since: sinceDay,
-            limit: options.budgets.maxCyclesPerDay + 1,
-          });
-          const executedCount = recentCycles.filter((cycle) => cycle.status !== "skipped").length;
-
-          if (executedCount >= options.budgets.maxCyclesPerDay) {
-            return makeCycle(
-              rollout.championId,
-              "skipped",
-              `Daily evolution budget reached (${executedCount}/${options.budgets.maxCyclesPerDay}).`,
-            );
-          }
-        }
-
-        const champion = await loadCompatibleRevision(rollout.championId);
-        const recentRuns = await store.listRuns({
-          agentId: harness.id,
-          revisionId: champion.id,
-          limit: (coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE) * 4,
-        });
-        const runIds = recentRuns.map((run) => run.runId);
-        const signals =
-          runIds.length === 0
-            ? []
-            : await store.listSignals({
-                agentId: harness.id,
-                revisionId: champion.id,
-                runIds,
-              });
-        const { failingRuns, signalsByRunId } = triageFailingRuns(recentRuns, signals, {
-          negativeFeedbackThreshold,
-          maxRuns: coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE,
-        });
-        const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
-
-        if (failingRuns.length < minFailedRuns) {
-          return makeCycle(
-            champion.id,
-            "skipped",
-            `Only ${failingRuns.length}/${minFailedRuns} failing runs accumulated for champion "${champion.id}".`,
-            { inspectedRunIds: failingRuns.map((run) => run.runId) },
-          );
-        }
-
-        const rejectedHistory = allRevisions
-          .filter((rev) => rev.status === "rejected" || rev.status === "rolled_back")
-          .slice(0, coach.maxRejectedHistory ?? DEFAULT_MAX_REJECTED_HISTORY);
-
-        const inspectedRunIds = failingRuns.map((run) => run.runId);
-        const { proposal, usage } = await proposeHarnessPatch(coach, {
-          agentId: harness.id,
-          champion,
-          bounds: harness.describeBounds(),
-          failingRuns,
-          signalsByRunId,
-          rejectedHistory,
-        });
-
-        if (
-          options.budgets?.maxCoachTokensPerCycle !== undefined &&
-          usage !== undefined &&
-          usage.totalTokens > options.budgets.maxCoachTokensPerCycle
-        ) {
-          return await recordExecutedCycle(
-            champion.id,
-            "error",
-            `Coach token usage (${usage.totalTokens}) exceeded maxCoachTokensPerCycle (${options.budgets.maxCoachTokensPerCycle}).`,
-            { inspectedRunIds, coachUsage: usage },
-          );
-        }
-
-        const candidateId = `rev_${idGenerator()}`;
-        const candidateCreatedAt = now().toISOString();
-        let nextConfig: HarnessRevision["config"];
-
-        try {
-          nextConfig = harness.applyPatch(champion.config, proposal.patch);
-        } catch (error) {
-          const reason =
-            error instanceof RsiBoundsError
-              ? `${error.message} ${error.issues.join(" ")}`
-              : String(error);
-          const invalidRevision: HarnessRevision = {
-            id: candidateId,
-            agentId: harness.id,
-            parentId: champion.id,
-            skeletonHash: harness.skeletonHash,
-            config: champion.config,
-            patch: proposal.patch,
-            rationale: proposal.rationale,
-            diagnosis: proposal.diagnosis,
-            evidenceRunIds: inspectedRunIds,
-            status: "rejected",
-            rejectionReason: reason,
-            createdAt: candidateCreatedAt,
-            updatedAt: candidateCreatedAt,
-          };
-          await store.putRevision(invalidRevision);
-          return await recordExecutedCycle(champion.id, "proposed_invalid", reason, {
-            candidateRevisionId: candidateId,
-            inspectedRunIds,
-            coachUsage: usage,
-          });
-        }
-
-        const diffs = harness.diff(champion.config, nextConfig);
-
-        if (diffs.length === 0) {
-          return makeCycle(
-            champion.id,
-            "skipped",
-            "Coach proposed a no-op patch identical to the active champion.",
-            { inspectedRunIds, coachUsage: usage },
-          );
-        }
-
-        const candidateRevision: HarnessRevision = {
-          id: candidateId,
-          agentId: harness.id,
-          parentId: champion.id,
-          skeletonHash: harness.skeletonHash,
-          config: nextConfig,
-          patch: proposal.patch,
-          rationale: proposal.rationale,
-          diagnosis: proposal.diagnosis,
-          evidenceRunIds: inspectedRunIds,
-          status: "evaluating",
-          createdAt: candidateCreatedAt,
-          updatedAt: candidateCreatedAt,
-        };
-        await store.putRevision(candidateRevision);
-
-        let receipt;
-
-        try {
-          receipt = await evaluateCandidateRevision({
-            harness,
-            baseline: champion,
-            candidate: candidateRevision,
-            evals,
-            baselineCache,
-            now,
-            idGenerator,
-          });
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
-          await store.updateRevisionStatus(candidateId, "rejected", {
-            rejectionReason: `Evaluation error: ${reason}`,
-            updatedAt: now().toISOString(),
-          });
-          return await recordExecutedCycle(
-            champion.id,
-            "error",
-            `Evaluation failed with error: ${reason}`,
-            {
-              candidateRevisionId: candidateId,
-              inspectedRunIds,
-              coachUsage: usage,
-            },
-          );
-        }
-
-        await store.putEvalReceipt(receipt);
-
-        if (receipt.verdict === "failed") {
-          const reason = receipt.reasons.join(" ");
-          await store.updateRevisionStatus(candidateId, "rejected", {
-            rejectionReason: reason,
-            updatedAt: now().toISOString(),
-          });
-          return await recordExecutedCycle(champion.id, "gate_failed", reason, {
-            candidateRevisionId: candidateId,
-            inspectedRunIds,
-            coachUsage: usage,
-          });
-        }
-
-        await inFlightRenewal;
-
-        if (!leaseLost) {
-          const checkNow = now();
-
-          if (checkNow.toISOString() >= leaseExpiresAt) {
-            leaseLost = true;
-          } else {
-            try {
-              const verified = await store.acquireLock(lockKey, lockOwner, lockTtlMs, checkNow);
-
-              if (verified === undefined) {
-                leaseLost = true;
-              } else {
-                leaseExpiresAt = verified.expiresAt;
-              }
-            } catch {
-              leaseLost = true;
-            }
-          }
-        }
-
-        if (leaseLost) {
-          await store.updateRevisionStatus(candidateId, "pending_approval", {
-            updatedAt: now().toISOString(),
-          });
-          return await recordExecutedCycle(
-            champion.id,
-            "pending_approval",
-            "Candidate passed eval gate, parked for manual approval because the evolve lease was lost before rollout.",
-            {
-              candidateRevisionId: candidateId,
-              inspectedRunIds,
-              coachUsage: usage,
-            },
-          );
-        }
-
-        let committedTransition:
-          | {
-              readonly status: Exclude<RsiCycleRecord["status"], "skipped">;
-              readonly reason: string;
-            }
-          | undefined;
-
-        try {
-          committedTransition = await withRolloutLock(async () => {
-            const freshRollout = await ensureBootstrappedUnlocked();
-            const rolloutChanged =
-              freshRollout.paused ||
-              freshRollout.championId !== champion.id ||
-              freshRollout.canaryId !== undefined;
-
-            if (rolloutMode === "manual" || leaseLost || rolloutChanged) {
-              await store.updateRevisionStatus(candidateId, "pending_approval", {
-                updatedAt: now().toISOString(),
-              });
-              let reason = "Candidate passed eval gate and is awaiting approval.";
-
-              if (leaseLost) {
-                reason =
-                  "Candidate passed eval gate, parked for manual approval because the evolve lease was lost before rollout.";
-              } else if (rolloutChanged) {
-                reason =
-                  "Candidate passed eval gate, parked for manual approval because rollout state changed concurrently.";
-              }
-
-              committedTransition = { status: "pending_approval", reason };
-              return committedTransition;
-            }
-
-            if (rolloutMode === "canary") {
-              const updatedRollout = await startCanaryRollout(freshRollout, candidateId, {
-                allowEvaluating: true,
-              });
-              const status =
-                updatedRollout.championId === candidateId ? "promoted" : "canary_started";
-              const reason =
-                status === "promoted"
-                  ? "Candidate passed eval gate and was promoted to active."
-                  : `Candidate passed eval gate and started canary rollout at ${(updatedRollout.canaryWeight * 100).toFixed(0)}%.`;
-              committedTransition = { status, reason };
-              return committedTransition;
-            }
-
-            await transitionPromoteToActive(freshRollout, candidateId, { allowEvaluating: true });
-            committedTransition = {
-              status: "promoted",
-              reason: "Candidate passed eval gate and was auto-promoted to active.",
-            };
-            return committedTransition;
-          });
-        } catch (error) {
-          if (committedTransition === undefined) {
-            if (error instanceof RsiLockError) {
-              await store.updateRevisionStatus(candidateId, "pending_approval", {
-                updatedAt: now().toISOString(),
-              });
-              return await recordExecutedCycle(
-                champion.id,
-                "pending_approval",
-                "Candidate passed eval gate, parked for manual approval because rollout lock was held by another process.",
-                {
-                  candidateRevisionId: candidateId,
-                  inspectedRunIds,
-                  coachUsage: usage,
-                },
-              );
-            }
-
-            const reason = error instanceof Error ? error.message : String(error);
-            await store.updateRevisionStatus(candidateId, "rejected", {
-              rejectionReason: `Rollout transition error: ${reason}`,
-              updatedAt: now().toISOString(),
-            });
-            return await recordExecutedCycle(
-              champion.id,
-              "error",
-              `Rollout transition failed: ${reason}`,
-              {
-                candidateRevisionId: candidateId,
-                inspectedRunIds,
-                coachUsage: usage,
-              },
-            );
-          }
-        }
-
-        return await recordExecutedCycle(
-          champion.id,
-          committedTransition.status,
-          committedTransition.reason,
-          {
-            candidateRevisionId: candidateId,
-            inspectedRunIds,
-            coachUsage: usage,
-          },
-        );
-      } finally {
-        lockReleased = true;
-        clearInterval(renewTimer);
-        await inFlightRenewal;
-        await store.releaseLock(lockKey, lockOwner);
-      }
     },
 
-    async checkRollouts(): Promise<RolloutCheckResult> {
-      return withRolloutLock(async () => {
+    async checkRollouts(checkOptions?: {
+      readonly scopeKey?: string | undefined;
+    }): Promise<RolloutCheckResult> {
+      const scopeKey = normalizeScopeKey(checkOptions?.scopeKey);
+      return transitions.withRolloutLock(scopeKey, async () => {
         const currentTime = now();
-        const rollout = await ensureBootstrappedUnlocked();
+        const rollout =
+          scopeKey === undefined
+            ? await transitions.ensureGlobalBootstrappedUnlocked()
+            : await store.getRollout(harness.id, scopeKey);
 
-        if (rollout.canaryId === undefined) {
+        if (rollout === undefined || rollout.canaryId === undefined) {
           return { action: "noop", reason: "No active canary rollout." };
         }
 
         const canaryRuns = await store.listRuns({
           agentId: harness.id,
           revisionId: rollout.canaryId,
+          scopeKey,
           since: rollout.stageStartedAt,
           limit: 1_000,
         });
@@ -1126,6 +462,7 @@ export function createRsi<
         const championRuns = await store.listRuns({
           agentId: harness.id,
           revisionId: rollout.championId,
+          scopeKey,
           limit: 1_000,
         });
         const championSignals =
@@ -1164,7 +501,7 @@ export function createRsi<
         }
 
         if (decision.action === "rolled_back") {
-          await applyRollback({
+          await transitions.applyRollback({
             rollout,
             reason: decision.reasons.join(" "),
           });
@@ -1172,7 +509,7 @@ export function createRsi<
         }
 
         if (decision.action === "promoted") {
-          await transitionPromoteToActive(rollout, decision.revisionId);
+          await transitions.transitionPromoteToActive(rollout, decision.revisionId);
           return decision;
         }
 
@@ -1188,8 +525,78 @@ export function createRsi<
       });
     },
 
-    listRevisions(limit?: number): Promise<readonly HarnessRevision[]> {
-      return store.listRevisions(harness.id, limit);
+    async replayRuns(
+      runIds: readonly string[],
+      replayOptions?: {
+        readonly revisionId?: string | undefined;
+        readonly scopeKey?: string | undefined;
+        readonly stub?: RsiToolStubOptions | undefined;
+      },
+    ): Promise<readonly RsiReplayRunResult[]> {
+      const normalizedScope = normalizeScopeKey(replayOptions?.scopeKey);
+      const globalRollout = await transitions.ensureGlobalBootstrapped();
+      const globalChampion = await transitions.loadSingleCompatibleRevision(
+        globalRollout.championId,
+      );
+
+      let targetRevisionId: string;
+
+      if (replayOptions?.revisionId !== undefined) {
+        targetRevisionId = replayOptions.revisionId;
+      } else if (normalizedScope !== undefined) {
+        const scopedRollout = await store.getRollout(harness.id, normalizedScope);
+        targetRevisionId = await transitions.resolveLiveChampionId(scopedRollout, globalRollout);
+      } else {
+        targetRevisionId = globalRollout.championId;
+      }
+
+      const { revision, effectiveConfig } = await transitions.resolveEffectiveRevision(
+        targetRevisionId,
+        globalChampion.config,
+      );
+
+      if (
+        normalizedScope !== undefined &&
+        revision.scopeKey !== undefined &&
+        revision.scopeKey !== normalizedScope
+      ) {
+        throw new RsiNotFoundError(
+          `Revision "${targetRevisionId}" not found for agent "${harness.id}" and scope "${normalizedScope}".`,
+        );
+      }
+
+      const stubOptions = replayOptions?.stub ?? evals.replay?.stub;
+      const results: RsiReplayRunResult[] = [];
+
+      for (const runId of runIds) {
+        const run = await store.getRun(runId);
+
+        if (
+          run === undefined ||
+          run.agentId !== harness.id ||
+          (normalizedScope !== undefined && run.scopeKey !== normalizedScope)
+        ) {
+          throw new RsiNotFoundError(`Run "${runId}" not found for agent "${harness.id}".`);
+        }
+
+        const result = await replayRecordedRun({
+          harness,
+          config: effectiveConfig,
+          run,
+          stub: stubOptions,
+        });
+        results.push({
+          originalRunId: runId,
+          revisionId: revision.id,
+          result,
+        });
+      }
+
+      return results;
+    },
+
+    listRevisions(limit?: number, filter?: ListScopeFilter): Promise<readonly HarnessRevision[]> {
+      return store.listRevisions(harness.id, limit, filter);
     },
 
     async getRevision(revisionId: string): Promise<HarnessRevision | undefined> {
@@ -1197,8 +604,223 @@ export function createRsi<
       return rev !== undefined && rev.agentId === harness.id ? rev : undefined;
     },
 
-    getRollout(): Promise<RolloutState> {
-      return ensureBootstrapped();
+    async getRollout(rolloutOptions?: {
+      readonly scopeKey?: string | undefined;
+    }): Promise<RolloutState> {
+      const scopeKey = normalizeScopeKey(rolloutOptions?.scopeKey);
+
+      if (scopeKey === undefined) {
+        return transitions.ensureGlobalBootstrapped();
+      }
+
+      const scoped = await store.getRollout(harness.id, scopeKey);
+
+      if (scoped !== undefined) {
+        return scoped;
+      }
+
+      const globalRollout = await transitions.ensureGlobalBootstrapped();
+      return {
+        ...globalRollout,
+        scopeKey,
+      };
+    },
+
+    async listRollouts(): Promise<readonly RolloutState[]> {
+      await transitions.ensureGlobalBootstrapped();
+      return store.listRollouts(harness.id);
+    },
+
+    async setScopeOverride(
+      scopeKeyInput: string,
+      patch: HarnessPatch,
+      overrideOptions?: {
+        readonly rationale?: string | undefined;
+        readonly evaluate?: boolean | undefined;
+        readonly directPromote?: boolean | undefined;
+      },
+    ): Promise<HarnessRevision> {
+      const scopeKey = requireScopeKey(scopeKeyInput);
+      const shouldEvaluate = overrideOptions?.evaluate ?? false;
+
+      if (!shouldEvaluate) {
+        return transitions.withRolloutLock(scopeKey, async () => {
+          const globalRollout = await transitions.ensureGlobalBootstrapped();
+          const globalChampion = await transitions.loadSingleCompatibleRevision(
+            globalRollout.championId,
+          );
+          const existingScoped = await store.getRollout(harness.id, scopeKey);
+
+          if (existingScoped?.canaryId !== undefined) {
+            throw new RsiStateError(
+              `Cannot set scope override for "${scopeKey}" while canary "${existingScoped.canaryId}" is active.`,
+            );
+          }
+
+          const baselineId = await transitions.resolveLiveChampionId(existingScoped, globalRollout);
+          const { revision: baselineRevision, effectiveConfig: baselineConfig } =
+            await transitions.resolveEffectiveRevision(baselineId, globalChampion.config);
+          const nextConfig = harness.applyPatch(baselineConfig, patch);
+          const overridePatch = computeHarnessOverridePatch(globalChampion.config, nextConfig);
+          const timestamp = now().toISOString();
+          const candidateId = `rev_${idGenerator()}`;
+          const candidate: HarnessRevision = {
+            id: candidateId,
+            agentId: harness.id,
+            scopeKey,
+            baseGlobalRevisionId: globalChampion.id,
+            parentId: baselineRevision.id,
+            skeletonHash: harness.skeletonHash,
+            config: nextConfig,
+            overridePatch,
+            patch,
+            rationale: overrideOptions?.rationale ?? `Scoped override for "${scopeKey}".`,
+            evidenceRunIds: [],
+            status: "pending_approval",
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          };
+          await store.putRevision(candidate);
+
+          if (overrideOptions?.directPromote === false) {
+            return candidate;
+          }
+
+          const rollout =
+            existingScoped ?? (await transitions.ensureScopeRolloutUnlocked(scopeKey));
+          await transitions.transitionPromoteToActive(rollout, candidateId);
+          return (await store.getRevision(candidateId))!;
+        });
+      }
+
+      const globalRollout = await transitions.ensureGlobalBootstrapped();
+      const globalChampion = await transitions.loadSingleCompatibleRevision(
+        globalRollout.championId,
+      );
+      const existingScoped = await store.getRollout(harness.id, scopeKey);
+
+      if (existingScoped?.canaryId !== undefined) {
+        throw new RsiStateError(
+          `Cannot set scope override for "${scopeKey}" while canary "${existingScoped.canaryId}" is active.`,
+        );
+      }
+
+      const baselineId = await transitions.resolveLiveChampionId(existingScoped, globalRollout);
+      const { revision: baselineRevision, effectiveConfig: baselineConfig } =
+        await transitions.resolveEffectiveRevision(baselineId, globalChampion.config);
+      const nextConfig = harness.applyPatch(baselineConfig, patch);
+      const overridePatch = computeHarnessOverridePatch(globalChampion.config, nextConfig);
+      const timestamp = now().toISOString();
+      const candidateId = `rev_${idGenerator()}`;
+      const candidate: HarnessRevision = {
+        id: candidateId,
+        agentId: harness.id,
+        scopeKey,
+        baseGlobalRevisionId: globalChampion.id,
+        parentId: baselineRevision.id,
+        skeletonHash: harness.skeletonHash,
+        config: nextConfig,
+        overridePatch,
+        patch,
+        rationale: overrideOptions?.rationale ?? `Scoped override for "${scopeKey}".`,
+        evidenceRunIds: [],
+        status: "evaluating",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      await store.putRevision(candidate);
+
+      let receipt;
+
+      try {
+        receipt = await evaluateCandidateRevision({
+          harness,
+          baseline: baselineRevision,
+          baselineConfig,
+          candidate,
+          candidateConfig: nextConfig,
+          evals,
+          baselineCache,
+          now,
+          idGenerator,
+        });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        await store.updateRevisionStatus(candidateId, "rejected", {
+          rejectionReason: `Evaluation error: ${reason}`,
+          updatedAt: now().toISOString(),
+        });
+        throw error;
+      }
+
+      await store.putEvalReceipt(receipt);
+
+      if (receipt.verdict === "failed") {
+        const reason = receipt.reasons.join(" ");
+        await store.updateRevisionStatus(candidateId, "rejected", {
+          rejectionReason: reason,
+          updatedAt: now().toISOString(),
+        });
+        return (await store.getRevision(candidateId))!;
+      }
+
+      return transitions.withRolloutLock(scopeKey, async () => {
+        const freshGlobal = await transitions.ensureGlobalBootstrapped();
+        const freshScoped = await store.getRollout(harness.id, scopeKey);
+        const freshBaselineId = await transitions.resolveLiveChampionId(freshScoped, freshGlobal);
+        const stateChanged =
+          freshGlobal.championId !== globalChampion.id ||
+          freshBaselineId !== baselineId ||
+          freshScoped?.canaryId !== undefined;
+
+        if (overrideOptions?.directPromote === false || stateChanged) {
+          await store.updateRevisionStatus(candidateId, "pending_approval", {
+            updatedAt: now().toISOString(),
+          });
+
+          if (stateChanged && overrideOptions?.directPromote !== false) {
+            throw new RsiStateError(
+              `Scoped rollout for "${scopeKey}" changed concurrently during evaluation; candidate "${candidateId}" was parked at pending_approval.`,
+            );
+          }
+
+          return (await store.getRevision(candidateId))!;
+        }
+
+        const rollout = freshScoped ?? (await transitions.ensureScopeRolloutUnlocked(scopeKey));
+        await transitions.transitionPromoteToActive(rollout, candidateId, {
+          allowEvaluating: true,
+        });
+        return (await store.getRevision(candidateId))!;
+      });
+    },
+
+    async clearScope(scopeKeyInput: string): Promise<void> {
+      const scopeKey = requireScopeKey(scopeKeyInput);
+      await transitions.withRolloutLock(scopeKey, async () => {
+        const existing = await store.getRollout(harness.id, scopeKey);
+
+        if (existing === undefined) {
+          return;
+        }
+
+        const iso = now().toISOString();
+        const champion = await store.getRevision(existing.championId);
+
+        if (champion !== undefined && champion.scopeKey === scopeKey) {
+          await store.updateRevisionStatus(champion.id, "superseded", { updatedAt: iso });
+        }
+
+        if (existing.canaryId !== undefined) {
+          const canary = await store.getRevision(existing.canaryId);
+
+          if (canary !== undefined && canary.scopeKey === scopeKey) {
+            await store.updateRevisionStatus(canary.id, "superseded", { updatedAt: iso });
+          }
+        }
+
+        await store.deleteRollout(harness.id, scopeKey);
+      });
     },
 
     async diffRevisions(
@@ -1225,10 +847,16 @@ export function createRsi<
       return harness.diff(fromRev.config, toRev.config);
     },
 
-    async getRevisionMetrics(revisionId: string, since?: string): Promise<RsiRevisionMetrics> {
+    async getRevisionMetrics(
+      revisionId: string,
+      since?: string,
+      metricsOptions?: { readonly scopeKey?: string | undefined },
+    ): Promise<RsiRevisionMetrics> {
+      const scopeKey = normalizeScopeKey(metricsOptions?.scopeKey);
       const runs = await store.listRuns({
         agentId: harness.id,
         revisionId,
+        scopeKey,
         since,
         limit: 1_000,
       });
@@ -1247,8 +875,14 @@ export function createRsi<
       revisionId: string,
       approveOptions?: { readonly directPromote?: boolean | undefined },
     ): Promise<RolloutState> {
-      return withRolloutLock(async () => {
-        const rollout = await ensureBootstrappedUnlocked();
+      const initialLookup = await store.getRevision(revisionId);
+
+      if (initialLookup === undefined || initialLookup.agentId !== harness.id) {
+        throw new RsiNotFoundError(`Revision "${revisionId}" not found.`);
+      }
+
+      const scopeKey = initialLookup.scopeKey;
+      return transitions.withRolloutLock(scopeKey, async () => {
         const revision = await store.getRevision(revisionId);
 
         if (revision === undefined || revision.agentId !== harness.id) {
@@ -1261,28 +895,45 @@ export function createRsi<
           );
         }
 
-        if (rollout.canaryId !== undefined) {
+        const globalRollout = await transitions.ensureGlobalBootstrapped();
+        const existingRollout =
+          scopeKey === undefined ? globalRollout : await store.getRollout(harness.id, scopeKey);
+        const currentChampionId = await transitions.resolveLiveChampionId(
+          existingRollout,
+          globalRollout,
+        );
+
+        if (existingRollout?.canaryId !== undefined) {
           throw new RsiStateError(
-            `Cannot approve revision "${revisionId}" while canary "${rollout.canaryId}" is active.`,
+            `Cannot approve revision "${revisionId}" while canary "${existingRollout.canaryId}" is active.`,
           );
         }
 
-        if (revision.parentId !== rollout.championId) {
+        if (revision.parentId !== currentChampionId) {
           throw new RsiStateError(
-            `Revision "${revisionId}" was evaluated against "${revision.parentId ?? "unknown"}", which is no longer the active champion "${rollout.championId}".`,
+            `Revision "${revisionId}" was evaluated against "${revision.parentId ?? "unknown"}", which is no longer the active champion "${currentChampionId}".`,
           );
         }
+
+        const targetRollout =
+          existingRollout ?? (await transitions.ensureScopeRolloutUnlocked(scopeKey));
 
         if (approveOptions?.directPromote === true || options.rollout?.canary === undefined) {
-          return transitionPromoteToActive(rollout, revisionId);
+          return transitions.transitionPromoteToActive(targetRollout, revisionId);
         }
 
-        return startCanaryRollout(rollout, revisionId);
+        return transitions.startCanaryRollout(targetRollout, revisionId);
       });
     },
 
     async reject(revisionId: string, reason = "Rejected by operator."): Promise<HarnessRevision> {
-      return withRolloutLock(async () => {
+      const initialLookup = await store.getRevision(revisionId);
+
+      if (initialLookup === undefined || initialLookup.agentId !== harness.id) {
+        throw new RsiNotFoundError(`Revision "${revisionId}" not found.`);
+      }
+
+      return transitions.withRolloutLock(initialLookup.scopeKey, async () => {
         const revision = await store.getRevision(revisionId);
 
         if (revision === undefined || revision.agentId !== harness.id) {
@@ -1305,19 +956,36 @@ export function createRsi<
     },
 
     async promote(revisionId: string): Promise<RolloutState> {
-      return withRolloutLock(async () => {
-        const rollout = await ensureBootstrappedUnlocked();
-        return transitionPromoteToActive(rollout, revisionId);
+      const initialLookup = await store.getRevision(revisionId);
+
+      if (initialLookup === undefined || initialLookup.agentId !== harness.id) {
+        throw new RsiNotFoundError(`Revision "${revisionId}" not found.`);
+      }
+
+      const scopeKey = initialLookup.scopeKey;
+      return transitions.withRolloutLock(scopeKey, async () => {
+        const rollout = await transitions.ensureScopeRolloutUnlocked(scopeKey);
+        return transitions.transitionPromoteToActive(rollout, revisionId);
       });
     },
 
     async rollback(rollbackOptions?: {
       readonly targetRevisionId?: string | undefined;
       readonly reason?: string | undefined;
+      readonly scopeKey?: string | undefined;
     }): Promise<RolloutState> {
-      return withRolloutLock(async () => {
-        const rollout = await ensureBootstrappedUnlocked();
-        return applyRollback({
+      const scopeKey = normalizeScopeKey(rollbackOptions?.scopeKey);
+      return transitions.withRolloutLock(scopeKey, async () => {
+        const rollout =
+          scopeKey === undefined
+            ? await transitions.ensureGlobalBootstrappedUnlocked()
+            : await store.getRollout(harness.id, scopeKey);
+
+        if (rollout === undefined) {
+          throw new RsiStateError(`Scope "${scopeKey}" has no active scoped rollout to roll back.`);
+        }
+
+        return transitions.applyRollback({
           rollout,
           targetRevisionId: rollbackOptions?.targetRevisionId,
           reason: rollbackOptions?.reason,
@@ -1325,9 +993,10 @@ export function createRsi<
       });
     },
 
-    async pause(): Promise<RolloutState> {
-      return withRolloutLock(async () => {
-        const rollout = await ensureBootstrappedUnlocked();
+    async pause(pauseOptions?: { readonly scopeKey?: string | undefined }): Promise<RolloutState> {
+      const scopeKey = normalizeScopeKey(pauseOptions?.scopeKey);
+      return transitions.withRolloutLock(scopeKey, async () => {
+        const rollout = await transitions.ensureScopeRolloutUnlocked(scopeKey);
         const next: RolloutState = {
           ...rollout,
           paused: true,
@@ -1338,9 +1007,12 @@ export function createRsi<
       });
     },
 
-    async resume(): Promise<RolloutState> {
-      return withRolloutLock(async () => {
-        const rollout = await ensureBootstrappedUnlocked();
+    async resume(resumeOptions?: {
+      readonly scopeKey?: string | undefined;
+    }): Promise<RolloutState> {
+      const scopeKey = normalizeScopeKey(resumeOptions?.scopeKey);
+      return transitions.withRolloutLock(scopeKey, async () => {
+        const rollout = await transitions.ensureScopeRolloutUnlocked(scopeKey);
         const next: RolloutState = {
           ...rollout,
           paused: false,

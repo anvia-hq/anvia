@@ -379,6 +379,12 @@ function checkNumeric(
   }
 }
 
+const FORBIDDEN_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function deepEqual(left: unknown, right: unknown): boolean {
   return JSON.stringify(sortKeys(left)) === JSON.stringify(sortKeys(right));
 }
@@ -389,10 +395,15 @@ function sortKeys(value: unknown): unknown {
   }
 
   if (value !== null && typeof value === "object") {
-    const sorted: Record<string, unknown> = {};
+    const sorted = Object.create(null) as Record<string, unknown>;
 
     for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      sorted[key] = sortKeys((value as Record<string, unknown>)[key]);
+      Object.defineProperty(sorted, key, {
+        value: sortKeys((value as Record<string, unknown>)[key]),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
 
     return sorted;
@@ -592,16 +603,28 @@ export function validateHarnessConfig<ModelKey extends string, RetrievalKey exte
   if (config.retrieval !== undefined) {
     if (spec.retrieval === undefined) {
       issues.push('Field "retrieval" is not evolvable.');
+    } else if (!isPlainRecord(config.retrieval)) {
+      issues.push('Field "retrieval" must be a record of retrieval configs.');
     } else {
       const retrievalSpec = spec.retrieval as Readonly<
         Record<string, NonNullable<EvolvableSurfaceSpec["retrieval"]>[string]>
       >;
 
       for (const [key, entry] of Object.entries(config.retrieval)) {
+        if (FORBIDDEN_OBJECT_KEYS.has(key)) {
+          issues.push(`Retrieval key "${key}" is not permitted.`);
+          continue;
+        }
+
         const entrySpec = Object.hasOwn(retrievalSpec, key) ? retrievalSpec[key] : undefined;
 
         if (entrySpec === undefined) {
           issues.push(`Retrieval context "${key}" is not evolvable.`);
+          continue;
+        }
+
+        if (!isPlainRecord(entry)) {
+          issues.push(`Retrieval context "${key}" must be a configuration object.`);
           continue;
         }
 
@@ -740,10 +763,22 @@ export function applyHarnessPatch<ModelKey extends string, RetrievalKey extends 
   }
 
   if (patch.toolDescriptions !== undefined) {
-    next.toolDescriptions = {
-      ...next.toolDescriptions,
-      ...patch.toolDescriptions,
-    };
+    if (!isPlainRecord(patch.toolDescriptions)) {
+      issues.push('Field "toolDescriptions" must be a record of tool descriptions.');
+    } else {
+      const mergedToolDescriptions: Record<string, string> = { ...next.toolDescriptions };
+
+      for (const [key, value] of Object.entries(patch.toolDescriptions)) {
+        if (FORBIDDEN_OBJECT_KEYS.has(key)) {
+          issues.push(`Tool description key "${key}" is not permitted.`);
+          continue;
+        }
+
+        mergedToolDescriptions[key] = value as string;
+      }
+
+      next.toolDescriptions = mergedToolDescriptions;
+    }
   }
 
   if (patch.model !== undefined) {
@@ -763,10 +798,22 @@ export function applyHarnessPatch<ModelKey extends string, RetrievalKey extends 
   }
 
   if (patch.controls !== undefined) {
-    next.controls = {
-      ...next.controls,
-      ...structuredClone(patch.controls),
-    };
+    if (!isPlainRecord(patch.controls)) {
+      issues.push('Field "controls" must be a record of control values.');
+    } else {
+      const mergedControls: JsonObject = { ...next.controls };
+
+      for (const [key, value] of Object.entries(patch.controls)) {
+        if (FORBIDDEN_OBJECT_KEYS.has(key)) {
+          issues.push(`Control key "${key}" is not permitted.`);
+          continue;
+        }
+
+        mergedControls[key] = structuredClone(value as JsonValue);
+      }
+
+      next.controls = mergedControls;
+    }
   }
 
   if (patch.retries !== undefined) {
@@ -778,34 +825,48 @@ export function applyHarnessPatch<ModelKey extends string, RetrievalKey extends 
   }
 
   if (patch.retrieval !== undefined) {
-    const mergedRetrieval: Record<string, RsiRetrievalConfig> = {
-      ...next.retrieval,
-    };
+    if (!isPlainRecord(patch.retrieval)) {
+      issues.push('Field "retrieval" must be a record of retrieval configs.');
+    } else {
+      const mergedRetrieval: Record<string, RsiRetrievalConfig> = {
+        ...next.retrieval,
+      };
 
-    for (const [key, entry] of Object.entries(patch.retrieval)) {
-      const prior = mergedRetrieval[key] ?? {};
-      const updated: {
-        topK?: number | undefined;
-        minScore?: number | undefined;
-        candidateTopK?: number | undefined;
-      } = { ...prior };
+      for (const [key, entry] of Object.entries(patch.retrieval)) {
+        if (FORBIDDEN_OBJECT_KEYS.has(key)) {
+          issues.push(`Retrieval key "${key}" is not permitted.`);
+          continue;
+        }
 
-      if (entry.topK !== undefined) {
-        updated.topK = entry.topK;
+        if (!isPlainRecord(entry)) {
+          issues.push(`Retrieval context "${key}" must be a configuration object.`);
+          continue;
+        }
+
+        const prior = Object.hasOwn(mergedRetrieval, key) ? mergedRetrieval[key] : undefined;
+        const updated: {
+          topK?: number | undefined;
+          minScore?: number | undefined;
+          candidateTopK?: number | undefined;
+        } = { ...prior };
+
+        if (entry.topK !== undefined) {
+          updated.topK = entry.topK as number;
+        }
+
+        if (entry.minScore !== undefined) {
+          updated.minScore = entry.minScore as number;
+        }
+
+        if (entry.candidateTopK !== undefined) {
+          updated.candidateTopK = entry.candidateTopK as number;
+        }
+
+        mergedRetrieval[key] = updated;
       }
 
-      if (entry.minScore !== undefined) {
-        updated.minScore = entry.minScore;
-      }
-
-      if (entry.candidateTopK !== undefined) {
-        updated.candidateTopK = entry.candidateTopK;
-      }
-
-      mergedRetrieval[key] = updated;
+      next.retrieval = mergedRetrieval;
     }
-
-    next.retrieval = mergedRetrieval;
   }
 
   if (patch.compaction !== undefined) {
@@ -872,6 +933,209 @@ export function diffHarnessConfigs(
   }
 
   return diffs;
+}
+
+/**
+ * Computes a minimal `HarnessPatch` capturing only the fields and nested keys
+ * where `target` diverges from `base`, enabling `code -> global -> scopeKey` layering.
+ */
+export function computeHarnessOverridePatch(
+  base: HarnessConfig,
+  target: HarnessConfig,
+): HarnessPatch {
+  const patch: {
+    instructions?: string;
+    skills?: {
+      upsert?: RsiVirtualSkill[] | undefined;
+      remove?: string[] | undefined;
+    };
+    toolDescriptions?: Record<string, string>;
+    model?: string;
+    temperature?: number;
+    maxTokens?: number;
+    maxTurns?: number;
+    controls?: JsonObject;
+    retries?: RsiRetryConfig;
+    toolChoice?: ToolChoice;
+    retrieval?: Record<string, RsiRetrievalConfig>;
+    compaction?: RsiCompactionConfig;
+  } = {};
+
+  if (target.instructions !== undefined && target.instructions !== base.instructions) {
+    patch.instructions = target.instructions;
+  }
+
+  if (target.skills !== undefined) {
+    const baseSkills = new Map<string, RsiVirtualSkill>();
+
+    for (const skill of base.skills ?? []) {
+      baseSkills.set(skill.name, skill);
+    }
+
+    const targetNames = new Set<string>();
+    const upsert: RsiVirtualSkill[] = [];
+
+    for (const skill of target.skills) {
+      targetNames.add(skill.name);
+      const prior = baseSkills.get(skill.name);
+
+      if (prior === undefined || !deepEqual(prior, skill)) {
+        upsert.push({
+          name: skill.name,
+          description: skill.description,
+          instructions: skill.instructions,
+        });
+      }
+    }
+
+    const remove: string[] = [];
+
+    for (const name of baseSkills.keys()) {
+      if (!targetNames.has(name)) {
+        remove.push(name);
+      }
+    }
+
+    if (upsert.length > 0 || remove.length > 0) {
+      patch.skills = {
+        upsert: upsert.length > 0 ? upsert : undefined,
+        remove: remove.length > 0 ? remove : undefined,
+      };
+    }
+  }
+
+  if (target.toolDescriptions !== undefined) {
+    const overrides: Record<string, string> = {};
+
+    for (const [toolName, description] of Object.entries(target.toolDescriptions)) {
+      const baseDesc =
+        base.toolDescriptions !== undefined && Object.hasOwn(base.toolDescriptions, toolName)
+          ? base.toolDescriptions[toolName]
+          : undefined;
+
+      if (description !== baseDesc) {
+        overrides[toolName] = description;
+      }
+    }
+
+    if (Object.keys(overrides).length > 0) {
+      patch.toolDescriptions = overrides;
+    }
+  }
+
+  if (target.model !== undefined && target.model !== base.model) {
+    patch.model = target.model;
+  }
+
+  if (target.temperature !== undefined && target.temperature !== base.temperature) {
+    patch.temperature = target.temperature;
+  }
+
+  if (target.maxTokens !== undefined && target.maxTokens !== base.maxTokens) {
+    patch.maxTokens = target.maxTokens;
+  }
+
+  if (target.maxTurns !== undefined && target.maxTurns !== base.maxTurns) {
+    patch.maxTurns = target.maxTurns;
+  }
+
+  if (target.controls !== undefined) {
+    const overrides: JsonObject = {};
+
+    for (const [key, value] of Object.entries(target.controls)) {
+      const baseValue =
+        base.controls !== undefined && Object.hasOwn(base.controls, key)
+          ? base.controls[key]
+          : undefined;
+
+      if (!deepEqual(value, baseValue)) {
+        overrides[key] = structuredClone(value);
+      }
+    }
+
+    if (Object.keys(overrides).length > 0) {
+      patch.controls = overrides;
+    }
+  }
+
+  if (target.retries !== undefined && !deepEqual(target.retries, base.retries)) {
+    patch.retries = { maxAttempts: target.retries.maxAttempts };
+  }
+
+  if (target.toolChoice !== undefined && !deepEqual(target.toolChoice, base.toolChoice)) {
+    patch.toolChoice = structuredClone(target.toolChoice);
+  }
+
+  if (target.retrieval !== undefined) {
+    const overrides: Record<string, RsiRetrievalConfig> = {};
+
+    for (const [key, entry] of Object.entries(target.retrieval)) {
+      const baseEntry =
+        base.retrieval !== undefined && Object.hasOwn(base.retrieval, key)
+          ? base.retrieval[key]
+          : undefined;
+      const diffEntry: {
+        topK?: number;
+        minScore?: number;
+        candidateTopK?: number;
+      } = {};
+
+      if (entry.topK !== undefined && entry.topK !== baseEntry?.topK) {
+        diffEntry.topK = entry.topK;
+      }
+
+      if (entry.minScore !== undefined && entry.minScore !== baseEntry?.minScore) {
+        diffEntry.minScore = entry.minScore;
+      }
+
+      if (entry.candidateTopK !== undefined && entry.candidateTopK !== baseEntry?.candidateTopK) {
+        diffEntry.candidateTopK = entry.candidateTopK;
+      }
+
+      if (Object.keys(diffEntry).length > 0) {
+        overrides[key] = diffEntry;
+      }
+    }
+
+    if (Object.keys(overrides).length > 0) {
+      patch.retrieval = overrides;
+    }
+  }
+
+  if (target.compaction !== undefined) {
+    const diffCompaction: {
+      afterTokens?: number;
+      recentTurns?: number;
+      recentTokens?: number;
+    } = {};
+
+    if (
+      target.compaction.afterTokens !== undefined &&
+      target.compaction.afterTokens !== base.compaction?.afterTokens
+    ) {
+      diffCompaction.afterTokens = target.compaction.afterTokens;
+    }
+
+    if (
+      target.compaction.recentTurns !== undefined &&
+      target.compaction.recentTurns !== base.compaction?.recentTurns
+    ) {
+      diffCompaction.recentTurns = target.compaction.recentTurns;
+    }
+
+    if (
+      target.compaction.recentTokens !== undefined &&
+      target.compaction.recentTokens !== base.compaction?.recentTokens
+    ) {
+      diffCompaction.recentTokens = target.compaction.recentTokens;
+    }
+
+    if (Object.keys(diffCompaction).length > 0) {
+      patch.compaction = diffCompaction;
+    }
+  }
+
+  return patch;
 }
 
 /** Produces a JSON-serializable description of all evolvable fields and bounds for the Coach. */

@@ -21,6 +21,7 @@ import type {
 } from "../types.js";
 
 const MAX_SNIPPET_LENGTH = 2_000;
+const DEFAULT_MAX_TOOL_TRACE_LENGTH = 8_000;
 const MAX_TOOL_STEPS = 50;
 
 function extractPromptText(prompt: { readonly content: Message["content"] }): string {
@@ -42,6 +43,10 @@ function extractPromptText(prompt: { readonly content: Message["content"] }): st
 function truncateText(value: string, maxLength = MAX_SNIPPET_LENGTH): string {
   if (value.length <= maxLength) return value;
 
+  if (maxLength <= 3) {
+    return value.slice(0, Math.max(0, maxLength));
+  }
+
   return `${value.slice(0, maxLength - 3)}...`;
 }
 
@@ -53,9 +58,22 @@ function formatError(error: unknown): string {
   return String(error);
 }
 
-function redactText(value: string, redactor: Redactor | undefined): string {
+function redactAndTruncate(
+  value: string,
+  redactor: Redactor | undefined,
+  maxLength: number,
+): { readonly text: string; readonly truncated: boolean } {
   const redacted = redactor === undefined ? value : redactor.redactString(value);
-  return truncateText(redacted);
+
+  if (redacted.length <= maxLength) {
+    return { text: redacted, truncated: false };
+  }
+
+  return { text: truncateText(redacted, maxLength), truncated: true };
+}
+
+function redactText(value: string, redactor: Redactor | undefined): string {
+  return redactAndTruncate(value, redactor, MAX_SNIPPET_LENGTH).text;
 }
 
 /** Options for creating an `AgentObserver` that captures production runs and implicit signals. */
@@ -69,6 +87,7 @@ export type CreateRsiObserverOptions = {
   readonly scopeKey?: string | undefined;
   readonly store: RsiStore;
   readonly redactor?: Redactor | undefined;
+  readonly maxToolTraceLength?: number | undefined;
   readonly estimateCost?: ((usage: Usage, modelKey: string) => number | undefined) | undefined;
   readonly now: () => Date;
   readonly idGenerator: () => string;
@@ -84,8 +103,14 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
     startRun(startArgs: AgentRunStartArgs): AgentRunObserver {
       const startedAt = options.now().getTime();
       const persistedRunId = options.runIdOverride ?? startArgs.runId;
-      const promptText = redactText(extractPromptText(startArgs.prompt), options.redactor);
+      const promptResult = redactAndTruncate(
+        extractPromptText(startArgs.prompt),
+        options.redactor,
+        MAX_SNIPPET_LENGTH,
+      );
+      const promptText = promptResult.text;
       const toolSteps: RsiToolTraceStep[] = [];
+      let traceTruncated = promptResult.truncated;
       let turns = 0;
 
       if (options.onRunId !== undefined) {
@@ -136,6 +161,7 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
           },
           estimatedCost,
           toolSteps,
+          traceTruncated: traceTruncated ? true : undefined,
           createdAt,
         };
 
@@ -159,27 +185,58 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
           };
         },
         startTool(toolArgs: AgentToolStartArgs): AgentToolObserver {
-          const redactedArgs = redactText(toolArgs.args, options.redactor);
+          const maxToolLength = options.maxToolTraceLength ?? DEFAULT_MAX_TOOL_TRACE_LENGTH;
+          const redactedArgs = redactAndTruncate(toolArgs.args, options.redactor, maxToolLength);
           return {
             end(endArgs: AgentToolEndArgs) {
-              if (toolSteps.length >= MAX_TOOL_STEPS) return;
+              if (toolSteps.length >= MAX_TOOL_STEPS) {
+                traceTruncated = true;
+                return;
+              }
+
+              const redactedResult = redactAndTruncate(
+                endArgs.result,
+                options.redactor,
+                maxToolLength,
+              );
+              const truncated = redactedArgs.truncated || redactedResult.truncated;
+
+              if (truncated) {
+                traceTruncated = true;
+              }
 
               toolSteps.push({
                 turn: endArgs.turn,
                 toolName: endArgs.toolName,
-                args: redactedArgs,
-                result: redactText(endArgs.result, options.redactor),
+                args: redactedArgs.text,
+                result: redactedResult.text,
                 skipped: endArgs.skipped,
+                truncated: truncated ? true : undefined,
               });
             },
             error(errArgs: AgentToolErrorArgs) {
-              if (toolSteps.length >= MAX_TOOL_STEPS) return;
+              if (toolSteps.length >= MAX_TOOL_STEPS) {
+                traceTruncated = true;
+                return;
+              }
+
+              const redactedError = redactAndTruncate(
+                formatError(errArgs.error),
+                options.redactor,
+                maxToolLength,
+              );
+              const truncated = redactedArgs.truncated || redactedError.truncated;
+
+              if (truncated) {
+                traceTruncated = true;
+              }
 
               toolSteps.push({
                 turn: errArgs.turn,
                 toolName: errArgs.toolName,
-                args: redactedArgs,
-                error: redactText(formatError(errArgs.error), options.redactor),
+                args: redactedArgs.text,
+                error: redactedError.text,
+                truncated: truncated ? true : undefined,
               });
             },
           };

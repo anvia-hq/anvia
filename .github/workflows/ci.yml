@@ -105,18 +105,14 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Build packages under test
-        # Only these packages are imported by other packages' tests through their published `dist`.
-        # Everything else aliases `@anvia/*` to `../*/src` in its vitest config, so building all 38
-        # would spend ~44s preparing ~5s of test work. Derived from the vitest alias configs; add a
-        # package here if a test starts importing it without a source alias.
-        run: >-
-          pnpm
-          --filter @anvia/core
-          --filter @anvia/durable
-          --filter @anvia/graph
-          --filter @anvia/memory-sqlite
-          --filter @anvia/sandbox
-          build
+        # Only packages that other packages' tests import through their published `dist` need a
+        # build; the rest alias `@anvia/*` to `../*/src`, so building all 38 would spend ~44s
+        # preparing ~5s of test work. The set is derived from the vitest configs and test imports
+        # rather than hand-listed, so a new cross-package test cannot pass here and fail later.
+        run: |
+          packages=$(node scripts/test-build-set.mjs | sed 's/^/--filter /' | tr '\n' ' ')
+          echo "Building: $packages"
+          pnpm $packages build
 
       - name: Test packages
         # All packages except durable, which has a dedicated job for its ~172s suite.

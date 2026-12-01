@@ -5,10 +5,13 @@ import type {
   CompletionModelControlsOf,
 } from "@anvia/core/completion";
 import type { AgentObservabilityOptions } from "@anvia/core/observability";
+import type { SkillSet } from "@anvia/core/skills";
+import type { AnyTool } from "@anvia/core/tool";
 import { RsiBoundsError } from "../errors.js";
 import type {
   DefineEvolvableAgentOptions,
   EvolvableAgentHarness,
+  HarnessBuildAgentOverrides,
   HarnessConfig,
   HarnessPatch,
 } from "../types.js";
@@ -136,7 +139,7 @@ export function defineEvolvableAgent<
     },
     buildAgent(
       config: HarnessConfig,
-      overrides?: { readonly observability?: AgentObservabilityOptions | undefined },
+      overrides?: HarnessBuildAgentOverrides,
     ): Agent<Output, Models[keyof Models], ContextDocument> {
       const validated = validateHarnessConfig(options.evolvable, config);
       const selectedModelKey = (validated.model ?? fallbackModelKey) as Extract<
@@ -170,9 +173,34 @@ export function defineEvolvableAgent<
         }
       }
 
-      const tools = applyToolDescriptionOverrides(options.tools, validated.toolDescriptions);
-      const memory = applyCompactionOverrides(options.memory, validated.compaction);
-      const observability = mergeObservability(options.observability, overrides?.observability);
+      const overriddenTools = applyToolDescriptionOverrides(
+        options.tools,
+        validated.toolDescriptions,
+      );
+      const tools =
+        overrides?.transformTools !== undefined
+          ? overrides.transformTools(overriddenTools)
+          : overriddenTools;
+      let skills: SkillSet | undefined = options.skills;
+
+      if (options.skills !== undefined && overrides?.transformTools !== undefined) {
+        const transformedSkillTools = overrides.transformTools(options.skills.tools) ?? [];
+        skills = {
+          skills: options.skills.skills,
+          instructions: options.skills.instructions,
+          tools: transformedSkillTools as AnyTool[],
+        };
+      }
+
+      const memory =
+        overrides?.disableMemory === true
+          ? undefined
+          : applyCompactionOverrides(options.memory, validated.compaction);
+      const mcpServers = overrides?.disableMcpServers === true ? undefined : options.mcpServers;
+      const observability =
+        overrides?.replaceObservability === true
+          ? overrides.observability
+          : mergeObservability(options.observability, overrides?.observability);
       const mergedControls =
         validated.controls !== undefined || options.controls !== undefined
           ? ({
@@ -200,10 +228,10 @@ export function defineEvolvableAgent<
         description: options.description,
         model,
         instructions,
-        skills: options.skills,
+        skills,
         context: contextItems.length > 0 ? contextItems : undefined,
         tools,
-        mcpServers: options.mcpServers,
+        mcpServers,
         temperature: validated.temperature ?? options.temperature,
         maxTokens: validated.maxTokens ?? options.maxTokens,
         providerOptions: options.providerOptions,

@@ -2,6 +2,7 @@ export { defineEvolvableAgent } from "./harness/define.js";
 export {
   applyHarnessPatch,
   buildInitialHarnessConfig,
+  computeHarnessOverridePatch,
   describeEvolvableBounds,
   diffHarnessConfigs,
   validateHarnessConfig,
@@ -9,8 +10,22 @@ export {
 export { createRsi } from "./runtime/create-rsi.js";
 export { createRsiObserver, detectImplicitSignals } from "./runtime/observer.js";
 export { computeRevisionMetrics, routingBucket, selectRolloutTarget } from "./runtime/routing.js";
+export { normalizeScopeKey, resolveLayeredConfig } from "./runtime/scope.js";
 export { triageFailingRuns } from "./engine/coach.js";
 export { DEFAULT_PROMOTION_POLICY, evaluateCandidateRevision } from "./gate/evaluator.js";
+export {
+  canonicalizeToolArgs,
+  createRecordedToolStubController,
+  type RecordedToolStubController,
+} from "./replay/stub-tools.js";
+export {
+  buildReplayEvalCases,
+  createReplayHealthMetric,
+  createReplayToolHygieneMetric,
+  createTraceReplayTarget,
+  isReplayableRun,
+  replayRecordedRun,
+} from "./replay/trace-replay.js";
 export { decideCanaryTransition } from "./rollout/controller.js";
 export { InMemoryRsiStore, createInMemoryRsiStore } from "./store/memory.js";
 export {
@@ -37,11 +52,13 @@ export type {
   EvolvableSurfaceSpec,
   EvolvableToolChoiceSpec,
   EvolvableToolDescriptionsSpec,
+  HarnessBuildAgentOverrides,
   HarnessConfig,
   HarnessDiffEntry,
   HarnessPatch,
   HarnessRevision,
   ListRunsOptions,
+  ListScopeFilter,
   NumericBound,
   RevisionStatus,
   RolloutCheckResult,
@@ -51,12 +68,17 @@ export type {
   RsiCoachOptions,
   RsiCompactionConfig,
   RsiCycleRecord,
+  RsiEffectiveLayer,
   RsiEvalGateOptions,
   RsiEvalReceipt,
+  RsiEvalReplaySummary,
   RsiFeedbackInput,
   RsiGenerateOutcome,
   RsiLockLease,
   RsiPromotionPolicy,
+  RsiReplayExpected,
+  RsiReplayRunResult,
+  RsiReplayTargetOutput,
   RsiRetrievalConfig,
   RsiRetryConfig,
   RsiRevisionMetrics,
@@ -72,6 +94,10 @@ export type {
   RsiSignalRecord,
   RsiStore,
   RsiStreamResult,
+  RsiToolStubInvocation,
+  RsiToolStubMatchMode,
+  RsiToolStubOptions,
   RsiToolTraceStep,
+  RsiTraceReplayGateOptions,
   RsiVirtualSkill,
 } from "./types.js";

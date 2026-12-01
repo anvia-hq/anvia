@@ -1,7 +1,14 @@
 import { RsiNotFoundError, RsiStorageError } from "../errors.js";
+import {
+  normalizeScopeKey,
+  requireScopeKey,
+  rolloutCompositeKey,
+  toScopeStorageKey,
+} from "../runtime/scope.js";
 import type {
   HarnessRevision,
   ListRunsOptions,
+  ListScopeFilter,
   RevisionStatus,
   RolloutState,
   RsiCycleRecord,
@@ -11,6 +18,22 @@ import type {
   RsiSignalRecord,
   RsiStore,
 } from "../types.js";
+
+function resolveUpdatedRejectionReason(
+  existing: HarnessRevision,
+  status: RevisionStatus,
+  rejectionReason: string | undefined,
+): string | undefined {
+  if (rejectionReason !== undefined) {
+    return rejectionReason;
+  }
+
+  if (status === "active" || status === "canary") {
+    return undefined;
+  }
+
+  return existing.rejectionReason;
+}
 
 /** In-memory `RsiStore` implementation for tests, prototypes, and single-process scripts. */
 export class InMemoryRsiStore implements RsiStore {
@@ -29,30 +52,45 @@ export class InMemoryRsiStore implements RsiStore {
     return rev === undefined ? undefined : structuredClone(rev);
   }
 
-  async listRevisions(agentId: string, limit = 100): Promise<readonly HarnessRevision[]> {
+  async listRevisions(
+    agentId: string,
+    limit = 100,
+    filter?: ListScopeFilter,
+  ): Promise<readonly HarnessRevision[]> {
     if (limit <= 0) return [];
 
+    const allScopes = filter?.allScopes === true;
+    const expectedScope = allScopes
+      ? undefined
+      : toScopeStorageKey(normalizeScopeKey(filter?.scopeKey));
     const results: HarnessRevision[] = [];
 
     for (let index = this.revisionOrder.length - 1; index >= 0; index -= 1) {
       const rev = this.revisions.get(this.revisionOrder[index]!);
 
-      if (rev !== undefined && rev.agentId === agentId) {
-        results.push(structuredClone(rev));
+      if (rev === undefined || rev.agentId !== agentId) continue;
 
-        if (results.length >= limit) break;
-      }
+      if (!allScopes && toScopeStorageKey(rev.scopeKey) !== expectedScope) continue;
+
+      results.push(structuredClone(rev));
+
+      if (results.length >= limit) break;
     }
 
     return results;
   }
 
   async putRevision(revision: HarnessRevision): Promise<void> {
+    const normalizedScope = normalizeScopeKey(revision.scopeKey);
+
     if (!this.revisions.has(revision.id)) {
       this.revisionOrder.push(revision.id);
     }
 
-    this.revisions.set(revision.id, structuredClone(revision));
+    this.revisions.set(revision.id, {
+      ...structuredClone(revision),
+      scopeKey: normalizedScope,
+    });
   }
 
   async updateRevisionStatus(
@@ -69,27 +107,60 @@ export class InMemoryRsiStore implements RsiStore {
     const updated: HarnessRevision = {
       ...existing,
       status,
-      rejectionReason: options?.rejectionReason ?? existing.rejectionReason,
+      rejectionReason: resolveUpdatedRejectionReason(existing, status, options?.rejectionReason),
       updatedAt: options?.updatedAt ?? new Date().toISOString(),
     };
     this.revisions.set(revisionId, updated);
   }
 
-  async getRollout(agentId: string): Promise<RolloutState | undefined> {
-    const rollout = this.rollouts.get(agentId);
+  async getRollout(agentId: string, scopeKey?: string): Promise<RolloutState | undefined> {
+    const normalized = normalizeScopeKey(scopeKey);
+    const rollout = this.rollouts.get(rolloutCompositeKey(agentId, normalized));
     return rollout === undefined ? undefined : structuredClone(rollout);
   }
 
+  async listRollouts(agentId: string): Promise<readonly RolloutState[]> {
+    const results: RolloutState[] = [];
+
+    for (const rollout of this.rollouts.values()) {
+      if (rollout.agentId === agentId) {
+        results.push(structuredClone(rollout));
+      }
+    }
+
+    results.sort((left, right) => {
+      const leftKey = toScopeStorageKey(left.scopeKey);
+      const rightKey = toScopeStorageKey(right.scopeKey);
+      return leftKey.localeCompare(rightKey);
+    });
+    return results;
+  }
+
   async putRollout(rollout: RolloutState): Promise<void> {
-    this.rollouts.set(rollout.agentId, structuredClone(rollout));
+    const normalized = normalizeScopeKey(rollout.scopeKey);
+    const stored: RolloutState = {
+      ...structuredClone(rollout),
+      scopeKey: normalized,
+    };
+    this.rollouts.set(rolloutCompositeKey(rollout.agentId, normalized), stored);
+  }
+
+  async deleteRollout(agentId: string, scopeKey: string): Promise<void> {
+    const normalized = requireScopeKey(scopeKey);
+    this.rollouts.delete(rolloutCompositeKey(agentId, normalized));
   }
 
   async putRun(run: RsiRunRecord): Promise<void> {
+    const normalizedScope = normalizeScopeKey(run.scopeKey);
+
     if (!this.runs.has(run.runId)) {
       this.runOrder.push(run.runId);
     }
 
-    this.runs.set(run.runId, structuredClone(run));
+    this.runs.set(run.runId, {
+      ...structuredClone(run),
+      scopeKey: normalizedScope,
+    });
   }
 
   async getRun(runId: string): Promise<RsiRunRecord | undefined> {
@@ -102,6 +173,7 @@ export class InMemoryRsiStore implements RsiStore {
 
     if (limit <= 0) return [];
 
+    const scopeFilter = normalizeScopeKey(options.scopeKey);
     const results: RsiRunRecord[] = [];
 
     for (let index = this.runOrder.length - 1; index >= 0; index -= 1) {
@@ -112,6 +184,8 @@ export class InMemoryRsiStore implements RsiStore {
       if (options.revisionId !== undefined && run.revisionId !== options.revisionId) continue;
 
       if (options.role !== undefined && run.role !== options.role) continue;
+
+      if (scopeFilter !== undefined && run.scopeKey !== scopeFilter) continue;
 
       if (options.since !== undefined && run.createdAt < options.since) continue;
 
@@ -203,23 +277,38 @@ export class InMemoryRsiStore implements RsiStore {
   }
 
   async putCycle(cycle: RsiCycleRecord): Promise<void> {
-    this.cycles.push(structuredClone(cycle));
+    const normalizedScope = normalizeScopeKey(cycle.scopeKey);
+    this.cycles.push({
+      ...structuredClone(cycle),
+      scopeKey: normalizedScope,
+    });
   }
 
   async listCycles(
     agentId: string,
-    options?: { readonly since?: string | undefined; readonly limit?: number | undefined },
+    options?: {
+      readonly since?: string | undefined;
+      readonly limit?: number | undefined;
+      readonly scopeKey?: string | undefined;
+      readonly allScopes?: boolean | undefined;
+    },
   ): Promise<readonly RsiCycleRecord[]> {
     const limit = options?.limit ?? 100;
 
     if (limit <= 0) return [];
 
+    const allScopes = options?.allScopes === true;
+    const expectedScope = allScopes
+      ? undefined
+      : toScopeStorageKey(normalizeScopeKey(options?.scopeKey));
     const results: RsiCycleRecord[] = [];
 
     for (let index = this.cycles.length - 1; index >= 0; index -= 1) {
       const cycle = this.cycles[index]!;
 
       if (cycle.agentId !== agentId) continue;
+
+      if (!allScopes && toScopeStorageKey(cycle.scopeKey) !== expectedScope) continue;
 
       if (options?.since !== undefined && cycle.createdAt < options.since) continue;
 

@@ -230,6 +230,17 @@ export type DefineEvolvableAgentOptions<
   readonly evolvable: EvolvableSurfaceSpec<Extract<keyof Models, string>, RetrievalKey>;
 };
 
+/** Optional overrides passed when constructing a concrete `@anvia/core` agent from a harness. */
+export type HarnessBuildAgentOverrides = {
+  readonly observability?: AgentObservabilityOptions | undefined;
+  readonly replaceObservability?: boolean | undefined;
+  readonly transformTools?:
+    | ((inputs: readonly AgentToolInput[] | undefined) => readonly AgentToolInput[] | undefined)
+    | undefined;
+  readonly disableMcpServers?: boolean | undefined;
+  readonly disableMemory?: boolean | undefined;
+};
+
 /** Compiled evolvable harness capable of validating revisions and building Anvia agents. */
 export type EvolvableAgentHarness<
   Output = string,
@@ -249,9 +260,7 @@ export type EvolvableAgentHarness<
   describeBounds(): JsonObject;
   buildAgent(
     config: HarnessConfig,
-    overrides?: {
-      readonly observability?: AgentObservabilityOptions | undefined;
-    },
+    overrides?: HarnessBuildAgentOverrides,
   ): Agent<Output, Models[keyof Models], ContextDocument>;
 };
 
@@ -270,9 +279,12 @@ export type RevisionStatus =
 export type HarnessRevision = {
   readonly id: string;
   readonly agentId: string;
+  readonly scopeKey?: string | undefined;
+  readonly baseGlobalRevisionId?: string | undefined;
   readonly parentId?: string | undefined;
   readonly skeletonHash: string;
   readonly config: HarnessConfig;
+  readonly overridePatch?: HarnessPatch | undefined;
   readonly patch?: HarnessPatch | undefined;
   readonly rationale: string;
   readonly diagnosis?: string | undefined;
@@ -283,9 +295,10 @@ export type HarnessRevision = {
   readonly updatedAt: string;
 };
 
-/** Active rollout pointers and operational control state for an agent. */
+/** Active rollout pointers and operational control state for an agent (global or scoped). */
 export type RolloutState = {
   readonly agentId: string;
+  readonly scopeKey?: string | undefined;
   readonly championId: string;
   readonly canaryId?: string | undefined;
   readonly canaryWeight: number;
@@ -299,6 +312,9 @@ export type RolloutState = {
 /** Whether a production run was served by the active champion or a canary revision. */
 export type RsiRunRole = "champion" | "canary";
 
+/** Whether a production run resolved from the global layer or a scoped tenant override. */
+export type RsiEffectiveLayer = "global" | "scope";
+
 /** Recorded tool execution step captured inside a redacted run trajectory. */
 export type RsiToolTraceStep = {
   readonly turn: number;
@@ -307,9 +323,10 @@ export type RsiToolTraceStep = {
   readonly result?: string | undefined;
   readonly error?: string | undefined;
   readonly skipped?: boolean | undefined;
+  readonly truncated?: boolean | undefined;
 };
 
-/** Compact, redacted production run record stored for triage and rollout health checks. */
+/** Compact, redacted production run record stored for triage, replay, and rollout health checks. */
 export type RsiRunRecord = {
   readonly runId: string;
   readonly agentId: string;
@@ -329,6 +346,7 @@ export type RsiRunRecord = {
   readonly usage: Usage;
   readonly estimatedCost?: number | undefined;
   readonly toolSteps: readonly RsiToolTraceStep[];
+  readonly traceTruncated?: boolean | undefined;
   readonly createdAt: string;
 };
 
@@ -359,6 +377,88 @@ export type RsiSignalRecord = {
   readonly createdAt: string;
 };
 
+/** Matching strategy for replaying recorded tool steps against candidate tool calls. */
+export type RsiToolStubMatchMode = "exact" | "sequential" | "exact_then_sequential";
+
+/** Options controlling recorded tool stubs during deterministic trace replay. */
+export type RsiToolStubOptions = {
+  readonly matchMode?: RsiToolStubMatchMode | undefined;
+  readonly reuseMatched?: boolean | undefined;
+  readonly parseJsonResults?: boolean | undefined;
+  readonly bypassApproval?: boolean | undefined;
+  readonly allowLiveTools?: readonly string[] | undefined;
+  readonly allowProviderTools?: boolean | undefined;
+  readonly onUnmatched?: "error" | "fallback" | undefined;
+  readonly fallback?:
+    | ((context: {
+        readonly toolName: string;
+        readonly args: unknown;
+        readonly rawArgs: string;
+      }) => unknown | Promise<unknown>)
+    | undefined;
+};
+
+/** Trace of a single tool invocation observed while replaying a recorded production run. */
+export type RsiToolStubInvocation = {
+  readonly toolName: string;
+  readonly args: string;
+  readonly matched: boolean;
+  readonly source: "recorded" | "fallback" | "live" | "unmatched";
+  readonly error?: string | undefined;
+};
+
+/** Expected context attached to a replay `EvalCase`. */
+export type RsiReplayExpected = {
+  readonly originalRunId: string;
+  readonly originalStatus: RsiRunRecord["status"];
+  readonly originalOutput: string;
+  readonly originalError?: string | undefined;
+  readonly recordedToolStepCount: number;
+};
+
+/** Output returned by a trace-replay eval target for one recorded production run. */
+export type RsiReplayTargetOutput = {
+  readonly runId: string;
+  readonly status: RsiRunRecord["status"];
+  readonly output: unknown;
+  readonly text: string;
+  readonly error?: string | undefined;
+  readonly exhaustedMaxTurns?: boolean | undefined;
+  readonly turns: number;
+  readonly usage: Usage;
+  readonly toolInvocations: readonly RsiToolStubInvocation[];
+  readonly unmatchedToolCalls: number;
+};
+
+/** Result returned by `rsi.replayRuns()` for a single replayed run. */
+export type RsiReplayRunResult = {
+  readonly originalRunId: string;
+  readonly revisionId: string;
+  readonly result: RsiReplayTargetOutput;
+};
+
+/** Configuration for optional deterministic production-trace replay inside the verification gate. */
+export type RsiTraceReplayGateOptions = {
+  readonly enabled?: boolean | undefined;
+  readonly maxCases?: number | undefined;
+  readonly includeTruncatedTraces?: boolean | undefined;
+  readonly stub?: RsiToolStubOptions | undefined;
+  readonly metrics?:
+    | readonly EvalMetric<string, RsiReplayTargetOutput, unknown, RsiReplayExpected, string>[]
+    | undefined;
+  readonly gate?: RsiPromotionPolicy | undefined;
+};
+
+/** Summary of trace-replay gating embedded inside an `RsiEvalReceipt`. */
+export type RsiEvalReplaySummary = {
+  readonly caseCount: number;
+  readonly runIds: readonly string[];
+  readonly verdict: "passed" | "failed";
+  readonly reasons: readonly string[];
+  readonly qualityDelta?: number | undefined;
+  readonly comparison: EvalComparisonResult;
+};
+
 /** Verification gate verdict and full `@anvia/core/evals` comparison receipt. */
 export type RsiEvalReceipt = {
   readonly id: string;
@@ -375,6 +475,7 @@ export type RsiEvalReceipt = {
   readonly costRatio?: number | undefined;
   readonly latencyRatio?: number | undefined;
   readonly comparison: EvalComparisonResult;
+  readonly replay?: RsiEvalReplaySummary | undefined;
   readonly createdAt: string;
 };
 
@@ -382,6 +483,7 @@ export type RsiEvalReceipt = {
 export type RsiCycleRecord = {
   readonly id: string;
   readonly agentId: string;
+  readonly scopeKey?: string | undefined;
   readonly championRevisionId: string;
   readonly candidateRevisionId?: string | undefined;
   readonly status:
@@ -431,11 +533,18 @@ export type RsiRevisionMetrics = {
   readonly meanCost?: number | undefined;
 };
 
+/** Scope filter options for listing revisions or cycles. */
+export type ListScopeFilter = {
+  readonly scopeKey?: string | undefined;
+  readonly allScopes?: boolean | undefined;
+};
+
 /** Query filter options for listing runs. */
 export type ListRunsOptions = {
   readonly agentId: string;
   readonly revisionId?: string | undefined;
   readonly role?: RsiRunRole | undefined;
+  readonly scopeKey?: string | undefined;
   readonly since?: string | undefined;
   readonly limit?: number | undefined;
 };
@@ -443,7 +552,11 @@ export type ListRunsOptions = {
 /** Pluggable persistence backend for `@anvia/rsi`. */
 export interface RsiStore {
   getRevision(revisionId: string): Promise<HarnessRevision | undefined>;
-  listRevisions(agentId: string, limit?: number): Promise<readonly HarnessRevision[]>;
+  listRevisions(
+    agentId: string,
+    limit?: number,
+    filter?: ListScopeFilter,
+  ): Promise<readonly HarnessRevision[]>;
   putRevision(revision: HarnessRevision): Promise<void>;
   updateRevisionStatus(
     revisionId: string,
@@ -451,8 +564,10 @@ export interface RsiStore {
     options?: { readonly rejectionReason?: string | undefined; readonly updatedAt: string },
   ): Promise<void>;
 
-  getRollout(agentId: string): Promise<RolloutState | undefined>;
+  getRollout(agentId: string, scopeKey?: string): Promise<RolloutState | undefined>;
+  listRollouts(agentId: string): Promise<readonly RolloutState[]>;
   putRollout(rollout: RolloutState): Promise<void>;
+  deleteRollout(agentId: string, scopeKey: string): Promise<void>;
 
   putRun(run: RsiRunRecord): Promise<void>;
   getRun(runId: string): Promise<RsiRunRecord | undefined>;
@@ -474,7 +589,12 @@ export interface RsiStore {
   putCycle(cycle: RsiCycleRecord): Promise<void>;
   listCycles(
     agentId: string,
-    options?: { readonly since?: string | undefined; readonly limit?: number | undefined },
+    options?: {
+      readonly since?: string | undefined;
+      readonly limit?: number | undefined;
+      readonly scopeKey?: string | undefined;
+      readonly allScopes?: boolean | undefined;
+    },
   ): Promise<readonly RsiCycleRecord[]>;
 
   /**
@@ -510,7 +630,9 @@ export type CoachProposal = {
 /** Context passed to a custom Coach proposer function. */
 export type CoachProposeContext = {
   readonly agentId: string;
+  readonly scopeKey?: string | undefined;
   readonly champion: HarnessRevision;
+  readonly globalChampion?: HarnessRevision | undefined;
   readonly bounds: JsonObject;
   readonly failingRuns: readonly RsiRunRecord[];
   readonly signalsByRunId: ReadonlyMap<string, readonly RsiSignalRecord[]>;
@@ -530,6 +652,7 @@ export type RsiCoachOptions = {
   readonly maxRunsPerCycle?: number | undefined;
   readonly maxRejectedHistory?: number | undefined;
   readonly negativeFeedbackThreshold?: number | undefined;
+  readonly maxToolTraceLength?: number | undefined;
   readonly redactor?: Redactor | false | undefined;
   readonly estimateCost?: ((usage: Usage, modelKey: string) => number | undefined) | undefined;
 };
@@ -568,6 +691,7 @@ export type RsiEvalGateOptions<
   ) => EvalTarget<EvalInput, EvalActual, EvalExpected>;
   readonly suiteFingerprint?: string | undefined;
   readonly gate?: RsiPromotionPolicy | undefined;
+  readonly replay?: RsiTraceReplayGateOptions | undefined;
 };
 
 /** Progressive rollout mode. */
@@ -642,6 +766,8 @@ export type RsiRunMetadata = {
   readonly runId: string;
   readonly revisionId: string;
   readonly role: RsiRunRole;
+  readonly scopeKey?: string | undefined;
+  readonly effectiveLayer: RsiEffectiveLayer;
 };
 
 /** Options accepted by `rsi.generate()` and `rsi.stream()`. */
@@ -692,12 +818,17 @@ export type RsiRuntime<
 > = {
   readonly agentId: string;
   readonly store: RsiStore;
-  bootstrap(): Promise<RolloutState>;
+  bootstrap(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutState>;
   resolveRevision(routing?: {
     readonly sessionId?: string | undefined;
     readonly scopeKey?: string | undefined;
     readonly revisionId?: string | undefined;
-  }): Promise<{ readonly revision: HarnessRevision; readonly role: RsiRunRole }>;
+  }): Promise<{
+    readonly revision: HarnessRevision;
+    readonly role: RsiRunRole;
+    readonly effectiveLayer: RsiEffectiveLayer;
+    readonly effectiveConfig: HarnessConfig;
+  }>;
   resolveAgent(routing?: {
     readonly sessionId?: string | undefined;
     readonly scopeKey?: string | undefined;
@@ -706,19 +837,44 @@ export type RsiRuntime<
     readonly agent: Agent<Output, Models[keyof Models], ContextDocument>;
     readonly revision: HarnessRevision;
     readonly role: RsiRunRole;
+    readonly effectiveLayer: RsiEffectiveLayer;
+    readonly effectiveConfig: HarnessConfig;
   }>;
   generate(
     options: RsiRunOptions<Output, Models[keyof Models]>,
   ): Promise<RsiGenerateOutcome<Output>>;
   stream(options: RsiRunOptions<Output, Models[keyof Models]>): Promise<RsiStreamResult<Output>>;
   recordFeedback(runId: string, feedback: RsiFeedbackInput): Promise<RsiSignalRecord>;
-  evolve(): Promise<RsiCycleRecord>;
-  checkRollouts(): Promise<RolloutCheckResult>;
-  listRevisions(limit?: number): Promise<readonly HarnessRevision[]>;
+  evolve(options?: { readonly scopeKey?: string | undefined }): Promise<RsiCycleRecord>;
+  checkRollouts(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutCheckResult>;
+  replayRuns(
+    runIds: readonly string[],
+    options?: {
+      readonly revisionId?: string | undefined;
+      readonly scopeKey?: string | undefined;
+      readonly stub?: RsiToolStubOptions | undefined;
+    },
+  ): Promise<readonly RsiReplayRunResult[]>;
+  listRevisions(limit?: number, filter?: ListScopeFilter): Promise<readonly HarnessRevision[]>;
   getRevision(revisionId: string): Promise<HarnessRevision | undefined>;
-  getRollout(): Promise<RolloutState>;
+  getRollout(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutState>;
+  listRollouts(): Promise<readonly RolloutState[]>;
+  setScopeOverride(
+    scopeKey: string,
+    patch: HarnessPatch,
+    options?: {
+      readonly rationale?: string | undefined;
+      readonly evaluate?: boolean | undefined;
+      readonly directPromote?: boolean | undefined;
+    },
+  ): Promise<HarnessRevision>;
+  clearScope(scopeKey: string): Promise<void>;
   diffRevisions(fromRevisionId: string, toRevisionId: string): Promise<readonly HarnessDiffEntry[]>;
-  getRevisionMetrics(revisionId: string, since?: string): Promise<RsiRevisionMetrics>;
+  getRevisionMetrics(
+    revisionId: string,
+    since?: string,
+    options?: { readonly scopeKey?: string | undefined },
+  ): Promise<RsiRevisionMetrics>;
   approve(
     revisionId: string,
     options?: { readonly directPromote?: boolean | undefined },
@@ -728,9 +884,10 @@ export type RsiRuntime<
   rollback(options?: {
     readonly targetRevisionId?: string | undefined;
     readonly reason?: string | undefined;
+    readonly scopeKey?: string | undefined;
   }): Promise<RolloutState>;
-  pause(): Promise<RolloutState>;
-  resume(): Promise<RolloutState>;
+  pause(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutState>;
+  resume(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutState>;
   close(): Promise<void>;
 };
 

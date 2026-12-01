@@ -27,7 +27,9 @@ export function selectRolloutTarget(
     return { revisionId: rollout.canaryId, role: "canary" };
   }
 
-  const bucket = routingBucket(rollout.agentId, routingKey);
+  const bucketKey =
+    rollout.scopeKey === undefined ? rollout.agentId : `${rollout.agentId}:${rollout.scopeKey}`;
+  const bucket = routingBucket(bucketKey, routingKey);
 
   if (bucket < rollout.canaryWeight) {
     return { revisionId: rollout.canaryId, role: "canary" };

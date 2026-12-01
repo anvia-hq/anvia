@@ -208,6 +208,15 @@ function buildCoachPrompt(context: CoachProposeContext): string {
     rejectedHistory: rejectedHistory as JsonValue,
   };
 
+  if (context.scopeKey !== undefined) {
+    payload.scopeKey = context.scopeKey;
+  }
+
+  if (context.globalChampion !== undefined) {
+    payload.globalChampionRevisionId = context.globalChampion.id;
+    payload.globalChampionConfig = context.globalChampion.config as JsonValue;
+  }
+
   return `Analyze the following production failure evidence and propose a minimal, valid HarnessPatch.\n\n${JSON.stringify(payload, null, 2)}`;
 }
 

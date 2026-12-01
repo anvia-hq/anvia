@@ -1,0 +1,572 @@
+import type { CompletionModel } from "@anvia/core/completion";
+import type { EvalMetric, EvalSuiteResult } from "@anvia/core/evals";
+import { proposeHarnessPatch, triageFailingRuns } from "../engine/coach.js";
+import { RsiBoundsError, RsiLockError } from "../errors.js";
+import { evaluateCandidateRevision } from "../gate/evaluator.js";
+import { computeHarnessOverridePatch } from "../harness/schema.js";
+import type {
+  EvolvableAgentHarness,
+  HarnessRevision,
+  RsiBudgetOptions,
+  RsiCoachOptions,
+  RsiCycleRecord,
+  RsiEvalGateOptions,
+  RsiRolloutMode,
+  RsiStore,
+} from "../types.js";
+import { buildScopedLockKey, normalizeScopeKey } from "./scope.js";
+import type { RsiRolloutController } from "./transitions.js";
+
+const DEFAULT_MIN_FAILED_RUNS = 5;
+const DEFAULT_MAX_RUNS_PER_CYCLE = 50;
+const DEFAULT_MAX_REJECTED_HISTORY = 10;
+const DEFAULT_LOCK_TTL_MS = 5 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Executes one lease-protected evolution cycle for either the global layer or a tenant `scopeKey`. */
+export async function executeEvolutionCycle<
+  Output,
+  Models extends Readonly<Record<string, CompletionModel>>,
+  ContextDocument,
+  RetrievalKey extends string,
+  EvalInput,
+  EvalActual,
+  EvalExpected,
+  EvalMetrics extends readonly EvalMetric<EvalInput, EvalActual, unknown, EvalExpected, string>[],
+>(input: {
+  readonly scopeKey?: string | undefined;
+  readonly harness: EvolvableAgentHarness<Output, Models, ContextDocument, RetrievalKey>;
+  readonly store: RsiStore;
+  readonly coach: RsiCoachOptions;
+  readonly evals: RsiEvalGateOptions<
+    Output,
+    Models,
+    ContextDocument,
+    EvalInput,
+    EvalActual,
+    EvalExpected,
+    EvalMetrics
+  >;
+  readonly rolloutMode: RsiRolloutMode;
+  readonly budgets?: RsiBudgetOptions | undefined;
+  readonly negativeFeedbackThreshold: number;
+  readonly baselineCache: Map<
+    string,
+    {
+      readonly result: EvalSuiteResult<EvalInput, EvalActual, EvalExpected>;
+      readonly observedTokens: number;
+    }
+  >;
+  readonly transitions: RsiRolloutController<Output, Models, ContextDocument, RetrievalKey>;
+  readonly now: () => Date;
+  readonly idGenerator: () => string;
+}): Promise<RsiCycleRecord> {
+  const {
+    harness,
+    store,
+    coach,
+    evals,
+    rolloutMode,
+    budgets,
+    negativeFeedbackThreshold,
+    baselineCache,
+    transitions,
+    now,
+    idGenerator,
+  } = input;
+  const scopeKey = normalizeScopeKey(input.scopeKey);
+  const startedAt = now();
+  const startedIso = startedAt.toISOString();
+  const lockKey = buildScopedLockKey("evolve", harness.id, scopeKey);
+  const lockOwner = `rsi-worker:${idGenerator()}`;
+  const lockTtlMs = budgets?.lockTtlMs ?? DEFAULT_LOCK_TTL_MS;
+  const lease = await store.acquireLock(lockKey, lockOwner, lockTtlMs, startedAt);
+
+  const makeCycle = (
+    championRevisionId: string,
+    status: RsiCycleRecord["status"],
+    reason: string,
+    extra?: {
+      readonly candidateRevisionId?: string | undefined;
+      readonly inspectedRunIds?: readonly string[] | undefined;
+      readonly coachUsage?: RsiCycleRecord["coachUsage"];
+    },
+  ): RsiCycleRecord => ({
+    id: `cyc_${idGenerator()}`,
+    agentId: harness.id,
+    scopeKey,
+    championRevisionId,
+    candidateRevisionId: extra?.candidateRevisionId,
+    status,
+    reason,
+    inspectedRunIds: extra?.inspectedRunIds ?? [],
+    coachUsage: extra?.coachUsage,
+    createdAt: startedIso,
+    completedAt: now().toISOString(),
+  });
+
+  const recordExecutedCycle = async (
+    championRevisionId: string,
+    status: Exclude<RsiCycleRecord["status"], "skipped">,
+    reason: string,
+    extra?: {
+      readonly candidateRevisionId?: string | undefined;
+      readonly inspectedRunIds?: readonly string[] | undefined;
+      readonly coachUsage?: RsiCycleRecord["coachUsage"];
+    },
+  ): Promise<RsiCycleRecord> => {
+    const cycle = makeCycle(championRevisionId, status, reason, extra);
+    await store.putCycle(cycle);
+    return cycle;
+  };
+
+  if (lease === undefined) {
+    const currentRollout =
+      scopeKey === undefined
+        ? await store.getRollout(harness.id)
+        : ((await store.getRollout(harness.id, scopeKey)) ?? (await store.getRollout(harness.id)));
+    return makeCycle(
+      currentRollout?.championId ?? "unbootstrapped",
+      "skipped",
+      "Another evolution worker currently holds the lease lock.",
+    );
+  }
+
+  let lockReleased = false;
+  let leaseLost = false;
+  let leaseExpiresAt = lease.expiresAt;
+  let inFlightRenewal: Promise<void> | undefined;
+  const renewIntervalMs = Math.min(
+    Math.max(10, Math.floor(lockTtlMs / 3)),
+    Math.max(1, Math.floor(lockTtlMs / 2)),
+  );
+  const renewTimer = setInterval(() => {
+    if (lockReleased || leaseLost || inFlightRenewal !== undefined) return;
+
+    inFlightRenewal = Promise.resolve()
+      .then(() => store.acquireLock(lockKey, lockOwner, lockTtlMs, now()))
+      .then((renewed) => {
+        if (renewed === undefined) {
+          leaseLost = true;
+          clearInterval(renewTimer);
+        } else {
+          leaseExpiresAt = renewed.expiresAt;
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        inFlightRenewal = undefined;
+      });
+  }, renewIntervalMs);
+
+  if (typeof renewTimer.unref === "function") {
+    renewTimer.unref();
+  }
+
+  try {
+    const globalRollout = await transitions.ensureGlobalBootstrapped();
+    const globalChampion = await transitions.loadSingleCompatibleRevision(globalRollout.championId);
+    const activeRollout =
+      scopeKey === undefined ? globalRollout : await store.getRollout(harness.id, scopeKey);
+
+    if (activeRollout?.paused === true) {
+      return makeCycle(
+        activeRollout.championId,
+        "skipped",
+        "RSI evolution is paused for this agent.",
+      );
+    }
+
+    if (activeRollout?.canaryId !== undefined) {
+      return makeCycle(
+        activeRollout.championId,
+        "skipped",
+        `Canary revision "${activeRollout.canaryId}" is still active; resolve rollout before evolving.`,
+      );
+    }
+
+    if (activeRollout?.cooldownUntil !== undefined && activeRollout.cooldownUntil > startedIso) {
+      return makeCycle(
+        activeRollout.championId,
+        "skipped",
+        `Evolution is in cooldown until ${activeRollout.cooldownUntil}.`,
+      );
+    }
+
+    const baselineRevisionId = await transitions.resolveLiveChampionId(
+      activeRollout,
+      globalRollout,
+    );
+    const scopeRevisions = await store.listRevisions(harness.id, 100, { scopeKey });
+    const existingPending = scopeRevisions.find(
+      (rev) => rev.status === "pending_approval" && rev.parentId === baselineRevisionId,
+    );
+
+    if (existingPending !== undefined) {
+      return makeCycle(
+        baselineRevisionId,
+        "skipped",
+        `Candidate "${existingPending.id}" is already pending approval for champion "${baselineRevisionId}".`,
+      );
+    }
+
+    if (budgets?.maxCyclesPerDay !== undefined) {
+      const sinceDay = new Date(startedAt.getTime() - DAY_MS).toISOString();
+      const recentCycles = await store.listCycles(harness.id, {
+        since: sinceDay,
+        limit: budgets.maxCyclesPerDay + 1,
+        scopeKey,
+      });
+      const executedCount = recentCycles.filter((cycle) => cycle.status !== "skipped").length;
+
+      if (executedCount >= budgets.maxCyclesPerDay) {
+        return makeCycle(
+          baselineRevisionId,
+          "skipped",
+          `Daily evolution budget reached (${executedCount}/${budgets.maxCyclesPerDay}).`,
+        );
+      }
+    }
+
+    const { revision: baselineRevision, effectiveConfig: baselineEffectiveConfig } =
+      await transitions.resolveEffectiveRevision(baselineRevisionId, globalChampion.config);
+    const effectiveChampionForCoach: HarnessRevision = {
+      ...baselineRevision,
+      config: baselineEffectiveConfig,
+    };
+
+    const recentRuns = await store.listRuns({
+      agentId: harness.id,
+      revisionId: baselineRevision.id,
+      scopeKey,
+      limit: (coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE) * 4,
+    });
+    const runIds = recentRuns.map((run) => run.runId);
+    const signals =
+      runIds.length === 0
+        ? []
+        : await store.listSignals({
+            agentId: harness.id,
+            revisionId: baselineRevision.id,
+            runIds,
+          });
+    const { failingRuns, signalsByRunId } = triageFailingRuns(recentRuns, signals, {
+      negativeFeedbackThreshold,
+      maxRuns: coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE,
+    });
+    const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
+
+    if (failingRuns.length < minFailedRuns) {
+      return makeCycle(
+        baselineRevision.id,
+        "skipped",
+        `Only ${failingRuns.length}/${minFailedRuns} failing runs accumulated for champion "${baselineRevision.id}".`,
+        { inspectedRunIds: failingRuns.map((run) => run.runId) },
+      );
+    }
+
+    const rejectedHistory = scopeRevisions
+      .filter((rev) => rev.status === "rejected" || rev.status === "rolled_back")
+      .slice(0, coach.maxRejectedHistory ?? DEFAULT_MAX_REJECTED_HISTORY);
+
+    const inspectedRunIds = failingRuns.map((run) => run.runId);
+    const { proposal, usage } = await proposeHarnessPatch(coach, {
+      agentId: harness.id,
+      scopeKey,
+      champion: effectiveChampionForCoach,
+      globalChampion: scopeKey !== undefined ? globalChampion : undefined,
+      bounds: harness.describeBounds(),
+      failingRuns,
+      signalsByRunId,
+      rejectedHistory,
+    });
+
+    if (
+      budgets?.maxCoachTokensPerCycle !== undefined &&
+      usage !== undefined &&
+      usage.totalTokens > budgets.maxCoachTokensPerCycle
+    ) {
+      return await recordExecutedCycle(
+        baselineRevision.id,
+        "error",
+        `Coach token usage (${usage.totalTokens}) exceeded maxCoachTokensPerCycle (${budgets.maxCoachTokensPerCycle}).`,
+        { inspectedRunIds, coachUsage: usage },
+      );
+    }
+
+    const candidateId = `rev_${idGenerator()}`;
+    const candidateCreatedAt = now().toISOString();
+    let nextConfig: HarnessRevision["config"];
+
+    try {
+      nextConfig = harness.applyPatch(baselineEffectiveConfig, proposal.patch);
+    } catch (error) {
+      const reason =
+        error instanceof RsiBoundsError
+          ? `${error.message} ${error.issues.join(" ")}`
+          : String(error);
+      const invalidRevision: HarnessRevision = {
+        id: candidateId,
+        agentId: harness.id,
+        scopeKey,
+        baseGlobalRevisionId: scopeKey !== undefined ? globalChampion.id : undefined,
+        parentId: baselineRevision.id,
+        skeletonHash: harness.skeletonHash,
+        config: baselineEffectiveConfig,
+        patch: proposal.patch,
+        rationale: proposal.rationale,
+        diagnosis: proposal.diagnosis,
+        evidenceRunIds: inspectedRunIds,
+        status: "rejected",
+        rejectionReason: reason,
+        createdAt: candidateCreatedAt,
+        updatedAt: candidateCreatedAt,
+      };
+      await store.putRevision(invalidRevision);
+      return await recordExecutedCycle(baselineRevision.id, "proposed_invalid", reason, {
+        candidateRevisionId: candidateId,
+        inspectedRunIds,
+        coachUsage: usage,
+      });
+    }
+
+    const diffs = harness.diff(baselineEffectiveConfig, nextConfig);
+
+    if (diffs.length === 0) {
+      return makeCycle(
+        baselineRevision.id,
+        "skipped",
+        "Coach proposed a no-op patch identical to the active champion.",
+        { inspectedRunIds, coachUsage: usage },
+      );
+    }
+
+    const overridePatch =
+      scopeKey !== undefined
+        ? computeHarnessOverridePatch(globalChampion.config, nextConfig)
+        : undefined;
+    const candidateRevision: HarnessRevision = {
+      id: candidateId,
+      agentId: harness.id,
+      scopeKey,
+      baseGlobalRevisionId: scopeKey !== undefined ? globalChampion.id : undefined,
+      parentId: baselineRevision.id,
+      skeletonHash: harness.skeletonHash,
+      config: nextConfig,
+      overridePatch,
+      patch: proposal.patch,
+      rationale: proposal.rationale,
+      diagnosis: proposal.diagnosis,
+      evidenceRunIds: inspectedRunIds,
+      status: "evaluating",
+      createdAt: candidateCreatedAt,
+      updatedAt: candidateCreatedAt,
+    };
+    await store.putRevision(candidateRevision);
+
+    let receipt;
+
+    try {
+      receipt = await evaluateCandidateRevision({
+        harness,
+        baseline: baselineRevision,
+        baselineConfig: baselineEffectiveConfig,
+        candidate: candidateRevision,
+        candidateConfig: nextConfig,
+        evals,
+        replayRuns: failingRuns,
+        baselineCache,
+        now,
+        idGenerator,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      await store.updateRevisionStatus(candidateId, "rejected", {
+        rejectionReason: `Evaluation error: ${reason}`,
+        updatedAt: now().toISOString(),
+      });
+      return await recordExecutedCycle(
+        baselineRevision.id,
+        "error",
+        `Evaluation failed with error: ${reason}`,
+        {
+          candidateRevisionId: candidateId,
+          inspectedRunIds,
+          coachUsage: usage,
+        },
+      );
+    }
+
+    await store.putEvalReceipt(receipt);
+
+    if (receipt.verdict === "failed") {
+      const reason = receipt.reasons.join(" ");
+      await store.updateRevisionStatus(candidateId, "rejected", {
+        rejectionReason: reason,
+        updatedAt: now().toISOString(),
+      });
+      return await recordExecutedCycle(baselineRevision.id, "gate_failed", reason, {
+        candidateRevisionId: candidateId,
+        inspectedRunIds,
+        coachUsage: usage,
+      });
+    }
+
+    await inFlightRenewal;
+
+    if (!leaseLost) {
+      const checkNow = now();
+
+      if (checkNow.toISOString() >= leaseExpiresAt) {
+        leaseLost = true;
+      } else {
+        try {
+          const verified = await store.acquireLock(lockKey, lockOwner, lockTtlMs, checkNow);
+
+          if (verified === undefined) {
+            leaseLost = true;
+          } else {
+            leaseExpiresAt = verified.expiresAt;
+          }
+        } catch {
+          leaseLost = true;
+        }
+      }
+    }
+
+    if (leaseLost) {
+      await store.updateRevisionStatus(candidateId, "pending_approval", {
+        updatedAt: now().toISOString(),
+      });
+      return await recordExecutedCycle(
+        baselineRevision.id,
+        "pending_approval",
+        "Candidate passed eval gate, parked for manual approval because the evolve lease was lost before rollout.",
+        {
+          candidateRevisionId: candidateId,
+          inspectedRunIds,
+          coachUsage: usage,
+        },
+      );
+    }
+
+    let committedTransition:
+      | {
+          readonly status: Exclude<RsiCycleRecord["status"], "skipped">;
+          readonly reason: string;
+        }
+      | undefined;
+
+    try {
+      committedTransition = await transitions.withRolloutLock(scopeKey, async () => {
+        const freshGlobal = await transitions.ensureGlobalBootstrapped();
+        const existingScoped =
+          scopeKey === undefined ? freshGlobal : await store.getRollout(harness.id, scopeKey);
+        const freshChampionId = await transitions.resolveLiveChampionId(
+          existingScoped,
+          freshGlobal,
+        );
+        const globalChanged =
+          scopeKey !== undefined && freshGlobal.championId !== globalChampion.id;
+        const rolloutChanged =
+          existingScoped?.paused === true ||
+          freshChampionId !== baselineRevision.id ||
+          existingScoped?.canaryId !== undefined ||
+          globalChanged;
+
+        if (rolloutMode === "manual" || leaseLost || rolloutChanged) {
+          await store.updateRevisionStatus(candidateId, "pending_approval", {
+            updatedAt: now().toISOString(),
+          });
+          let reason = "Candidate passed eval gate and is awaiting approval.";
+
+          if (leaseLost) {
+            reason =
+              "Candidate passed eval gate, parked for manual approval because the evolve lease was lost before rollout.";
+          } else if (rolloutChanged) {
+            reason =
+              "Candidate passed eval gate, parked for manual approval because rollout state changed concurrently.";
+          }
+
+          committedTransition = { status: "pending_approval", reason };
+          return committedTransition;
+        }
+
+        const targetRollout =
+          existingScoped ?? (await transitions.ensureScopeRolloutUnlocked(scopeKey));
+
+        if (rolloutMode === "canary") {
+          const updatedRollout = await transitions.startCanaryRollout(targetRollout, candidateId, {
+            allowEvaluating: true,
+          });
+          const status = updatedRollout.championId === candidateId ? "promoted" : "canary_started";
+          const reason =
+            status === "promoted"
+              ? "Candidate passed eval gate and was promoted to active."
+              : `Candidate passed eval gate and started canary rollout at ${(updatedRollout.canaryWeight * 100).toFixed(0)}%.`;
+          committedTransition = { status, reason };
+          return committedTransition;
+        }
+
+        await transitions.transitionPromoteToActive(targetRollout, candidateId, {
+          allowEvaluating: true,
+        });
+        committedTransition = {
+          status: "promoted",
+          reason: "Candidate passed eval gate and was auto-promoted to active.",
+        };
+        return committedTransition;
+      });
+    } catch (error) {
+      if (committedTransition === undefined) {
+        if (error instanceof RsiLockError) {
+          await store.updateRevisionStatus(candidateId, "pending_approval", {
+            updatedAt: now().toISOString(),
+          });
+          return await recordExecutedCycle(
+            baselineRevision.id,
+            "pending_approval",
+            "Candidate passed eval gate, parked for manual approval because rollout lock was held by another process.",
+            {
+              candidateRevisionId: candidateId,
+              inspectedRunIds,
+              coachUsage: usage,
+            },
+          );
+        }
+
+        const reason = error instanceof Error ? error.message : String(error);
+        await store.updateRevisionStatus(candidateId, "rejected", {
+          rejectionReason: `Rollout transition error: ${reason}`,
+          updatedAt: now().toISOString(),
+        });
+        return await recordExecutedCycle(
+          baselineRevision.id,
+          "error",
+          `Rollout transition failed: ${reason}`,
+          {
+            candidateRevisionId: candidateId,
+            inspectedRunIds,
+            coachUsage: usage,
+          },
+        );
+      }
+    }
+
+    return await recordExecutedCycle(
+      baselineRevision.id,
+      committedTransition.status,
+      committedTransition.reason,
+      {
+        candidateRevisionId: candidateId,
+        inspectedRunIds,
+        coachUsage: usage,
+      },
+    );
+  } finally {
+    lockReleased = true;
+    clearInterval(renewTimer);
+    await inFlightRenewal;
+    await store.releaseLock(lockKey, lockOwner).catch(() => undefined);
+  }
+}

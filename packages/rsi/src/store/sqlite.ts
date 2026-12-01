@@ -1,8 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { RsiNotFoundError, RsiStorageError } from "../errors.js";
+import { normalizeScopeKey, requireScopeKey, toScopeStorageKey } from "../runtime/scope.js";
 import type {
   HarnessRevision,
   ListRunsOptions,
+  ListScopeFilter,
   RevisionStatus,
   RolloutState,
   RsiCycleRecord,
@@ -13,8 +15,24 @@ import type {
   RsiStore,
 } from "../types.js";
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const SQLITE_IN_CLAUSE_CHUNK = 400;
+
+function resolveUpdatedRejectionReason(
+  existing: HarnessRevision,
+  status: RevisionStatus,
+  rejectionReason: string | undefined,
+): string | undefined {
+  if (rejectionReason !== undefined) {
+    return rejectionReason;
+  }
+
+  if (status === "active" || status === "canary") {
+    return undefined;
+  }
+
+  return existing.rejectionReason;
+}
 
 /** Options for opening a `SqliteRsiStore`. */
 export type SqliteRsiStoreOptions = {
@@ -52,15 +70,18 @@ export class SqliteRsiStore implements RsiStore {
           seq INTEGER PRIMARY KEY AUTOINCREMENT,
           id TEXT NOT NULL UNIQUE,
           agent_id TEXT NOT NULL,
+          scope_key TEXT NOT NULL DEFAULT '',
           status TEXT NOT NULL,
           created_at TEXT NOT NULL,
           record TEXT NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS anvia_rsi_revisions_agent ON anvia_rsi_revisions(agent_id, seq DESC);
+        CREATE INDEX IF NOT EXISTS anvia_rsi_revisions_agent ON anvia_rsi_revisions(agent_id, scope_key, seq DESC);
 
         CREATE TABLE IF NOT EXISTS anvia_rsi_rollouts (
-          agent_id TEXT PRIMARY KEY,
-          record TEXT NOT NULL
+          agent_id TEXT NOT NULL,
+          scope_key TEXT NOT NULL DEFAULT '',
+          record TEXT NOT NULL,
+          PRIMARY KEY (agent_id, scope_key)
         );
 
         CREATE TABLE IF NOT EXISTS anvia_rsi_runs (
@@ -69,10 +90,12 @@ export class SqliteRsiStore implements RsiStore {
           agent_id TEXT NOT NULL,
           revision_id TEXT NOT NULL,
           role TEXT NOT NULL,
+          scope_key TEXT,
           created_at TEXT NOT NULL,
           record TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS anvia_rsi_runs_agent_rev ON anvia_rsi_runs(agent_id, revision_id, seq DESC);
+        CREATE INDEX IF NOT EXISTS anvia_rsi_runs_agent_scope ON anvia_rsi_runs(agent_id, scope_key, seq DESC);
 
         CREATE TABLE IF NOT EXISTS anvia_rsi_signals (
           seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,10 +124,11 @@ export class SqliteRsiStore implements RsiStore {
           seq INTEGER PRIMARY KEY AUTOINCREMENT,
           id TEXT NOT NULL UNIQUE,
           agent_id TEXT NOT NULL,
+          scope_key TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL,
           record TEXT NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS anvia_rsi_cycles_agent ON anvia_rsi_cycles(agent_id, seq DESC);
+        CREATE INDEX IF NOT EXISTS anvia_rsi_cycles_agent ON anvia_rsi_cycles(agent_id, scope_key, seq DESC);
 
         CREATE TABLE IF NOT EXISTS anvia_rsi_locks (
           lock_key TEXT PRIMARY KEY,
@@ -153,33 +177,58 @@ export class SqliteRsiStore implements RsiStore {
     return row?.record === undefined ? undefined : (JSON.parse(row.record) as HarnessRevision);
   }
 
-  async listRevisions(agentId: string, limit = 100): Promise<readonly HarnessRevision[]> {
+  async listRevisions(
+    agentId: string,
+    limit = 100,
+    filter?: ListScopeFilter,
+  ): Promise<readonly HarnessRevision[]> {
     this.assertOpen();
 
     if (limit <= 0) return [];
 
+    if (filter?.allScopes === true) {
+      const rows = this.db
+        .prepare(
+          "SELECT record FROM anvia_rsi_revisions WHERE agent_id = ? ORDER BY seq DESC LIMIT ?",
+        )
+        .all(agentId, limit) as { record: string }[];
+      return rows.map((row) => JSON.parse(row.record) as HarnessRevision);
+    }
+
+    const scopeKey = toScopeStorageKey(normalizeScopeKey(filter?.scopeKey));
     const rows = this.db
       .prepare(
-        "SELECT record FROM anvia_rsi_revisions WHERE agent_id = ? ORDER BY seq DESC LIMIT ?",
+        "SELECT record FROM anvia_rsi_revisions WHERE agent_id = ? AND scope_key = ? ORDER BY seq DESC LIMIT ?",
       )
-      .all(agentId, limit) as { record: string }[];
+      .all(agentId, scopeKey, limit) as { record: string }[];
     return rows.map((row) => JSON.parse(row.record) as HarnessRevision);
   }
 
   async putRevision(revision: HarnessRevision): Promise<void> {
     this.assertOpen();
+    const normalizedScope = normalizeScopeKey(revision.scopeKey);
+    const scopeKey = toScopeStorageKey(normalizedScope);
+    const stored: HarnessRevision = {
+      ...revision,
+      scopeKey: normalizedScope,
+    };
     this.db
       .prepare(
-        `INSERT INTO anvia_rsi_revisions (id, agent_id, status, created_at, record)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET status = excluded.status, record = excluded.record`,
+        `INSERT INTO anvia_rsi_revisions (id, agent_id, scope_key, status, created_at, record)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           scope_key = excluded.scope_key,
+           status = excluded.status,
+           created_at = excluded.created_at,
+           record = excluded.record`,
       )
       .run(
-        revision.id,
-        revision.agentId,
-        revision.status,
-        revision.createdAt,
-        JSON.stringify(revision),
+        stored.id,
+        stored.agentId,
+        scopeKey,
+        stored.status,
+        stored.createdAt,
+        JSON.stringify(stored),
       );
   }
 
@@ -205,7 +254,7 @@ export class SqliteRsiStore implements RsiStore {
       const updated: HarnessRevision = {
         ...existing,
         status,
-        rejectionReason: options?.rejectionReason ?? existing.rejectionReason,
+        rejectionReason: resolveUpdatedRejectionReason(existing, status, options?.rejectionReason),
         updatedAt: options?.updatedAt ?? new Date().toISOString(),
       };
       this.db
@@ -222,33 +271,75 @@ export class SqliteRsiStore implements RsiStore {
     }
   }
 
-  async getRollout(agentId: string): Promise<RolloutState | undefined> {
+  async getRollout(agentId: string, scopeKey?: string): Promise<RolloutState | undefined> {
     this.assertOpen();
+    const storageScope = toScopeStorageKey(normalizeScopeKey(scopeKey));
     const row = this.db
-      .prepare("SELECT record FROM anvia_rsi_rollouts WHERE agent_id = ?")
-      .get(agentId) as { record?: string } | undefined;
+      .prepare("SELECT record FROM anvia_rsi_rollouts WHERE agent_id = ? AND scope_key = ?")
+      .get(agentId, storageScope) as { record?: string } | undefined;
     return row?.record === undefined ? undefined : (JSON.parse(row.record) as RolloutState);
+  }
+
+  async listRollouts(agentId: string): Promise<readonly RolloutState[]> {
+    this.assertOpen();
+    const rows = this.db
+      .prepare("SELECT record FROM anvia_rsi_rollouts WHERE agent_id = ? ORDER BY scope_key ASC")
+      .all(agentId) as { record: string }[];
+    return rows.map((row) => JSON.parse(row.record) as RolloutState);
   }
 
   async putRollout(rollout: RolloutState): Promise<void> {
     this.assertOpen();
+    const normalizedScope = normalizeScopeKey(rollout.scopeKey);
+    const storageScope = toScopeStorageKey(normalizedScope);
+    const stored: RolloutState = {
+      ...rollout,
+      scopeKey: normalizedScope,
+    };
     this.db
       .prepare(
-        `INSERT INTO anvia_rsi_rollouts (agent_id, record) VALUES (?, ?)
-         ON CONFLICT(agent_id) DO UPDATE SET record = excluded.record`,
+        `INSERT INTO anvia_rsi_rollouts (agent_id, scope_key, record) VALUES (?, ?, ?)
+         ON CONFLICT(agent_id, scope_key) DO UPDATE SET record = excluded.record`,
       )
-      .run(rollout.agentId, JSON.stringify(rollout));
+      .run(rollout.agentId, storageScope, JSON.stringify(stored));
+  }
+
+  async deleteRollout(agentId: string, scopeKey: string): Promise<void> {
+    this.assertOpen();
+    const storageScope = requireScopeKey(scopeKey);
+    this.db
+      .prepare("DELETE FROM anvia_rsi_rollouts WHERE agent_id = ? AND scope_key = ?")
+      .run(agentId, storageScope);
   }
 
   async putRun(run: RsiRunRecord): Promise<void> {
     this.assertOpen();
+    const normalizedScope = normalizeScopeKey(run.scopeKey);
+    const scopeKey = normalizedScope ?? null;
+    const stored: RsiRunRecord = {
+      ...run,
+      scopeKey: normalizedScope,
+    };
     this.db
       .prepare(
-        `INSERT INTO anvia_rsi_runs (run_id, agent_id, revision_id, role, created_at, record)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(run_id) DO UPDATE SET record = excluded.record`,
+        `INSERT INTO anvia_rsi_runs (run_id, agent_id, revision_id, role, scope_key, created_at, record)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(run_id) DO UPDATE SET
+           revision_id = excluded.revision_id,
+           role = excluded.role,
+           scope_key = excluded.scope_key,
+           created_at = excluded.created_at,
+           record = excluded.record`,
       )
-      .run(run.runId, run.agentId, run.revisionId, run.role, run.createdAt, JSON.stringify(run));
+      .run(
+        stored.runId,
+        stored.agentId,
+        stored.revisionId,
+        stored.role,
+        scopeKey,
+        stored.createdAt,
+        JSON.stringify(stored),
+      );
   }
 
   async getRun(runId: string): Promise<RsiRunRecord | undefined> {
@@ -278,6 +369,13 @@ export class SqliteRsiStore implements RsiStore {
       params.push(options.role);
     }
 
+    const scopeFilter = normalizeScopeKey(options.scopeKey);
+
+    if (scopeFilter !== undefined) {
+      clauses.push("scope_key = ?");
+      params.push(scopeFilter);
+    }
+
     if (options.since !== undefined) {
       clauses.push("created_at >= ?");
       params.push(options.since);
@@ -299,7 +397,11 @@ export class SqliteRsiStore implements RsiStore {
       .prepare(
         `INSERT INTO anvia_rsi_signals (id, run_id, agent_id, revision_id, created_at, record)
          VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET record = excluded.record`,
+         ON CONFLICT(id) DO UPDATE SET
+           run_id = excluded.run_id,
+           revision_id = excluded.revision_id,
+           created_at = excluded.created_at,
+           record = excluded.record`,
       )
       .run(
         signal.id,
@@ -329,10 +431,11 @@ export class SqliteRsiStore implements RsiStore {
     }
 
     if (options.runIds !== undefined) {
+      const uniqueRunIds = [...new Set(options.runIds)];
       const collected: { readonly seq: number; readonly record: RsiSignalRecord }[] = [];
 
-      for (let offset = 0; offset < options.runIds.length; offset += SQLITE_IN_CLAUSE_CHUNK) {
-        const chunk = options.runIds.slice(offset, offset + SQLITE_IN_CLAUSE_CHUNK);
+      for (let offset = 0; offset < uniqueRunIds.length; offset += SQLITE_IN_CLAUSE_CHUNK) {
+        const chunk = uniqueRunIds.slice(offset, offset + SQLITE_IN_CLAUSE_CHUNK);
         const clauses = ["agent_id = ?"];
         const params: (string | number)[] = [options.agentId];
 
@@ -399,7 +502,10 @@ export class SqliteRsiStore implements RsiStore {
       .prepare(
         `INSERT INTO anvia_rsi_eval_receipts (id, agent_id, revision_id, created_at, record)
          VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET record = excluded.record`,
+         ON CONFLICT(id) DO UPDATE SET
+           revision_id = excluded.revision_id,
+           created_at = excluded.created_at,
+           record = excluded.record`,
       )
       .run(
         receipt.id,
@@ -435,18 +541,32 @@ export class SqliteRsiStore implements RsiStore {
 
   async putCycle(cycle: RsiCycleRecord): Promise<void> {
     this.assertOpen();
+    const normalizedScope = normalizeScopeKey(cycle.scopeKey);
+    const scopeKey = toScopeStorageKey(normalizedScope);
+    const stored: RsiCycleRecord = {
+      ...cycle,
+      scopeKey: normalizedScope,
+    };
     this.db
       .prepare(
-        `INSERT INTO anvia_rsi_cycles (id, agent_id, created_at, record)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET record = excluded.record`,
+        `INSERT INTO anvia_rsi_cycles (id, agent_id, scope_key, created_at, record)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           scope_key = excluded.scope_key,
+           created_at = excluded.created_at,
+           record = excluded.record`,
       )
-      .run(cycle.id, cycle.agentId, cycle.createdAt, JSON.stringify(cycle));
+      .run(stored.id, stored.agentId, scopeKey, stored.createdAt, JSON.stringify(stored));
   }
 
   async listCycles(
     agentId: string,
-    options?: { readonly since?: string | undefined; readonly limit?: number | undefined },
+    options?: {
+      readonly since?: string | undefined;
+      readonly limit?: number | undefined;
+      readonly scopeKey?: string | undefined;
+      readonly allScopes?: boolean | undefined;
+    },
   ): Promise<readonly RsiCycleRecord[]> {
     this.assertOpen();
     const limit = options?.limit ?? 100;
@@ -455,6 +575,11 @@ export class SqliteRsiStore implements RsiStore {
 
     const clauses = ["agent_id = ?"];
     const params: (string | number)[] = [agentId];
+
+    if (options?.allScopes !== true) {
+      clauses.push("scope_key = ?");
+      params.push(toScopeStorageKey(normalizeScopeKey(options?.scopeKey)));
+    }
 
     if (options?.since !== undefined) {
       clauses.push("created_at >= ?");

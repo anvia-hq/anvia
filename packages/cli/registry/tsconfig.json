@@ -7,7 +7,10 @@
       "@anvia/client": ["../../client/src/index.ts"],
       "@anvia/core": ["../../core/src/index.ts"],
       "@anvia/core/*": ["../../core/src/*/index.ts"],
-      "@anvia/react": ["../../react/src/index.ts"]
+      "@anvia/react": ["../../react/src/index.ts"],
+      "@anvia/rsi": ["../../rsi/src/index.ts"],
+      "@anvia/rsi/client": ["../../rsi/src/client.ts"],
+      "@anvia/rsi/protocol": ["../../rsi/src/protocol.ts"]
     }
   },
   "include": ["*.tsx"]

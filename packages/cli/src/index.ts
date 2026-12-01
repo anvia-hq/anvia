@@ -97,6 +97,7 @@ export {
   type RegistryCatalogEntry,
   type RegistryCss,
   type RegistryItemName,
+  type RegistryPackageKey,
 } from "./domains/ui/catalog";
 export { uiDomain } from "./domains/ui/commands";
 export {

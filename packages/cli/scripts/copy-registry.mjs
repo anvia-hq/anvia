@@ -17,3 +17,9 @@ writeFileSync(
   new URL("react.json", destination),
   `${JSON.stringify({ version: reactPkg.version })}\n`,
 );
+
+const rsiPkg = JSON.parse(readFileSync(new URL("../../rsi/package.json", import.meta.url), "utf8"));
+writeFileSync(
+  new URL("rsi.json", destination),
+  `${JSON.stringify({ version: rsiPkg.version, zod: rsiPkg.peerDependencies?.zod })}\n`,
+);

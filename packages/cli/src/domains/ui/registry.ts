@@ -3,7 +3,13 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadTsConfig, parseJsonc } from "../../core/jsonc";
-import { registryCatalog, revealCss, type RegistryCss, type RegistryItemName } from "./catalog";
+import {
+  registryCatalog,
+  revealCss,
+  type RegistryCss,
+  type RegistryItemName,
+  type RegistryPackageKey,
+} from "./catalog";
 
 export type RegistryFile = {
   content: string;
@@ -39,7 +45,22 @@ export function createRegistryItem(
 ): AnviaRegistryItem {
   const entry = registryCatalog[name];
   const registryDirectory = options.registryDirectory ?? bundledRegistryDirectory();
-  const packageVersion = options.packageVersion ?? registryPackageVersion(registryDirectory);
+  const packageManifest = tryReadRegistryPackageManifest(registryDirectory, entry.packageKey);
+  const packageVersion = options.packageVersion ?? packageManifest?.version;
+
+  if (packageVersion === undefined) {
+    const manifestFilename = entry.packageKey === "rsi" ? "rsi.json" : "react.json";
+    throw new Error(
+      `Missing ${entry.packageKey} package version in ${join(registryDirectory, manifestFilename)}.`,
+    );
+  }
+
+  const packageName = entry.packageKey === "rsi" ? "@anvia/rsi" : "@anvia/react";
+  const dependencies = [`${packageName}@${packageVersion}`];
+
+  if (entry.requiresZod) {
+    dependencies.push(packageManifest?.zod !== undefined ? `zod@${packageManifest.zod}` : "zod");
+  }
 
   const files: RegistryFile[] = entry.files.map((filename) => ({
     content: readFileSync(join(registryDirectory, filename), "utf8"),
@@ -50,7 +71,7 @@ export function createRegistryItem(
 
   const item: AnviaRegistryItem = {
     $schema: "https://ui.shadcn.com/schema/registry-item.json",
-    dependencies: [`@anvia/react@${packageVersion}`],
+    dependencies,
     description: entry.description,
     files,
     name,
@@ -133,28 +154,46 @@ function resolveAliasTarget(alias: string, paths: Record<string, string[]>): str
   return bestTarget;
 }
 
-function registryPackageVersion(registryDirectory: string): string {
-  const manifestPath = join(registryDirectory, "react.json");
+type RegistryPackageManifest = {
+  version: string;
+  zod?: string;
+};
+
+function tryReadRegistryPackageManifest(
+  registryDirectory: string,
+  packageKey: RegistryPackageKey,
+): RegistryPackageManifest | undefined {
+  const manifestFilename = packageKey === "rsi" ? "rsi.json" : "react.json";
+  const manifestPath = join(registryDirectory, manifestFilename);
 
   if (existsSync(manifestPath)) {
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { version?: unknown };
-
-    if (typeof manifest.version === "string") {
-      return manifest.version;
-    }
-  }
-
-  const workspaceReactManifest = resolve(registryDirectory, "../../react/package.json");
-
-  if (existsSync(workspaceReactManifest)) {
-    const manifest = JSON.parse(readFileSync(workspaceReactManifest, "utf8")) as {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       version?: unknown;
+      zod?: unknown;
     };
 
     if (typeof manifest.version === "string") {
-      return manifest.version;
+      return typeof manifest.zod === "string"
+        ? { version: manifest.version, zod: manifest.zod }
+        : { version: manifest.version };
     }
   }
 
-  throw new Error(`Missing React package version in ${manifestPath}.`);
+  const workspaceManifest = resolve(registryDirectory, `../../${packageKey}/package.json`);
+
+  if (existsSync(workspaceManifest)) {
+    const manifest = JSON.parse(readFileSync(workspaceManifest, "utf8")) as {
+      version?: unknown;
+      peerDependencies?: { zod?: unknown };
+    };
+
+    if (typeof manifest.version === "string") {
+      const zod = manifest.peerDependencies?.zod;
+      return typeof zod === "string"
+        ? { version: manifest.version, zod }
+        : { version: manifest.version };
+    }
+  }
+
+  return undefined;
 }

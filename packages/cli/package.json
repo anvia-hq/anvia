@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@anvia/react": "workspace:*",
+    "@anvia/rsi": "workspace:*",
     "@types/node": "^24.9.1",
     "@types/react": "^19.3.0",
     "react": "19.3.1",

@@ -509,6 +509,11 @@ describe("SqliteRsiStore", () => {
       ),
     ).toEqual(["run_tenant_a"]);
     expect(
+      (await migratedStore.listRuns({ agentId: "legacy-agent", globalOnly: true })).map(
+        (r) => r.runId,
+      ),
+    ).toEqual(["run_v1"]);
+    expect(
       (await migratedStore.listCycles("legacy-agent", { scopeKey: "tenant-a" })).map((c) => c.id),
     ).toEqual(["cyc_tenant_a"]);
     expect(

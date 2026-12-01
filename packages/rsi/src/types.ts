@@ -551,6 +551,8 @@ export type ListRunsOptions = {
   readonly revisionId?: string | undefined;
   readonly role?: RsiRunRole | undefined;
   readonly scopeKey?: string | undefined;
+  /** When `true` and `scopeKey` is omitted, restricts results to unscoped (global) runs only. */
+  readonly globalOnly?: boolean | undefined;
   readonly since?: string | undefined;
   readonly limit?: number | undefined;
 };

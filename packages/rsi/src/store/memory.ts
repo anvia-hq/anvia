@@ -185,7 +185,11 @@ export class InMemoryRsiStore implements RsiStore {
 
       if (options.role !== undefined && run.role !== options.role) continue;
 
-      if (scopeFilter !== undefined && run.scopeKey !== scopeFilter) continue;
+      if (scopeFilter !== undefined) {
+        if (run.scopeKey !== scopeFilter) continue;
+      } else if (options.globalOnly === true && run.scopeKey !== undefined) {
+        continue;
+      }
 
       if (options.since !== undefined && run.createdAt < options.since) continue;
 

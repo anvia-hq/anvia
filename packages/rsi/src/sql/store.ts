@@ -348,6 +348,8 @@ export class SqlRsiStore implements RsiStore {
     if (scopeFilter !== undefined) {
       params.push(scopeFilter);
       clauses.push(`scope_key = $${params.length}::text`);
+    } else if (options.globalOnly === true) {
+      clauses.push("scope_key IS NULL");
     }
 
     if (options.since !== undefined) {

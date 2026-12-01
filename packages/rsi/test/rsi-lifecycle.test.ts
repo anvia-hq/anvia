@@ -1122,4 +1122,139 @@ describe("createRsi production lifecycle", () => {
     );
     expect(postReleaseLease?.owner).toBe("fresh-worker");
   });
+
+  it("parks passing candidate at pending_approval instead of leaving evaluating if post-gate rollout lock is contended", async () => {
+    const store = createInMemoryRsiStore();
+    const orderModel = createOrderAwareModel();
+    const harness = createOrderHarness(orderModel);
+
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        async propose() {
+          await store.acquireLock("rollout:order-support", "other-operator", 30_000, new Date());
+          return {
+            proposal: {
+              diagnosis: "Missing ISO date rule.",
+              rationale: "Specify YYYY-MM-DD.",
+              patch: { instructions: "Use YYYY-MM-DD dates." },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0.5 },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    await expect(rsi.generate({ prompt: "Find order" })).rejects.toThrow();
+
+    const cycle = await rsi.evolve();
+    expect(cycle.status).toBe("pending_approval");
+    const candidate = await rsi.getRevision(cycle.candidateRevisionId!);
+    expect(candidate?.status).toBe("pending_approval");
+  });
+
+  it("parks candidate at pending_approval when evolve lease expires before rollout and preserves active status if post-commit releaseLock fails", async () => {
+    const store = createInMemoryRsiStore();
+    const orderModel = createOrderAwareModel();
+    const harness = createOrderHarness(orderModel);
+    let clockMs = Date.parse("2026-12-01T12:00:00.000Z");
+
+    const rsiExpiredLease = createRsi({
+      harness,
+      store,
+      now: () => new Date(clockMs),
+      coach: {
+        minFailedRunsToTrigger: 1,
+        async propose() {
+          clockMs += 10 * 60_000;
+          return {
+            proposal: {
+              diagnosis: "Missing ISO date rule.",
+              rationale: "Specify YYYY-MM-DD.",
+              patch: { instructions: "Use YYYY-MM-DD dates." },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0.5 },
+      },
+      rollout: { mode: "auto" },
+      budgets: { lockTtlMs: 60_000 },
+    });
+
+    await expect(rsiExpiredLease.generate({ prompt: "Find order" })).rejects.toThrow();
+
+    const expiredCycle = await rsiExpiredLease.evolve();
+    expect(expiredCycle.status).toBe("pending_approval");
+    expect(expiredCycle.reason).toContain("evolve lease was lost");
+    const parkedCandidate = await rsiExpiredLease.getRevision(expiredCycle.candidateRevisionId!);
+    expect(parkedCandidate?.status).toBe("pending_approval");
+
+    const store2 = createInMemoryRsiStore();
+    const originalRelease = store2.releaseLock.bind(store2);
+    let failRolloutRelease = false;
+    store2.releaseLock = async (key, owner) => {
+      if (failRolloutRelease && key === "rollout:order-support") {
+        failRolloutRelease = false;
+        throw new Error("Simulated post-commit releaseLock error");
+      }
+
+      return originalRelease(key, owner);
+    };
+
+    const rsiPostCommit = createRsi({
+      harness,
+      store: store2,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        async propose() {
+          failRolloutRelease = true;
+          return {
+            proposal: {
+              diagnosis: "Missing ISO date rule.",
+              rationale: "Specify YYYY-MM-DD.",
+              patch: { instructions: "Use YYYY-MM-DD dates." },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0.5 },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    await expect(rsiPostCommit.generate({ prompt: "Find order" })).rejects.toThrow();
+
+    const promotedCycle = await rsiPostCommit.evolve();
+    expect(promotedCycle.status).toBe("promoted");
+    const promotedRev = await rsiPostCommit.getRevision(promotedCycle.candidateRevisionId!);
+    expect(promotedRev?.status).toBe("active");
+    const rolloutAfter = await rsiPostCommit.getRollout();
+    expect(rolloutAfter.championId).toBe(promotedCycle.candidateRevisionId);
+  });
 });

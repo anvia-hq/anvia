@@ -705,6 +705,7 @@ export function createRsi<
 
       let lockReleased = false;
       let leaseLost = false;
+      let leaseExpiresAt = lease.expiresAt;
       let inFlightRenewal: Promise<void> | undefined;
       const renewIntervalMs = Math.min(
         Math.max(10, Math.floor(lockTtlMs / 3)),
@@ -719,6 +720,8 @@ export function createRsi<
             if (renewed === undefined) {
               leaseLost = true;
               clearInterval(renewTimer);
+            } else {
+              leaseExpiresAt = renewed.expiresAt;
             }
           })
           .catch(() => undefined)
@@ -951,39 +954,125 @@ export function createRsi<
           });
         }
 
-        return await withRolloutLock(async () => {
-          const freshRollout = await ensureBootstrappedUnlocked();
-          const stateChanged =
-            freshRollout.paused ||
-            freshRollout.championId !== champion.id ||
-            freshRollout.canaryId !== undefined;
+        await inFlightRenewal;
 
-          if (rolloutMode === "manual" || stateChanged) {
-            await store.updateRevisionStatus(candidateId, "pending_approval", {
-              updatedAt: now().toISOString(),
-            });
-            const reason = stateChanged
-              ? "Candidate passed eval gate, parked for manual approval because rollout state changed concurrently."
-              : "Candidate passed eval gate and is awaiting approval.";
-            return await recordExecutedCycle(champion.id, "pending_approval", reason, {
+        if (!leaseLost) {
+          const checkNow = now();
+
+          if (checkNow.toISOString() >= leaseExpiresAt) {
+            leaseLost = true;
+          } else {
+            try {
+              const verified = await store.acquireLock(lockKey, lockOwner, lockTtlMs, checkNow);
+
+              if (verified === undefined) {
+                leaseLost = true;
+              } else {
+                leaseExpiresAt = verified.expiresAt;
+              }
+            } catch {
+              leaseLost = true;
+            }
+          }
+        }
+
+        if (leaseLost) {
+          await store.updateRevisionStatus(candidateId, "pending_approval", {
+            updatedAt: now().toISOString(),
+          });
+          return await recordExecutedCycle(
+            champion.id,
+            "pending_approval",
+            "Candidate passed eval gate, parked for manual approval because the evolve lease was lost before rollout.",
+            {
               candidateRevisionId: candidateId,
               inspectedRunIds,
               coachUsage: usage,
-            });
-          }
+            },
+          );
+        }
 
-          if (rolloutMode === "canary") {
-            const updatedRollout = await startCanaryRollout(freshRollout, candidateId, {
-              allowEvaluating: true,
+        let committedTransition:
+          | {
+              readonly status: Exclude<RsiCycleRecord["status"], "skipped">;
+              readonly reason: string;
+            }
+          | undefined;
+
+        try {
+          committedTransition = await withRolloutLock(async () => {
+            const freshRollout = await ensureBootstrappedUnlocked();
+            const rolloutChanged =
+              freshRollout.paused ||
+              freshRollout.championId !== champion.id ||
+              freshRollout.canaryId !== undefined;
+
+            if (rolloutMode === "manual" || leaseLost || rolloutChanged) {
+              await store.updateRevisionStatus(candidateId, "pending_approval", {
+                updatedAt: now().toISOString(),
+              });
+              let reason = "Candidate passed eval gate and is awaiting approval.";
+
+              if (leaseLost) {
+                reason =
+                  "Candidate passed eval gate, parked for manual approval because the evolve lease was lost before rollout.";
+              } else if (rolloutChanged) {
+                reason =
+                  "Candidate passed eval gate, parked for manual approval because rollout state changed concurrently.";
+              }
+
+              committedTransition = { status: "pending_approval", reason };
+              return committedTransition;
+            }
+
+            if (rolloutMode === "canary") {
+              const updatedRollout = await startCanaryRollout(freshRollout, candidateId, {
+                allowEvaluating: true,
+              });
+              const status =
+                updatedRollout.championId === candidateId ? "promoted" : "canary_started";
+              const reason =
+                status === "promoted"
+                  ? "Candidate passed eval gate and was promoted to active."
+                  : `Candidate passed eval gate and started canary rollout at ${(updatedRollout.canaryWeight * 100).toFixed(0)}%.`;
+              committedTransition = { status, reason };
+              return committedTransition;
+            }
+
+            await transitionPromoteToActive(freshRollout, candidateId, { allowEvaluating: true });
+            committedTransition = {
+              status: "promoted",
+              reason: "Candidate passed eval gate and was auto-promoted to active.",
+            };
+            return committedTransition;
+          });
+        } catch (error) {
+          if (committedTransition === undefined) {
+            if (error instanceof RsiLockError) {
+              await store.updateRevisionStatus(candidateId, "pending_approval", {
+                updatedAt: now().toISOString(),
+              });
+              return await recordExecutedCycle(
+                champion.id,
+                "pending_approval",
+                "Candidate passed eval gate, parked for manual approval because rollout lock was held by another process.",
+                {
+                  candidateRevisionId: candidateId,
+                  inspectedRunIds,
+                  coachUsage: usage,
+                },
+              );
+            }
+
+            const reason = error instanceof Error ? error.message : String(error);
+            await store.updateRevisionStatus(candidateId, "rejected", {
+              rejectionReason: `Rollout transition error: ${reason}`,
+              updatedAt: now().toISOString(),
             });
-            const status =
-              updatedRollout.championId === candidateId ? "promoted" : "canary_started";
             return await recordExecutedCycle(
               champion.id,
-              status,
-              status === "promoted"
-                ? "Candidate passed eval gate and was promoted to active."
-                : `Candidate passed eval gate and started canary rollout at ${(updatedRollout.canaryWeight * 100).toFixed(0)}%.`,
+              "error",
+              `Rollout transition failed: ${reason}`,
               {
                 candidateRevisionId: candidateId,
                 inspectedRunIds,
@@ -991,19 +1080,18 @@ export function createRsi<
               },
             );
           }
+        }
 
-          await transitionPromoteToActive(freshRollout, candidateId, { allowEvaluating: true });
-          return await recordExecutedCycle(
-            champion.id,
-            "promoted",
-            "Candidate passed eval gate and was auto-promoted to active.",
-            {
-              candidateRevisionId: candidateId,
-              inspectedRunIds,
-              coachUsage: usage,
-            },
-          );
-        });
+        return await recordExecutedCycle(
+          champion.id,
+          committedTransition.status,
+          committedTransition.reason,
+          {
+            candidateRevisionId: candidateId,
+            inspectedRunIds,
+            coachUsage: usage,
+          },
+        );
       } finally {
         lockReleased = true;
         clearInterval(renewTimer);

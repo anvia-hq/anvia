@@ -95,10 +95,9 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - name: Build core package
-        run: pnpm --filter @anvia/core build
-
       - name: Build dependencies
+        # Builds @anvia/core and @anvia/memory-sqlite too: both are devDependencies, so the
+        # ellipsis filter already includes them and a separate core build would be redundant.
         run: pnpm --filter @anvia/durable... build
 
       - name: Test durable

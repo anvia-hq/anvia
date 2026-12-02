@@ -20,6 +20,7 @@ const representativePackages = new Set([
   "@anvia/otel",
   "@anvia/pgvector",
   "@anvia/react",
+  "@anvia/rsi",
   "@anvia/server",
   "@anvia/studio",
 ]);

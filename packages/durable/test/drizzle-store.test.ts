@@ -46,6 +46,68 @@ describe("DrizzleDurableStore", () => {
     expect(rows.rows).toEqual([{ status: "completed", agent_id: "researcher" }]);
   });
 
+  it("claims queued runs with and without agentIds filter through DrizzleDurableStore", async () => {
+    const { db } = await database();
+    for (const statement of POSTGRES_DDL) await db.execute(sql.raw(statement));
+
+    const seeder = await DurableRuntime.open({
+      store: new DrizzleDurableStore(db),
+      agents: [
+        {
+          agent: makeAgent(
+            (_request, signal) =>
+              new Promise((_, reject) =>
+                signal?.addEventListener("abort", () => reject(signal.reason)),
+              ),
+          ),
+          version: "1",
+        },
+      ],
+    });
+    let runId: string;
+    try {
+      const run = await seeder.submit(
+        { agentId: "researcher", sessionId: "s-claim", requestId: "r-claim", prompt: "hi" },
+        { enqueue: true },
+      );
+      runId = run.id;
+    } finally {
+      await seeder.close();
+    }
+
+    const worker = new DrizzleDurableStore(db);
+    cleanup.push(() => worker.close());
+    await worker.join();
+
+    const none = await worker.claim({
+      workerId: "w-1",
+      now: new Date().toISOString(),
+      limit: 5,
+      leaseMs: 60_000,
+      agentIds: ["other-agent"],
+    });
+    expect(none).toEqual([]);
+
+    const matched = await worker.claim({
+      workerId: "w-1",
+      now: new Date().toISOString(),
+      limit: 5,
+      leaseMs: 60_000,
+      agentIds: ["researcher"],
+    });
+    expect(matched.map((claim) => claim.runId)).toEqual([runId]);
+    await worker.release(matched);
+
+    const unfiltered = await worker.claim({
+      workerId: "w-2",
+      now: new Date().toISOString(),
+      limit: 5,
+      leaseMs: 60_000,
+    });
+    expect(unfiltered.map((claim) => claim.runId)).toEqual([runId]);
+    await worker.release(unfiltered);
+  });
+
   it("refuses a second live owner and releases ownership on close", async () => {
     const { db } = await database();
     for (const statement of POSTGRES_DDL) await db.execute(sql.raw(statement));

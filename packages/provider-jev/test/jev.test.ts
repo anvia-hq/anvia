@@ -393,13 +393,138 @@ describe("Jev client", () => {
     });
   });
 
-  it("rejects blank credentials, model ids, and mixed injection options", () => {
+  it("rejects blank credentials, model ids, invalid decision endpoints, and mixed injection options", () => {
     vi.stubEnv("TYPESAFE_API_KEY", "");
     expect(() => new JevClient({})).toThrow(TypeError);
     expect(() => new JevClient({ apiKey: " " })).toThrow(TypeError);
+    expect(() => new JevClient({ apiKey: "key", decisionEndpoint: " " })).toThrow(TypeError);
+    expect(() => new JevClient({ apiKey: "key", decisionEndpoint: "not-a-url" })).toThrow(
+      TypeError,
+    );
+    expect(() => new JevClient({ apiKey: "key", decisionEndpoint: "ftp://example.com" })).toThrow(
+      TypeError,
+    );
     const { client, sdk } = clientWithResponse({});
     expect(() => client.decisionModel({ modelId: " " })).toThrow(TypeError);
     expect(() => new JevClient({ client: sdk, apiKey: "key" } as never)).toThrow(TypeError);
+    expect(
+      () =>
+        new JevClient({ client: sdk, decisionEndpoint: "https://example.com/decisions" } as never),
+    ).toThrow(TypeError);
+    expect(() => new JevClient({ client: sdk, compression: false } as never)).toThrow(TypeError);
+    expect(() => new JevClient({ client: sdk, fetch: vi.fn() } as never)).toThrow(TypeError);
+  });
+
+  it("supports custom decisionEndpoint, compression: false, and custom fetch without breaking listModels", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/models")) {
+        return new Response(
+          JSON.stringify({
+            models: [{ name: "jev-1", description: "Decision model", release_date: "2026-09-15" }],
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      return new Response(JSON.stringify(fixture({ q0: { type: "noul", noul: 0.75 } })), {
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const client = new JevClient({
+      apiKey: "or-key",
+      baseUrl: "https://openrouter.ai/api/",
+      decisionEndpoint: "https://openrouter.ai/api/alpha/decisions",
+      compression: false,
+      fetch,
+    });
+
+    const largeState = "x".repeat(2048);
+    const result = await decide({
+      model: client.decisionModel({ modelId: JEV_LATEST }),
+      state: largeState,
+      questions: { urgent: check({ instructions: "Urgent?" }) },
+    });
+
+    expect(result.answers.urgent.probability).toBe(0.75);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [decisionUrl, decisionInit] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(decisionUrl).toBe("https://openrouter.ai/api/alpha/decisions");
+    const headers = new Headers(decisionInit.headers);
+    expect(headers.get("content-encoding")).toBeNull();
+    expect(typeof decisionInit.body).toBe("string");
+
+    const listed = await client.listModels();
+    expect(listed.data).toHaveLength(1);
+    const [modelsUrl] = fetch.mock.calls[1] as unknown as [string, RequestInit];
+    expect(modelsUrl).toBe("https://openrouter.ai/api/v1/models");
+  });
+
+  it("routes decisionEndpoint using its origin when baseUrl is omitted", async () => {
+    vi.stubEnv("TYPESAFE_BASE_URL", "https://ignored.example");
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith("/models")) {
+        return new Response(
+          JSON.stringify({
+            models: [{ name: "jev-1", description: "Decision model", release_date: "2026-09-15" }],
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      return new Response(JSON.stringify(fixture({ q0: { type: "noul", noul: 0.5 } })), {
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const client = new JevClient({
+      apiKey: "or-key",
+      decisionEndpoint: "https://openrouter.ai/api/alpha/decisions",
+      fetch,
+    });
+
+    await decide({
+      model: client.decisionModel({ modelId: JEV_LATEST }),
+      state: "hello",
+      questions: { urgent: check({ instructions: "Urgent?" }) },
+    });
+
+    await client.listModels();
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/alpha/decisions");
+    expect(fetch.mock.calls[1]?.[0]).toBe("https://openrouter.ai/v1/models");
+  });
+
+  it("supports custom fetch without decisionEndpoint and rejects missing global fetch for decisionEndpoint", async () => {
+    const fetch = vi.fn(
+      async (_url: string) =>
+        new Response(JSON.stringify(fixture({ q0: { type: "noul", noul: 0.9 } })), {
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const client = new JevClient({
+      apiKey: "test-key",
+      baseUrl: "https://jev.example",
+      fetch,
+    });
+    const result = await decide({
+      model: client.decisionModel({ modelId: JEV_LATEST }),
+      state: "hello",
+      questions: { urgent: check({ instructions: "Urgent?" }) },
+    });
+    expect(result.answers.urgent.probability).toBe(0.9);
+    expect(fetch.mock.calls[0]?.[0]).toBe("https://jev.example/v1/systemone");
+
+    vi.stubGlobal("fetch", undefined);
+    expect(
+      () =>
+        new JevClient({
+          apiKey: "test-key",
+          decisionEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        }),
+    ).toThrow(TypeError);
   });
 
   it("lists models with normalized metadata", async () => {

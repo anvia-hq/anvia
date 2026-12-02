@@ -127,7 +127,13 @@ describe("public exports", () => {
     expect(packageJson.exports).toHaveProperty("./agent/interactions", {
       types: "./dist/agent/interactions/index.d.ts",
       import: "./dist/agent/interactions/index.js",
+      default: "./dist/agent/interactions/index.js",
     });
+    for (const [subpath, target] of Object.entries(packageJson.exports ?? {})) {
+      expect(target, subpath).toMatchObject({
+        default: (target as { import: string }).import,
+      });
+    }
   });
 
   it("exposes internal agent integration and hook contracts without leaking to public barrels", () => {

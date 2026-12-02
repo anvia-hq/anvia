@@ -25,31 +25,38 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./sqlite": {
       "types": "./dist/sqlite.d.ts",
-      "import": "./dist/sqlite.js"
+      "import": "./dist/sqlite.js",
+      "default": "./dist/sqlite.js"
     },
     "./protocol": {
       "types": "./dist/protocol.d.ts",
-      "import": "./dist/protocol.js"
+      "import": "./dist/protocol.js",
+      "default": "./dist/protocol.js"
     },
     "./maintenance": {
       "types": "./dist/maintenance.d.ts",
-      "import": "./dist/maintenance.js"
+      "import": "./dist/maintenance.js",
+      "default": "./dist/maintenance.js"
     },
     "./postgres": {
       "types": "./dist/postgres.d.ts",
-      "import": "./dist/postgres.js"
+      "import": "./dist/postgres.js",
+      "default": "./dist/postgres.js"
     },
     "./drizzle": {
       "types": "./dist/drizzle.d.ts",
-      "import": "./dist/drizzle.js"
+      "import": "./dist/drizzle.js",
+      "default": "./dist/drizzle.js"
     },
     "./prisma": {
       "types": "./dist/prisma.d.ts",
-      "import": "./dist/prisma.js"
+      "import": "./dist/prisma.js",
+      "default": "./dist/prisma.js"
     }
   },
   "scripts": {

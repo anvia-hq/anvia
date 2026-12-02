@@ -939,7 +939,7 @@ function validateConstraintRecord(record: Neo4jRecord, expected: ExpectedConstra
 
   if (
     entityType !== "NODE" ||
-    type !== "UNIQUENESS" ||
+    (type !== "UNIQUENESS" && type !== "NODE_PROPERTY_UNIQUENESS") ||
     !sameStrings(labels, [expected.label]) ||
     !sameStrings(properties, expected.properties)
   ) {

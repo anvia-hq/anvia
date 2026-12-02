@@ -217,7 +217,7 @@ export class SqlDurableStore implements DurableStore {
         `SELECT r.id FROM anvia_durable_runs r
          WHERE r.status IN ('queued', 'pending', 'running', 'retry_wait')
          AND (r.status <> 'retry_wait' OR r.next_attempt_at <= $1::text)
-         AND ($3::jsonb IS NULL OR r.agent_id IN (SELECT jsonb_array_elements_text($3::jsonb)))
+         AND ($3::text::jsonb IS NULL OR r.agent_id IN (SELECT jsonb_array_elements_text($3::text::jsonb)))
          AND NOT EXISTS (SELECT 1 FROM anvia_durable_runs previous
            WHERE previous.session_id = r.session_id AND previous.seq < r.seq
            AND previous.status NOT IN ${TERMINAL})

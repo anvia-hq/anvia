@@ -1,6 +1,6 @@
 {
   "name": "@anvia/rsi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Embeddable, eval-gated recursive self-improvement for production Anvia agent harnesses.",
   "author": "anvia",
   "license": "MIT",

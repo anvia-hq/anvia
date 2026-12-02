@@ -1,5 +1,11 @@
 # @anvia/cli
 
+## 1.8.0
+
+### Minor Changes
+
+- 8dba92e: Add editable RSI UI components (`rsi-feedback`, `rsi-diff`, `rsi-rollout`, `rsi-approvals`, and `rsi-console`) to the `@anvia/cli ui` shadcn registry, built on `@anvia/rsi/client` and `@anvia/rsi/protocol`.
+
 ## 1.7.0
 
 ### Minor Changes

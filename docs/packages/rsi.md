@@ -1,5 +1,7 @@
 # `@anvia/rsi`
 
+[Package overview](../../packages/rsi/README.md) · [npm bootstrap and release setup](../releases/rsi.md)
+
 Embeddable, eval-gated Recursive Self-Improvement (RSI) for production Anvia agent harnesses.
 
 ## Overview

@@ -16,6 +16,8 @@ import { choice, decide } from "@anvia/core/decision";
 const client = new JevClient({
   apiKey: process.env.TYPESAFE_API_KEY,
   // baseUrl: "https://your-typesafe-compatible-endpoint.example",
+  // decisionEndpoint: "https://openrouter.ai/api/alpha/decisions",
+  // compression: false,
   // headers: { "X-Application": "catalog" },
 });
 const model = client.decisionModel({ modelId: JEV_LATEST });
@@ -35,6 +37,11 @@ console.log(result.answers.category.choice);
 
 `apiKey` falls back to `TYPESAFE_API_KEY` when omitted. An explicitly blank key is rejected.
 `modelId` is required and accepts `JEV_LATEST` (`"jev-latest"`), `JEV_PREVIEW` (`"jev-preview"`), or other non-empty model IDs.
+Pass `compression: false` for compatible gateways (such as OpenRouter) that reject `zstd` request
+bodies, `decisionEndpoint` when decision requests live at a full custom URL rather than
+`<baseUrl>/v1/systemone` (when `baseUrl` is omitted, the SDK base URL defaults to
+`decisionEndpoint`'s origin rather than `TYPESAFE_BASE_URL`), and `fetch` to customize the
+underlying HTTP transport.
 
 ## Injecting the official SDK
 
@@ -45,7 +52,8 @@ const sdk = new TypeSafeClient({ apiKey: process.env.TYPESAFE_API_KEY! });
 const client = new JevClient({ client: sdk });
 ```
 
-Injection is mutually exclusive with `apiKey`, `baseUrl`, and `headers`. Managed clients disable
+Injection is mutually exclusive with `apiKey`, `baseUrl`, `decisionEndpoint`, `headers`,
+`compression`, and `fetch`. Managed clients disable
 SDK logging. Injected clients retain their logging configuration. The adapter disables SDK retries
 per call for both construction paths, so `decide({ retries })` owns retry behavior.
 

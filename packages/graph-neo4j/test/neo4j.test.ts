@@ -427,6 +427,96 @@ describe("Neo4j schema and lifecycle", () => {
     expect(driver.executeQuery).not.toHaveBeenCalled();
   });
 
+  it("accepts Neo4j 2026 NODE_PROPERTY_UNIQUENESS constraints and rejects incompatible constraint types", async () => {
+    const buildDriver = (constraintType: string) =>
+      fakeDriver({
+        transactionRun: async (query) => {
+          if (query.includes("dbms.components")) {
+            return { records: [record({ version: "2026.01.0" })] };
+          }
+
+          if (query.startsWith("SHOW INDEXES")) {
+            return {
+              records: [
+                ["support_chunks_vector", "SupportChunk"],
+                ["support_entities_vector", "SupportEntity"],
+              ]
+                .map(([name, label]) =>
+                  record({
+                    name,
+                    state: "ONLINE",
+                    type: "VECTOR",
+                    entityType: "NODE",
+                    labelsOrTypes: [label],
+                    properties: ["__anvia_embedding"],
+                    options: {
+                      indexConfig: {
+                        "vector.dimensions": 2,
+                        "vector.similarity_function": "cosine",
+                      },
+                    },
+                  }),
+                )
+                .concat([
+                  record({
+                    name: "support_chunks_text",
+                    state: "ONLINE",
+                    type: "FULLTEXT",
+                    entityType: "NODE",
+                    labelsOrTypes: ["SupportChunk"],
+                    properties: ["__anvia_text"],
+                    options: {},
+                  }),
+                  record({
+                    name: "support_entities_text",
+                    state: "ONLINE",
+                    type: "FULLTEXT",
+                    entityType: "NODE",
+                    labelsOrTypes: ["SupportEntity"],
+                    properties: ["name", "title"],
+                    options: {},
+                  }),
+                ]),
+            };
+          }
+
+          if (query.startsWith("SHOW CONSTRAINTS")) {
+            return {
+              records: [
+                ["document", "SupportDocument", ["__anvia_id"]],
+                ["chunk", "SupportChunk", ["__anvia_id"]],
+                ["entity", "SupportEntity", ["__anvia_key"]],
+                ["entity_Product", "Product", ["id"]],
+                ["entity_Incident", "Incident", ["id"]],
+              ].map(([suffix, label, properties]) =>
+                record({
+                  name: `anvia_support_${suffix}_identity`,
+                  type: constraintType,
+                  entityType: "NODE",
+                  labelsOrTypes: [label],
+                  properties,
+                }),
+              ),
+            };
+          }
+
+          return { records: [] };
+        },
+      });
+
+    const compatible = managed(
+      new Neo4jClient({ driver: buildDriver("NODE_PROPERTY_UNIQUENESS").value }),
+    );
+    await expect(compatible.ensure({ indexTimeoutMs: 1_000 })).resolves.toBeUndefined();
+
+    const incompatible = managed(
+      new Neo4jClient({ driver: buildDriver("NODE_PROPERTY_EXISTENCE").value }),
+    );
+    await expect(incompatible.ensure({ indexTimeoutMs: 1_000 })).rejects.toThrow(
+      /does not match its registration/,
+    );
+  });
+
   it("provisions reusable tenant-scoped constraints and vector indexes", async () => {
     const driver = fakeDriver({
       transactionRun: async (query) => {

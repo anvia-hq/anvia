@@ -190,18 +190,18 @@
 .dark,
 [data-theme="dark"] {
   color-scheme: dark;
-  --ops-bg: var(--black);
-  --ops-sheet: var(--zinc-950);
-  --ops-card: var(--zinc-900);
-  --ops-ink: var(--zinc-300);
-  --ops-muted: var(--zinc-500);
-  --ops-dim: var(--zinc-700);
-  --ops-line: var(--zinc-800);
+  --ops-bg: #0e1013;
+  --ops-sheet: #1b1f22;
+  --ops-card: #202529;
+  --ops-ink: #e4e4e7;
+  --ops-muted: #8a8a95;
+  --ops-dim: #52525b;
+  --ops-line: #2a2f34;
   --ops-hair: var(--ops-line);
   --ops-strong: var(--white);
   --ops-strong-text: var(--zinc-950);
-  --ops-control-active: var(--zinc-950);
-  --ops-row-selected: var(--zinc-900);
+  --ops-control-active: #252a2e;
+  --ops-row-selected: #252a2e;
   --sb-status-success-ink: #86efac;
   --sb-status-success-fill: #14532d;
   --sb-status-danger-ink: #fca5a5;

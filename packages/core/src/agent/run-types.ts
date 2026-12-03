@@ -173,7 +173,7 @@ export type AgentOutcome<Output = string> =
 
 /** Run-level content deltas, not tagged with a turn. */
 export type AgentDeltaEvent =
-  | { type: "text_delta"; delta: string }
+  | { type: "text_delta"; delta: string; id?: string }
   | {
       type: "reasoning_delta";
       delta: string;
@@ -268,6 +268,7 @@ type AgentChildStreamEventBase<Output = string, RawResponse = unknown> =
       type: "text_delta";
       turn: number;
       delta: string;
+      id?: string;
     }
   | {
       type: "reasoning_delta";

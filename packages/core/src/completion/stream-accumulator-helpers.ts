@@ -350,22 +350,83 @@ export function nonToolPartsMatchFinal(
       );
     }
 
-    if (index < 0) return false;
+    if (index >= 0) {
+      unmatched.splice(index, 1);
+      continue;
+    }
 
-    unmatched.splice(index, 1);
+    if (part.type === "text") {
+      const matchedIndices = matchCoalescedTextIndices(part.text, unmatched);
+
+      if (matchedIndices !== undefined) {
+        for (let i = matchedIndices.length - 1; i >= 0; i -= 1) {
+          const matchedIndex = matchedIndices[i];
+
+          if (matchedIndex !== undefined) unmatched.splice(matchedIndex, 1);
+        }
+
+        continue;
+      }
+    }
+
+    return false;
   }
 
-  return unmatched.every(
-    (part) =>
-      part.type === "reasoning" &&
-      part.text === "" &&
-      (part.details === undefined ||
-        part.details.every(
-          (detail) =>
-            detail.type === "encrypted" ||
-            ((detail.type === "text" || detail.type === "summary") && detail.text === ""),
-        )),
+  return unmatched.every(isFinalOnlyReasoning);
+}
+
+function isFinalOnlyReasoning(part: AssistantContentPart): boolean {
+  return (
+    part.type === "reasoning" &&
+    part.text === "" &&
+    (part.details === undefined ||
+      part.details.every(
+        (detail) =>
+          detail.type === "encrypted" ||
+          ((detail.type === "text" || detail.type === "summary") && detail.text === ""),
+      ))
   );
+}
+
+function isPlainTextPart(
+  part: AssistantContentPart,
+): part is Extract<AssistantContentPart, { type: "text" }> {
+  return part.type === "text" && typeof part.text === "string" && Object.keys(part).length === 2;
+}
+
+function matchCoalescedTextIndices(
+  expectedText: string,
+  unmatched: readonly AssistantContentPart[],
+): number[] | undefined {
+  for (let start = 0; start < unmatched.length; start += 1) {
+    const first = unmatched[start];
+
+    if (first === undefined || !isPlainTextPart(first) || !expectedText.startsWith(first.text)) {
+      continue;
+    }
+
+    let combined = first.text;
+    const indices = [start];
+
+    for (let cursor = start + 1; cursor < unmatched.length; cursor += 1) {
+      const candidate = unmatched[cursor];
+
+      if (candidate === undefined) break;
+
+      if (isFinalOnlyReasoning(candidate)) continue;
+
+      if (!isPlainTextPart(candidate)) break;
+
+      combined += candidate.text;
+      indices.push(cursor);
+
+      if (!expectedText.startsWith(combined)) break;
+
+      if (combined === expectedText) return indices;
+    }
+  }
+
+  return undefined;
 }
 
 function reasoningMatchesFinal(accumulated: ReasoningPart, final: ReasoningPart): boolean {

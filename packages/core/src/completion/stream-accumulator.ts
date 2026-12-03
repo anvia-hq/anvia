@@ -31,13 +31,14 @@ import type {
 import { Usage } from "./types";
 
 type OrderedPartRef =
-  | { type: "text"; key: string }
+  | { type: "text"; key: string; id?: string }
   | { type: "reasoning"; key: string }
   | { type: "tool_call"; key: string };
 
 export class CompletionStreamAccumulator<RawResponse = unknown> {
   private orderedParts: OrderedPartRef[] = [];
   private textParts = new Map<string, string>();
+  private textKeyById = new Map<string, string>();
   private reasoningByKey = new Map<string, ReasoningState>();
   private reasoningKeyById = new Map<string, string>();
   private toolCalls = new Map<string, PartialToolCall>();
@@ -50,12 +51,17 @@ export class CompletionStreamAccumulator<RawResponse = unknown> {
 
   accept(event: CompletionModelStreamEvent<RawResponse>): AccumulatedStreamEvent | undefined {
     if (event.type === "text_delta") {
-      if (typeof event.delta !== "string") {
+      if (
+        typeof event.delta !== "string" ||
+        (event.id !== undefined && !isNonblankString(event.id))
+      ) {
         throw new CompletionProviderOutputError({ kind: "invalid-stream-event" });
       }
 
-      this.appendText(event.delta);
-      return { type: "text_delta", delta: event.delta };
+      this.appendText(event.delta, event.id);
+      return event.id === undefined
+        ? { type: "text_delta", delta: event.delta }
+        : { type: "text_delta", delta: event.delta, id: event.id };
     }
 
     if (event.type === "reasoning_delta") {
@@ -391,11 +397,27 @@ export class CompletionStreamAccumulator<RawResponse = unknown> {
     return this.withAccumulatedArtifacts({ ...finalResponse, choice }, accumulatedResponse);
   }
 
-  private appendText(delta: string): void {
-    const lastPart = this.orderedParts.at(-1);
-    const key = lastPart?.type === "text" ? lastPart.key : this.createTextKey();
+  private appendText(delta: string, id?: string): void {
+    if (id !== undefined) {
+      const existingKey = this.textKeyById.get(id);
 
-    if (lastPart?.type !== "text") {
+      if (existingKey !== undefined) {
+        this.textParts.set(existingKey, `${this.textParts.get(existingKey) ?? ""}${delta}`);
+        return;
+      }
+
+      const key = this.createTextKey();
+      this.textKeyById.set(id, key);
+      this.orderedParts.push({ type: "text", key, id });
+      this.textParts.set(key, delta);
+      return;
+    }
+
+    const lastPart = this.orderedParts.at(-1);
+    const key =
+      lastPart?.type === "text" && lastPart.id === undefined ? lastPart.key : this.createTextKey();
+
+    if (lastPart?.type !== "text" || lastPart.id !== undefined) {
       this.orderedParts.push({ type: "text", key });
     }
 

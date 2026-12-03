@@ -343,7 +343,7 @@ function FilterGroup(props: {
 }) {
   return (
     <section className="mb-4">
-      <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <h2 className="mb-2 text-xs font-semibold uppercase tracking-label text-muted-foreground">
         {props.label}
       </h2>
       <div className="flex flex-wrap gap-1.5">

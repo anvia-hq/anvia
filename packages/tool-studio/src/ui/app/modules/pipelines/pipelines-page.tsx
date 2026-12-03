@@ -330,7 +330,7 @@ function PipelineSidebarTabs(props: {
           aria-controls={pipelinePanelId(tab.id)}
           aria-selected={props.activeTab === tab.id}
           className={[
-            "h-8 rounded-lg px-2 text-xs font-semibold uppercase tracking-[0.1em] transition duration-200",
+            "h-8 rounded-lg px-2 text-xs font-semibold uppercase tracking-widest transition duration-200",
             props.activeTab === tab.id
               ? "bg-foreground text-background"
               : "text-muted-foreground hover:bg-transparent hover:text-foreground",
@@ -359,7 +359,7 @@ function pipelinePanelId(tab: PipelineSidebarTab): string {
 function Metric(props: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-lg bg-background px-2.5 py-2.5">
-      <div className="truncate text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+      <div className="truncate text-xs font-semibold uppercase tracking-widest text-muted-foreground">
         {props.label}
       </div>
       <div className="mt-1 truncate text-base font-semibold tabular-nums text-foreground">
@@ -380,7 +380,7 @@ function PipelineInputPanel(props: {
     <section className="grid gap-4">
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className=" text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Pipeline input
           </div>
           <p className="m-0 mt-1 text-xs leading-5 text-muted-foreground">
@@ -398,7 +398,7 @@ function PipelineInputPanel(props: {
         </Button>
       </div>
       <label className="grid gap-2" htmlFor="pipeline-run-input">
-        <span className=" text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <span className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
           JSON
         </span>
         <Textarea
@@ -453,7 +453,7 @@ function PipelineRunsPanel(props: {
     <section className="grid gap-3">
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className=" text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Runs
           </div>
           <p className="m-0 mt-1 text-xs leading-5 text-muted-foreground">
@@ -505,7 +505,7 @@ function PipelineRunRow(props: {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span
               className={[
-                "rounded-md border border-hair bg-card px-2 py-1 text-xs font-semibold uppercase tracking-[0.08em]",
+                "rounded-md border border-hair bg-card px-2 py-1 text-xs font-semibold uppercase tracking-widest",
                 pipelineRunStatusClass(props.run.status),
               ].join(" ")}
             >
@@ -542,7 +542,7 @@ function PipelineRunOutputBlock(props: { title: string; output: string }) {
   return (
     <div className="mt-4 border-t border-hair pt-3">
       <div className="flex min-w-0 items-center justify-between gap-3">
-        <span className=" text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <span className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
           {props.title}
         </span>
         <span className=" text-xs font-medium tabular-nums text-muted-foreground">
@@ -607,7 +607,7 @@ function NodeInspector(props: {
   return (
     <section className="grid content-start gap-5">
       <div>
-        <div className=" text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
           Selected node
         </div>
         <h2 className="m-0 mt-2 text-lg font-semibold tracking-tight text-foreground">
@@ -633,7 +633,7 @@ function NodeInspector(props: {
       />
       {metadata.length > 0 ? (
         <div className="grid gap-2">
-          <div className=" text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Metadata
           </div>
           <div className="grid gap-1">
@@ -684,7 +684,7 @@ function PipelineLogsSection(props: {
     <section className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <div className=" text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Pipeline logs
           </div>
           <div className="mt-1 truncate text-xs font-medium text-muted-foreground">
@@ -785,7 +785,7 @@ function DetailList(props: { items: Array<[string, string | undefined]> }) {
 
 function Badge(props: { children: string }) {
   return (
-    <span className="rounded-lg border border-hair bg-background px-2 py-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+    <span className="rounded-lg border border-hair bg-background px-2 py-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
       {props.children}
     </span>
   );

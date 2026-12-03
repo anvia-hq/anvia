@@ -280,7 +280,7 @@ function SourceWorkspace(props: {
       {showSources ? (
         <div className="min-w-0 overflow-x-auto border-b border-hair">
           <div className="flex min-h-11 min-w-max items-center gap-2">
-            <span className="mr-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            <span className="mr-2 text-xs font-semibold uppercase tracking-label text-muted-foreground">
               {tabLabel(props.activeTab)}
             </span>
             {props.sources.map((source) => (

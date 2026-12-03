@@ -232,7 +232,7 @@ function RawSummary(props: { summary: StudioStatusSummary }) {
     <section className="grid min-w-0 content-start gap-3">
       <SectionHeader title="raw summary" value="JSON" />
       <details className="group grid min-w-0 overflow-hidden border-y border-hair" open>
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground marker:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-label text-muted-foreground marker:hidden">
           Payload
           <span className="font-medium normal-case tracking-normal group-open:hidden">Show</span>
           <span className="hidden font-medium normal-case tracking-normal group-open:inline">
@@ -262,7 +262,7 @@ function SectionHeader(props: { title: string; value: string }) {
 
 function SectionLabel(props: { children: string }) {
   return (
-    <h2 className="m-0 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+    <h2 className="m-0 text-xs font-semibold uppercase tracking-label text-muted-foreground">
       {props.children}
     </h2>
   );
@@ -271,7 +271,7 @@ function SectionLabel(props: { children: string }) {
 function StatusFact(props: { label: string; value: string | number }) {
   return (
     <div className="grid min-w-0 gap-1 border-b border-hair px-3 py-3 first:pt-3 last:border-b-0">
-      <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
         {props.label}
       </span>
       <span className="min-w-0 truncate text-sm text-foreground" title={String(props.value)}>

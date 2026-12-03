@@ -7,6 +7,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --tracking-label: 0.16em;
   --font-heading: var(--font-sans);
   --font-logo: "Geist Mono Variable", monospace;
   --font-mono: "Geist Mono Variable", monospace;
@@ -300,7 +301,7 @@
     padding: 0.125rem 0.5rem;
     background: var(--secondary);
     color: var(--secondary-foreground);
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 500;
     line-height: 1;
     white-space: nowrap;

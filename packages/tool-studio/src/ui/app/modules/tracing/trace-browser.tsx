@@ -122,7 +122,7 @@ function TraceTable(props: {
     >
       <ScrollArea className="h-full min-h-0">
         <div className="grid min-w-280">
-          <div className="sticky top-0 z-10 grid min-h-11 grid-cols-[minmax(220px,1.3fr)_150px_120px_120px_120px_120px_110px_90px] items-center gap-4 border-b bg-header px-4 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground backdrop-blur">
+          <div className="sticky top-0 z-10 grid min-h-11 grid-cols-[minmax(220px,1.3fr)_150px_120px_120px_120px_120px_110px_90px] items-center gap-4 border-b bg-header px-4 text-xs font-semibold uppercase tracking-label text-muted-foreground backdrop-blur">
             <span>Trace</span>
             <span>Session</span>
             <span>Agent</span>
@@ -550,7 +550,7 @@ function TraceTreeRow(props: {
           <span className="truncate text-xs font-medium text-current" title={props.title}>
             {props.title}
           </span>
-          <span className="flex flex-wrap gap-x-2 text-[10px] text-muted-foreground">
+          <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
             {props.subtitle}
           </span>
         </span>

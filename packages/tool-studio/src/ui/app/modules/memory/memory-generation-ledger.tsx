@@ -37,7 +37,7 @@ export function MemoryGenerationLedger(props: { records: StudioMemoryMessageReco
   const rows = memoryGenerationRows(props.records);
   return (
     <section className="grid min-w-0 overflow-hidden border-y border-hair">
-      <header className="flex min-h-11 items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <header className="flex min-h-11 items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-label text-muted-foreground">
         <span>Assistant responses</span>
         <span className="font-medium normal-case tracking-normal">{rows.length} responses</span>
       </header>

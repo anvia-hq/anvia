@@ -557,7 +557,7 @@ function ConversationDetail(props: {
         <header className="grid gap-4 border-b border-hair pb-5">
           <div className="flex min-w-0 items-start justify-between gap-4 max-md:grid">
             <div className="grid min-w-0 gap-2">
-              <div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              <div className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
                 Persisted conversation
               </div>
               <h2 className="m-0 min-w-0 truncate text-2xl font-semibold leading-none text-foreground">
@@ -616,7 +616,7 @@ function JsonPanel(props: { title: string; value: unknown }) {
   const count = Array.isArray(props.value) ? props.value.length : undefined;
   return (
     <details className="group grid min-w-0 overflow-hidden border-y border-hair" open>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground marker:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-label text-muted-foreground marker:hidden">
         <span>{props.title}</span>
         <span className="font-medium normal-case tracking-normal">
           {count === undefined ? "JSON" : `${count} items`}
@@ -636,7 +636,7 @@ function JsonPanel(props: { title: string; value: unknown }) {
 function SectionLabel(props: { label: string; value: number }) {
   return (
     <div className="flex min-w-0 items-center justify-between gap-3">
-      <h2 className="m-0 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+      <h2 className="m-0 text-xs font-semibold uppercase tracking-label text-muted-foreground">
         {props.label}
       </h2>
       <span className="text-xs font-semibold tabular-nums text-muted-foreground">
@@ -649,7 +649,7 @@ function SectionLabel(props: { label: string; value: number }) {
 function Fact(props: { label: string; value: string | number }) {
   return (
     <div className="grid min-w-0 gap-1 px-3 py-3 first:pl-0 last:pr-0">
-      <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
         {props.label}
       </span>
       <span className="min-w-0 truncate text-sm text-foreground" title={String(props.value)}>

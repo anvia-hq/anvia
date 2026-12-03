@@ -113,7 +113,7 @@ export function TracePayloadSection(props: {
             className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90"
           />
           <h3 className="m-0 text-sm font-semibold">{props.title}</h3>
-          <span className="ml-auto font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+          <span className="ml-auto font-mono text-xs uppercase tracking-wide text-muted-foreground">
             {tooLarge ? "Large payload" : `${fieldCount} ${fieldCount === 1 ? "field" : "fields"}`}
           </span>
         </summary>
@@ -154,7 +154,7 @@ function PayloadModeSwitch(props: {
         <button
           aria-pressed={props.value === option.id}
           className={cn(
-            "h-5 rounded px-2 font-mono text-[10px] font-medium uppercase tracking-wide text-muted-foreground",
+            "h-5 rounded px-2 font-mono text-xs font-medium uppercase tracking-wide text-muted-foreground",
             props.value === option.id && "bg-accent text-foreground",
           )}
           key={option.id}
@@ -202,7 +202,7 @@ function ReadableMessages(props: {
       </div>
       {props.tools.length > 0 ? (
         <section>
-          <p className="mb-3 font-mono text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="mb-3 font-mono text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Available tools · {props.tools.length}
           </p>
           <div className="grid gap-2">
@@ -249,7 +249,7 @@ function ToolDisclosure(props: { tool: TracePayloadTool; label: string }) {
   return (
     <details className="border-l-2 border-tone-tool pl-3">
       <summary className="cursor-pointer list-none py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-3 [&::-webkit-details-marker]:hidden">
-        <span className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+        <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">
           {props.label}
         </span>{" "}
         <span className="font-semibold">{props.tool.name}</span>
@@ -382,7 +382,7 @@ function StructuredRow(props: { label: string; value: unknown; depth: number }) 
           className="size-3 text-muted-foreground transition-transform group-open/row:rotate-90"
         />
         <span>{props.label}</span>
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {Array.isArray(props.value) ? `${entries.length} items` : `${entries.length} fields`}
         </span>
       </summary>

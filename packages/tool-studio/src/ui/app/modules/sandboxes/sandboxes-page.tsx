@@ -471,7 +471,7 @@ function SandboxRail(props: {
   return (
     <StudioSurface className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
       <div className="border-b border-hair px-4 py-3">
-        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
           Workspaces
         </span>
         <p className="m-0 mt-1 text-xs text-muted-foreground">
@@ -494,11 +494,11 @@ function SandboxRail(props: {
               <strong className="truncate text-sm font-semibold text-foreground">
                 {sandbox.id}
               </strong>
-              <StudioStatusBadge className="shrink-0 px-1.5 py-0.5 text-[10px]">
+              <StudioStatusBadge className="shrink-0 px-1.5 py-0.5 text-xs">
                 {sandbox.provider}
               </StudioStatusBadge>
             </span>
-            <span className="truncate font-mono text-[11px] font-normal text-muted-foreground">
+            <span className="truncate font-mono text-xs font-normal text-muted-foreground">
               {sandbox.workdir}
             </span>
           </Button>
@@ -520,7 +520,7 @@ function FileBrowser(props: {
   return (
     <StudioSurface className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)]">
       <div className="border-b border-hair px-4 py-3">
-        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
           Files
         </span>
         <p className="m-0 mt-1 text-xs text-muted-foreground">One level at a time</p>
@@ -572,7 +572,7 @@ function FileBrowser(props: {
               aria-hidden="true"
             />
             <span className="truncate text-foreground">{basename(file.path)}</span>
-            <span className="font-mono text-[10px] font-normal text-muted-foreground">
+            <span className="font-mono text-xs font-normal text-muted-foreground">
               {file.type === "file" ? formatBytes(file.size) : file.type}
             </span>
           </Button>
@@ -587,7 +587,7 @@ function SandboxOverview(props: { sandbox: StudioSandboxSummary; error: string }
     <StudioSurface className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Active sandbox
           </span>
           <h2 className="m-0 mt-1 truncate text-lg font-semibold text-foreground">
@@ -619,7 +619,7 @@ function SandboxOverview(props: { sandbox: StudioSandboxSummary; error: string }
 function MetadataList(props: { label: string; values: string[] }) {
   return (
     <div className="rounded-lg border border-hair bg-background p-3">
-      <span className="font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+      <span className="font-semibold uppercase tracking-widest text-muted-foreground">
         {props.label}
       </span>
       <p className="m-0 mt-1 break-words font-mono leading-5 text-foreground">
@@ -635,10 +635,10 @@ function FilePreviewPanel(props: { preview: FilePreview | undefined; sandboxRef:
     <StudioSurface className="grid min-h-64 grid-rows-[auto_minmax(0,1fr)]">
       <div className="flex min-h-12 items-center justify-between gap-3 border-b border-hair px-4 py-2">
         <div className="min-w-0">
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Preview
           </span>
-          <p className="m-0 mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+          <p className="m-0 mt-0.5 truncate font-mono text-xs text-muted-foreground">
             {file?.path ?? "Select a file"}
           </p>
         </div>
@@ -770,7 +770,7 @@ function RuntimePanel(props: {
                 {[process.command, ...process.args].join(" ")}
               </span>
             </span>
-            <StudioStatusBadge className="px-1.5 py-0.5 text-[10px]">
+            <StudioStatusBadge className="px-1.5 py-0.5 text-xs">
               {process.status}
             </StudioStatusBadge>
           </Button>
@@ -783,7 +783,7 @@ function RuntimePanel(props: {
     <StudioSurface className="p-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Runtime
           </span>
           <p className="m-0 mt-1 text-xs text-muted-foreground">
@@ -826,7 +826,7 @@ function RuntimePanel(props: {
 function RuntimeSection(props: { title: string; children: ReactNode }) {
   return (
     <section className="grid gap-2">
-      <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+      <h3 className="m-0 text-xs font-semibold uppercase tracking-label text-muted-foreground">
         {props.title}
       </h3>
       {props.children}
@@ -845,11 +845,11 @@ function RuntimeEmpty(props: { text: string }) {
 function LogBlock(props: { label: string; text: string; truncated: boolean }) {
   return (
     <div className="overflow-hidden rounded-md border border-hair bg-background">
-      <div className="flex items-center justify-between border-b border-hair px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+      <div className="flex items-center justify-between border-b border-hair px-3 py-1.5 text-xs font-semibold uppercase tracking-label text-muted-foreground">
         <span>{props.label}</span>
         {props.truncated ? <span>truncated</span> : null}
       </div>
-      <pre className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-[11px] leading-5 text-foreground">
+      <pre className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-xs leading-5 text-foreground">
         {props.text || "No output"}
       </pre>
     </div>

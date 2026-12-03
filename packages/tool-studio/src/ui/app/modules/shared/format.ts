@@ -2,6 +2,17 @@ import type { StudioConfig, StudioTrace } from "../../../../types";
 import { isRecord } from "./object";
 import type { ActivePage, ToolApproval, TraceStatusFilter } from "./types";
 
+/** Relative time as a phrase: "just now", "5m ago"; empty for invalid dates. */
+export function formatTimeAgo(value: string): string {
+  const relative = formatRelativeTime(value);
+
+  if (relative === "") {
+    return "";
+  }
+
+  return relative === "now" ? "just now" : `${relative} ago`;
+}
+
 export function formatRelativeTime(value: string): string {
   const date = new Date(value);
 

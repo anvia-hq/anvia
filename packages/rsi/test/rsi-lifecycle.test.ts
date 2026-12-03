@@ -1325,4 +1325,100 @@ describe("createRsi production lifecycle", () => {
     expect(cycle.status).toBe("skipped");
     expect(cycle.reason).toContain("0/1 failing runs");
   });
+
+  it("reaps interrupted evaluating revisions and selects unused lineage evidence without reusing consumed runs", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "lineage-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request: CompletionRequest): Promise<CompletionResponse> {
+        const text = (request.instructions ?? "").includes("YYYY-MM-DD")
+          ? "Order ORD-42 found."
+          : "Order not found.";
+        return {
+          choice: [{ type: "text", text }],
+          usage: makeUsage(10, 5),
+          rawResponse: undefined,
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "lineage-agent",
+      models: { default: model },
+      defaultModel: "default",
+      evolvable: { instructions: { initial: "Find orders.", maxLength: 500 } },
+    });
+    const inspectedByCycle: string[][] = [];
+
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        async propose(context) {
+          inspectedByCycle.push(context.failingRuns.map((run) => run.runId));
+          return {
+            proposal: {
+              diagnosis: "Missing ISO date rule.",
+              rationale: "Specify YYYY-MM-DD.",
+              patch: {
+                instructions: `Use YYYY-MM-DD dates (cycle ${inspectedByCycle.length}).`,
+              },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0 },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    const initialRollout = await rsi.bootstrap();
+    const baselineRev = (await rsi.getRevision(initialRollout.championId))!;
+    await store.putRevision({
+      ...baselineRev,
+      id: "rev_interrupted_eval",
+      parentId: baselineRev.id,
+      evidenceRunIds: ["run_interrupted"],
+      status: "evaluating",
+    });
+
+    const run1 = await rsi.generate({ prompt: "Find order" });
+    const run2 = await rsi.generate({ prompt: "Find order again" });
+
+    await rsi.recordFeedback(run1.rsi.runId, { score: 0 });
+    const firstCycle = await rsi.evolve();
+    expect(firstCycle.status).toBe("promoted");
+    expect(inspectedByCycle[0]).toEqual([run1.rsi.runId]);
+
+    const reaped = await rsi.getRevision("rev_interrupted_eval");
+    expect(reaped?.status).toBe("rejected");
+    expect(reaped?.rejectionReason).toBe("Interrupted before evaluation completed.");
+
+    const secondCycle = await rsi.evolve();
+    expect(secondCycle.status).toBe("skipped");
+    expect(secondCycle.reason).toContain("0/1 failing runs");
+
+    await rsi.recordFeedback(run2.rsi.runId, { score: 0 });
+    const thirdCycle = await rsi.evolve();
+    expect(thirdCycle.status).toBe("promoted");
+    expect(inspectedByCycle).toHaveLength(2);
+    expect(inspectedByCycle[1]).toEqual([run2.rsi.runId]);
+  });
 });

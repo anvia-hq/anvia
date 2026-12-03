@@ -146,6 +146,17 @@ describe("Studio UI routes", () => {
 
     const missing = await app.request("http://studio.test/studio/assets/missing.bin");
     expect(missing.status).toBe(404);
+
+    for (const traversal of [
+      "/studio/assets/%252e%252e%5C%252e%252e%5Cpackage.json",
+      "/studio/assets/%2e%2e%5c%2e%2e%5cpackage.json",
+      "/studio/assets/..%5c..%5cpackage.json",
+      "/studio/assets/.",
+      "/studio/assets/..",
+    ]) {
+      const blocked = await app.request(`http://studio.test${traversal}`);
+      expect(blocked.status).toBe(404);
+    }
   });
 
   it("honors rootRoutes false while configured page paths redirect", async () => {

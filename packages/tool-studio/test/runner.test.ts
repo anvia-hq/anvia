@@ -2129,21 +2129,31 @@ describe("Anvia studio", () => {
     });
   });
 
-  it("serializes cyclic model metadata in runtime summaries", async () => {
+  it("exposes allowlisted model metadata without leaking client credentials or cyclic fields", async () => {
     const model = new QueueModel([]);
-    Object.assign(model, { self: model });
+    Object.assign(model, {
+      self: model,
+      client: { apiKey: "sk-secret-provider-key", _options: { apiKey: "sk-secret-provider-key" } },
+      apiKey: "sk-top-level-secret",
+    });
     const agent = new Agent({ id: "support", model });
     const runner = new Studio([agent]);
 
     const runtime = await runner.fetch(new Request("http://runner.test/agents/support/runtime"));
     expect(runtime.status).toBe(200);
-    await expect(runtime.json()).resolves.toMatchObject({
+    const body = (await runtime.json()) as { id: string; model: Record<string, unknown> };
+    expect(body).toMatchObject({
       id: "support",
       model: {
         provider: "test",
-        self: "[Circular]",
+        modelId: "test",
       },
     });
+    expect(body.model).not.toHaveProperty("client");
+    expect(body.model).not.toHaveProperty("apiKey");
+    expect(body.model).not.toHaveProperty("self");
+    expect(JSON.stringify(body)).not.toContain("sk-secret");
+    expect(JSON.stringify(body)).not.toContain("sk-top-level");
   });
 
   it("exposes MCP server metadata for registered agents", async () => {

@@ -127,24 +127,34 @@ export class Studio implements AnviaStudio {
     this.shutdownPromise = undefined;
 
     const port = serveOptions.port ?? Number(process.env.RUNNER_PORT ?? 4021);
+    const hostname = serveOptions.hostname ?? "127.0.0.1";
     const serverOptions: Parameters<typeof serve>[0] = {
       fetch: (request, env) => this.studio.app.fetch(request, env),
       port,
+      hostname,
     };
     this.websocketServer = new WebSocketServer({ noServer: true });
     serverOptions.websocket = {
       server: this.websocketServer as unknown as WebSocketServerLike,
     };
 
-    if (serveOptions.hostname !== undefined) serverOptions.hostname = serveOptions.hostname;
-
     this.server = serve(serverOptions);
 
     const log = serveOptions.log ?? true;
 
     if (log) {
-      const host = serveOptions.hostname ?? "localhost";
-      this.logAddress(host, port);
+      const displayHost = serveOptions.hostname ?? "localhost";
+
+      if (port === 0) {
+        const server = this.server;
+        server.once("listening", () => {
+          const address = server.address();
+          const boundPort = typeof address === "object" && address !== null ? address.port : port;
+          this.logAddress(displayHost, boundPort);
+        });
+      } else {
+        this.logAddress(displayHost, port);
+      }
     }
 
     if (serveOptions.handleSignals ?? true) {
@@ -495,11 +505,7 @@ function createStudioApp(options: StudioRuntimeOptions): StudioApp {
   );
   const uiOptions = isStudioUiEnabled(options.ui) ? resolveStudioUiOptions(options.ui) : undefined;
 
-  if (uiOptions !== undefined && !uiOptions.protectShell) {
-    registerStudioUi(app, uiOptions);
-  }
-
-  if (uiOptions?.protectShell) {
+  if (uiOptions !== undefined) {
     registerStudioUi(app, uiOptions);
   }
 
@@ -515,7 +521,7 @@ function createStudioApp(options: StudioRuntimeOptions): StudioApp {
   );
 
   app.get("/config", (c) =>
-    c.json(buildConfig(options, agents, pipelines, stores, sandboxRegistry.size)),
+    c.json(buildConfig(options, agents, pipelines, stores, sandboxRegistry.size, modelRegistry)),
   );
   registerStatusRoutes(app, {
     options,
@@ -626,7 +632,7 @@ function createStudioApp(options: StudioRuntimeOptions): StudioApp {
       return app.fetch(request);
     },
     config(): StudioConfig {
-      return buildConfig(options, agents, pipelines, stores, sandboxRegistry.size);
+      return buildConfig(options, agents, pipelines, stores, sandboxRegistry.size, modelRegistry);
     },
     close() {
       beginClose();

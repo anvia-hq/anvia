@@ -1,4 +1,4 @@
-import type { JsonValue } from "@anvia/core/completion";
+import type { CompletionModel, JsonObject, JsonValue } from "@anvia/core/completion";
 import { isQuestionTool } from "@anvia/core/tool";
 import type {
   StudioAgent,
@@ -17,7 +17,7 @@ import { evalConfig } from "./eval-config";
 import { serializeUnknown } from "./json";
 import { teamConfig } from "./teams";
 import { agentHasKnowledge } from "./knowledge";
-import { createStudioModelRegistry, studioModelsConfig } from "./models";
+import { createStudioModelRegistry, type StudioModelRegistry, studioModelsConfig } from "./models";
 import type { ResolvedStores, StudioRuntimeOptions } from "./options";
 import {
   agentHasMcpServers,
@@ -57,7 +57,7 @@ export function agentRuntimeSummary(agent: StudioAgent): StudioAgentRuntimeSumma
   const description = agent.description ?? agent.agent.description;
   const summary: StudioAgentRuntimeSummary = {
     id: agent.id,
-    model: toJsonValue(agent.agent.model),
+    model: modelRuntimeMetadata(agent.agent.model),
     toolCount: tools.length,
     staticToolCount: tools.filter((item) => item.source === "static").length,
     dynamicToolCount: tools.filter((item) => item.source === "dynamic").length,
@@ -135,11 +135,12 @@ export function buildConfig(
   pipelines: StudioPipeline[],
   stores: ResolvedStores,
   sandboxCount = 0,
+  modelRegistry?: StudioModelRegistry,
 ): StudioConfig {
   const models =
     options.models === undefined
       ? undefined
-      : studioModelsConfig(createStudioModelRegistry(options.models), agents);
+      : studioModelsConfig(modelRegistry ?? createStudioModelRegistry(options.models), agents);
   const config: StudioConfig = {
     id: runnerId(options),
     agents: agents.map(agentConfig),
@@ -241,6 +242,20 @@ export function unsupportedCapabilities(
   return capabilities;
 }
 
-function toJsonValue(value: unknown): JsonValue {
-  return serializeUnknown(value);
+function modelRuntimeMetadata(model: CompletionModel): JsonValue {
+  const summary: JsonObject = {
+    provider: model.provider,
+    modelId: model.modelId,
+    capabilities: serializeUnknown(model.capabilities),
+  };
+
+  if (model.contextLimits !== undefined) {
+    summary.contextLimits = serializeUnknown(model.contextLimits);
+  }
+
+  if (model.controls !== undefined) {
+    summary.controls = serializeUnknown(model.controls);
+  }
+
+  return summary;
 }

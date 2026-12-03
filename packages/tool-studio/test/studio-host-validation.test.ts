@@ -95,6 +95,31 @@ describe("Studio Host and Origin validation", () => {
     const allowed = resolveStudioAllowedHostnames({ hostname: "2001:db8::1" });
     expect(allowed.has("2001:db8::1")).toBe(true);
     expect(allowed.has("[2001:db8::1]")).toBe(true);
+
+    const fromAllowedHosts = resolveStudioAllowedHostnames({ allowedHosts: ["2001:db8::2"] });
+    expect(fromAllowedHosts.has("2001:db8::2")).toBe(true);
+    expect(fromAllowedHosts.has("[2001:db8::2]")).toBe(true);
+
+    const fromBracketedHost = resolveStudioAllowedHostnames({ hostname: "[2001:db8::3]" });
+    expect(fromBracketedHost.has("2001:db8::3")).toBe(true);
+    expect(fromBracketedHost.has("[2001:db8::3]")).toBe(true);
+    expect(fromBracketedHost.has("[[2001:db8::3]]")).toBe(false);
+
+    const fromWildcard = resolveStudioAllowedHostnames({ hostname: "[::]" });
+    expect(fromWildcard.has("::")).toBe(false);
+    expect(fromWildcard.has("[::]")).toBe(false);
+  });
+
+  it("binds to loopback by default when start() omits hostname", async () => {
+    const studio = track(new Studio([], { ui: false }));
+    studio.start({ port: 0, log: false, handleSignals: false });
+    try {
+      const address = await studioAddress(studio);
+      expect(address.address).toBe("127.0.0.1");
+      expect(address.port).toBeGreaterThan(0);
+    } finally {
+      studio.close();
+    }
   });
 
   it("accepts an allowlisted non-loopback Origin while rejecting others", async () => {
@@ -154,13 +179,22 @@ async function fetchRaw(url: string, host: string): Promise<{ status: number }> 
 }
 
 async function studioPort(studio: Studio): Promise<number> {
+  return (await studioAddress(studio)).port;
+}
+
+async function studioAddress(studio: Studio): Promise<{ address: string; port: number }> {
   const handle = (studio as unknown as { server?: { address(): unknown } }).server;
   const startedAt = Date.now();
   while (Date.now() - startedAt < 5_000) {
     const address = handle?.address();
 
-    if (typeof address === "object" && address !== null && "port" in address) {
-      return (address as { port: number }).port;
+    if (
+      typeof address === "object" &&
+      address !== null &&
+      "port" in address &&
+      "address" in address
+    ) {
+      return address as { address: string; port: number };
     }
 
     await new Promise((resolve) => setTimeout(resolve, 5));

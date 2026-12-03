@@ -77,6 +77,15 @@ export function ToolsPage(props: {
   const selectedToolRunKeyRef = useRef(selectedToolRunKey);
   const runRequestIdRef = useRef(0);
 
+  const selectedAgentKey = selectedAgent?.id ?? "";
+  const [filterAgentKey, setFilterAgentKey] = useState(selectedAgentKey);
+
+  if (filterAgentKey !== selectedAgentKey) {
+    setFilterAgentKey(selectedAgentKey);
+    setOriginFilter("all");
+    setSearchQuery("");
+  }
+
   useEffect(() => {
     if (tools.length === 0) {
       setSelectedToolName("");
@@ -304,7 +313,7 @@ function ToolListRail(props: {
           ) : null}
         </div>
 
-        {filterOptions.length > 2 ? (
+        {filterOptions.length > 2 || props.originFilter !== "all" ? (
           <div className="flex flex-wrap items-center gap-1">
             {filterOptions.map((option) => {
               const active = props.originFilter === option.id;

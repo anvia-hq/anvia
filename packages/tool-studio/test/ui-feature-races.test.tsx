@@ -313,4 +313,47 @@ describe("Studio UI feature race & editor fixes", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/agents/agent_a/tools");
   });
+  it("resets the tool origin filter when the agent changes", () => {
+    const tool = (agentId: string, name: string, source: "static" | "dynamic") => ({
+      agentId,
+      name,
+      description: `${name} tool`,
+      source,
+      approval: { required: false },
+      parameters: { type: "object", properties: {} },
+    });
+    const agents = [
+      { id: "agent_a", name: "Agent A", quickPrompts: [] },
+      { id: "agent_b", name: "Agent B", quickPrompts: [] },
+    ];
+    const render = (selectedAgentId: string, summary: StudioAgentToolsSummary) =>
+      act(() =>
+        root.render(
+          <ToolsPage
+            agents={agents}
+            selectedAgentId={selectedAgentId}
+            summary={summary}
+            enabled={true}
+            loading={false}
+            onSelectAgent={() => {}}
+          />,
+        ),
+      );
+
+    render("agent_a", {
+      agentId: "agent_a",
+      tools: [tool("agent_a", "alpha", "dynamic"), tool("agent_a", "beta", "static")],
+    } as StudioAgentToolsSummary);
+    const dynamicFilter = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.startsWith("Dynamic"),
+    );
+    act(() => dynamicFilter?.click());
+    expect(container.querySelector("aside li")?.textContent).toContain("alpha");
+
+    render("agent_b", {
+      agentId: "agent_b",
+      tools: [tool("agent_b", "gamma", "static")],
+    } as StudioAgentToolsSummary);
+    expect(container.querySelector("aside li")?.textContent).toContain("gamma");
+  });
 });

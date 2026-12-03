@@ -58,6 +58,7 @@ import {
 } from "./pipeline-flow";
 import { inputPreviewText, samplePipelineInput } from "./pipeline-input";
 import { PipelineInputEditor } from "./pipeline-input-editor";
+import { pipelineRunDisplayStatus, pipelineRunHeading } from "./pipeline-run-status";
 
 export type PipelineSidebarTab = "run" | "history" | "logs";
 
@@ -392,14 +393,16 @@ function PipelineCanvasRunBadge(props: {
   stageCount: number;
   completedStageCount: number;
 }) {
-  if (props.runState === "running") {
+  if (props.runState === "running" || props.activeRunRecord?.status === "running") {
     return (
       <div className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-2.5 py-1.5 text-xs font-medium text-background">
         <StudioIcon icon={CircleNotch} size={13} className="animate-spin" aria-hidden="true" />
         <span>Running</span>
-        <span className="tabular-nums opacity-80">
-          {props.completedStageCount}/{props.stageCount}
-        </span>
+        {props.runState === "running" ? (
+          <span className="tabular-nums opacity-80">
+            {props.completedStageCount}/{props.stageCount}
+          </span>
+        ) : null}
       </div>
     );
   }
@@ -737,6 +740,11 @@ function PipelineRunPanel(props: {
     props.activeRunId.length > 0 ||
     props.runOutput.length > 0 ||
     props.runError.length > 0;
+  const activeStatus = pipelineRunDisplayStatus({
+    running,
+    record: props.activeRunRecord,
+    runError: props.runError,
+  });
   const completedCount = props.steps.filter(
     (step) => step.execution?.status === "completed",
   ).length;
@@ -829,19 +837,9 @@ function PipelineRunPanel(props: {
         <section className="grid gap-5 pt-5">
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
-              <RunStatusIcon
-                status={
-                  running
-                    ? "running"
-                    : (props.activeRunRecord?.status ??
-                      (props.runError.length > 0 ? "error" : "success"))
-                }
-              />
+              <RunStatusIcon status={activeStatus} />
               <span className="text-sm font-medium text-foreground">
-                {runResultHeading(
-                  running,
-                  props.activeRunRecord?.status === "error" || props.runError.length > 0,
-                )}
+                {pipelineRunHeading(activeStatus)}
               </span>
               {props.activeRunRecord?.durationMs !== undefined ? (
                 <span className="text-xs tabular-nums text-muted-foreground">
@@ -1714,12 +1712,4 @@ function logTone(level: StudioPipelineLogEntry["level"]): string {
 
 function formatElapsed(ms: number): string {
   return ms < 1000 ? `+${ms}ms` : `+${(ms / 1000).toFixed(1)}s`;
-}
-
-function runResultHeading(running: boolean, isError: boolean): string {
-  if (running) {
-    return "Running";
-  }
-
-  return isError ? "Run failed" : "Run succeeded";
 }

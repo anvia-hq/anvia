@@ -1,15 +1,11 @@
 import type { StudioConfig, StudioSessionSummary, StudioTraceSummary } from "../../../../types";
 import { isRecord } from "../shared/object";
 
-const dayMs = 24 * 60 * 60 * 1000;
-
 export const homeWindowDays = 14;
 
-/** Start of the local day `daysAgo` days before `now`. */
+/** Local midnight `daysAgo` calendar days before `now`; calendar arithmetic stays correct across DST. */
 function startOfDay(now: Date, daysAgo: number): number {
-  const day = new Date(now);
-  day.setHours(0, 0, 0, 0);
-  return day.getTime() - daysAgo * dayMs;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime();
 }
 
 /**
@@ -22,18 +18,22 @@ export function dailySeries<T>(
   options: { days: number; now: Date; weight?: (entry: T) => number },
 ): number[] {
   const buckets = Array.from({ length: options.days }, () => 0);
-  const firstDay = startOfDay(options.now, options.days - 1);
+  const boundaries = Array.from({ length: options.days + 1 }, (_, index) =>
+    startOfDay(options.now, options.days - 1 - index),
+  );
+  const firstDay = boundaries[0] ?? 0;
+  const windowEnd = boundaries[options.days] ?? 0;
 
   for (const entry of entries) {
     const time = Date.parse(timestamp(entry));
 
-    if (Number.isNaN(time) || time < firstDay) continue;
+    if (Number.isNaN(time) || time < firstDay || time >= windowEnd) continue;
 
-    const index = Math.floor((time - firstDay) / dayMs);
+    let index = 0;
 
-    if (index >= 0 && index < options.days) {
-      buckets[index] = (buckets[index] ?? 0) + (options.weight?.(entry) ?? 1);
-    }
+    while (index + 1 < options.days && (boundaries[index + 1] ?? Infinity) <= time) index += 1;
+
+    buckets[index] = (buckets[index] ?? 0) + (options.weight?.(entry) ?? 1);
   }
 
   return buckets;

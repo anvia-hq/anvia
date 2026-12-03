@@ -279,6 +279,6 @@ export function StudioFactList(props: {
 export function studioSelectableRowClass(active: boolean): string {
   return cn(
     "rounded-md outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
-    active ? "bg-muted text-foreground" : "hover:bg-muted/50 hover:text-foreground",
+    active ? "bg-muted text-foreground hover:bg-muted" : "hover:bg-muted/50 hover:text-foreground",
   );
 }

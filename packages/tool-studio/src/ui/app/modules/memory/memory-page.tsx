@@ -321,13 +321,7 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
     }
 
     if (conversations.length === 0) {
-      return (
-        <MemoryEmptyDashboard
-          source={selectedSource}
-          userCount={users.length}
-          onRefresh={() => void loadMemory()}
-        />
-      );
+      return <MemoryEmptyDashboard source={selectedSource} userCount={users.length} />;
     }
 
     return (
@@ -449,6 +443,7 @@ function UserFilterButton(props: {
         "grid min-w-0 gap-1 px-3 py-2.5 text-left",
         studioSelectableRowClass(props.active),
       ].join(" ")}
+      aria-current={props.active ? "true" : undefined}
       type="button"
       onClick={props.onClick}
     >
@@ -505,6 +500,7 @@ function ConversationRow(props: {
         "grid min-w-0 gap-2 px-3 py-3 text-left",
         studioSelectableRowClass(props.active),
       ].join(" ")}
+      aria-current={props.active ? "true" : undefined}
       type="button"
       onClick={props.onSelect}
     >
@@ -644,11 +640,7 @@ function SectionLabel(props: { label: string; value: number }) {
   );
 }
 
-function MemoryEmptyDashboard(props: {
-  source: StudioMemorySourceSummary;
-  userCount: number;
-  onRefresh: () => void;
-}) {
+function MemoryEmptyDashboard(props: { source: StudioMemorySourceSummary; userCount: number }) {
   return (
     <StudioEmptyState
       className="h-full"

@@ -6,6 +6,7 @@ import {
   StudioPageHeader,
   StudioPageShell,
   StudioRefreshButton,
+  studioSelectableRowClass,
 } from "../../components/ui/studio";
 import type { KnowledgeTab } from "../shared/types";
 import {
@@ -272,9 +273,10 @@ function SourceWorkspace(props: {
             </span>
             {props.sources.map((source) => (
               <button
+                aria-pressed={props.selectedKey === source.key}
                 className={[
-                  "flex h-7 items-center gap-2 rounded-lg border border-hair bg-background px-2.5 text-xs font-semibold text-muted-foreground transition duration-200 hover:border-foreground hover:bg-transparent hover:text-foreground focus-visible:border-ring focus-visible:outline-none",
-                  props.selectedKey === source.key ? "border-hair bg-muted text-foreground" : "",
+                  "flex h-7 items-center gap-2 px-2.5 text-xs font-medium text-muted-foreground",
+                  studioSelectableRowClass(props.selectedKey === source.key),
                 ].join(" ")}
                 key={source.key}
                 type="button"

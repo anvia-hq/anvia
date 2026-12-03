@@ -267,6 +267,7 @@ function DynamicToolListItem(props: {
         "grid min-w-0 gap-2 px-3 py-3 text-left text-muted-foreground",
         studioSelectableRowClass(props.active),
       ].join(" ")}
+      aria-current={props.active ? "true" : undefined}
       type="button"
       onClick={props.onSelect}
     >

@@ -282,11 +282,12 @@ export function StudioFactList(props: {
 
 /**
  * Classes for a selectable list row: a soft fill on hover and a steady fill when selected,
- * so the selection never disappears under the pointer.
+ * so the selection never disappears under the pointer. The focus ring is inset so scrolling
+ * list containers cannot clip it.
  */
 export function studioSelectableRowClass(active: boolean): string {
   return cn(
-    "rounded-md transition-colors",
+    "rounded-md outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
     active ? "bg-muted text-foreground" : "hover:bg-muted/50 hover:text-foreground",
   );
 }

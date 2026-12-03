@@ -445,7 +445,7 @@ function UserFilterButton(props: {
   return (
     <button
       className={[
-        "grid min-w-0 gap-1 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        "grid min-w-0 gap-1 px-3 py-2.5 text-left",
         studioSelectableRowClass(props.active),
       ].join(" ")}
       type="button"
@@ -501,7 +501,7 @@ function ConversationRow(props: {
   return (
     <button
       className={[
-        "grid min-w-0 gap-2 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        "grid min-w-0 gap-2 px-3 py-3 text-left",
         studioSelectableRowClass(props.active),
       ].join(" ")}
       type="button"

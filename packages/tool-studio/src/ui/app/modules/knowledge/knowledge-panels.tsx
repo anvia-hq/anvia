@@ -264,7 +264,7 @@ function DynamicToolListItem(props: {
   return (
     <button
       className={[
-        "grid min-w-0 gap-2 px-3 py-3 text-left text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        "grid min-w-0 gap-2 px-3 py-3 text-left text-muted-foreground",
         studioSelectableRowClass(props.active),
       ].join(" ")}
       type="button"

@@ -625,6 +625,7 @@ export type StudioTranscriptChatEntry = {
   entryId: number;
   kind: "message";
   role: "user" | "assistant";
+  textId?: string;
   text: string;
   tone?: "error";
   traceId?: string;

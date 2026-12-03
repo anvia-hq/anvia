@@ -554,7 +554,7 @@ export function usePlaygroundRun(props: {
     }
 
     if (event.type === "text_delta") {
-      transcript.appendAssistantText(event.delta);
+      transcript.appendAssistantText(event.delta, event.partId);
       return true;
     }
 

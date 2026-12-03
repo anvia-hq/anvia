@@ -552,7 +552,7 @@ function acceptTranscriptStreamEvent(
   event: AgentRunStreamEvent,
 ): void {
   if (event.type === "text_delta") {
-    appendTranscriptAssistantText(transcript, event.delta);
+    appendTranscriptAssistantText(transcript, event.delta, event.id);
   }
 
   if (event.type === "reasoning_delta") {
@@ -888,20 +888,33 @@ function messageToTranscriptEntry(
   return entry;
 }
 
-function appendTranscriptAssistantText(transcript: StudioTranscriptEntry[], delta: string): void {
+function appendTranscriptAssistantText(
+  transcript: StudioTranscriptEntry[],
+  delta: string,
+  textId?: string,
+): void {
   const last = transcript.at(-1);
 
-  if (last?.kind === "message" && last.role === "assistant" && last.tone !== "error") {
+  if (
+    last?.kind === "message" &&
+    last.role === "assistant" &&
+    last.tone !== "error" &&
+    (last.textId ?? "") === (textId ?? "")
+  ) {
     last.text = `${last.text}${delta}`;
     return;
   }
 
-  transcript.push({
+  const entry: Extract<StudioTranscriptEntry, { kind: "message" }> = {
     entryId: transcript.length,
     kind: "message",
     role: "assistant",
     text: delta,
-  });
+  };
+
+  if (textId !== undefined) entry.textId = textId;
+
+  transcript.push(entry);
 }
 
 function appendTranscriptAssistantError(transcript: StudioTranscriptEntry[], text: string): void {

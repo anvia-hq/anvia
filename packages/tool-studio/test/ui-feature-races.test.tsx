@@ -271,7 +271,7 @@ describe("Studio UI feature race & editor fixes", () => {
     act(() => setInputValue(queryInput!, "hello"));
     expect(queryInput!.value).toBe("hello");
 
-    const betaRow = Array.from(container.querySelectorAll("tbody tr")).find((row) =>
+    const betaRow = Array.from(container.querySelectorAll("aside li")).find((row) =>
       row.textContent?.includes("beta"),
     );
     const betaButton = betaRow?.querySelector("button");

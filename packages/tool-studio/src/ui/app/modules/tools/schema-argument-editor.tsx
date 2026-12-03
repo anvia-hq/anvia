@@ -100,7 +100,7 @@ export function SchemaArgumentEditor(props: {
           onChange={props.onChange}
         />
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-5">
           {rootFields.map((field) => (
             <SchemaField
               disabled={disabled}
@@ -180,11 +180,9 @@ function SchemaField(props: {
   if (type === "object") {
     const fields = schemaFields(props.field.schema);
     return (
-      <fieldset className="grid min-w-0 gap-3 border-b border-hair pb-3 last:border-b-0">
+      <fieldset className="grid min-w-0 gap-3">
         <div className="flex min-w-0 items-center justify-between gap-3">
-          <legend className="min-w-0 truncate text-sm font-semibold text-foreground">
-            {label}
-          </legend>
+          <legend className="min-w-0 truncate text-sm font-medium text-foreground">{label}</legend>
           {props.field.required ? <RequiredBadge /> : null}
         </div>
         {description === undefined ? null : (
@@ -233,7 +231,7 @@ function SchemaField(props: {
   }
 
   return (
-    <div className="grid min-w-0 gap-2 border-b border-hair pb-3 last:border-b-0">
+    <div className="grid min-w-0 gap-2">
       <FieldHeader label={label} required={props.field.required} />
       {description === undefined ? null : (
         <p className="m-0 text-xs leading-5 text-muted-foreground">{description}</p>
@@ -324,7 +322,7 @@ function ArrayField(props: {
   }
 
   return (
-    <div className="grid min-w-0 gap-3 border-b border-hair pb-3 last:border-b-0">
+    <div className="grid min-w-0 gap-3">
       <div className="flex min-w-0 items-center justify-between gap-3">
         <FieldHeader label={props.label} required={props.field.required} />
         {itemSchema === undefined ? null : (
@@ -352,18 +350,14 @@ function ArrayField(props: {
 function FieldHeader(props: { label: string; required: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <span className="min-w-0 truncate text-sm font-semibold text-foreground">{props.label}</span>
+      <span className="min-w-0 truncate text-sm font-medium text-foreground">{props.label}</span>
       {props.required ? <RequiredBadge /> : null}
     </div>
   );
 }
 
 function RequiredBadge() {
-  return (
-    <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-      required
-    </span>
-  );
+  return <span className="text-xs text-muted-foreground">Required</span>;
 }
 
 function ScalarFieldControl(props: {

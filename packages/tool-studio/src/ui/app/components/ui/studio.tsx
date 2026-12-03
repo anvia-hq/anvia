@@ -255,3 +255,27 @@ export function StudioRefreshButton(props: {
     </Button>
   );
 }
+
+/** Label/value rows without dividers; values are right-aligned and truncated. */
+export function StudioFactList(props: {
+  facts: Array<[string, React.ReactNode]>;
+  className?: string | undefined;
+}) {
+  return (
+    <dl className={cn("m-0 grid gap-2", props.className)}>
+      {props.facts.map(([label, value]) => (
+        <div className="flex min-w-0 items-baseline justify-between gap-4" key={label}>
+          <dt className="shrink-0 text-sm text-muted-foreground">{label}</dt>
+          <dd
+            className="m-0 min-w-0 truncate text-right text-sm tabular-nums text-foreground"
+            title={
+              typeof value === "string" || typeof value === "number" ? String(value) : undefined
+            }
+          >
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

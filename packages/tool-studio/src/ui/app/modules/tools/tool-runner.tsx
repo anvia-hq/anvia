@@ -8,11 +8,9 @@ import {
   Play,
   ShieldWarning,
   WarningCircle,
-  Wrench,
 } from "@phosphor-icons/react";
-import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import { type KeyboardEvent, useMemo, useState } from "react";
 import type { StudioAgentToolMetadata, StudioToolRunResponse } from "../../../../types";
-import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { StudioIcon } from "../../components/ui/icon";
 import { parseToolDisplayValue } from "../shared/format";
@@ -61,63 +59,56 @@ export function ToolRunner(props: {
     );
   }
 
-  return (
-    <section className="grid w-full max-w-3xl content-start gap-6" onKeyDown={handleKeyDown}>
-      <header className="grid gap-2.5 border-b border-hair pb-5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-            <StudioIcon icon={Wrench} size={16} aria-hidden="true" />
-          </span>
-          <h2 className="m-0 min-w-0 break-all font-mono text-base font-semibold tracking-tight text-foreground">
-            {props.selectedTool.name}
-          </h2>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge className={originBadgeClass(props.selectedTool)}>
-              {toolOriginLabel(props.selectedTool)}
-            </Badge>
-            <ToolMetaPill>
-              {propertyCount} {propertyCount === 1 ? "field" : "fields"}
-            </ToolMetaPill>
-            {props.selectedTool.approval.required ? (
-              <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-pending-fill px-2 text-xs font-medium text-status-pending-ink">
-                <StudioIcon icon={ShieldWarning} size={13} aria-hidden="true" />
-                Approval required
-              </span>
-            ) : null}
-          </div>
-        </div>
+  const tool = props.selectedTool;
+  const meta = [
+    tool.mcpServerName === undefined
+      ? `${capitalize(tool.source)} tool`
+      : `MCP · ${tool.mcpServerName}`,
+    `${propertyCount} ${propertyCount === 1 ? "field" : "fields"}`,
+  ];
 
-        <p className="m-0 text-pretty text-sm leading-relaxed text-muted-foreground">
-          {props.selectedTool.description}
+  return (
+    <section className="grid w-full max-w-3xl content-start gap-8" onKeyDown={handleKeyDown}>
+      <header className="grid gap-2">
+        <h2 className="m-0 min-w-0 break-all font-mono text-lg font-semibold tracking-tight text-foreground">
+          {tool.name}
+        </h2>
+        <p className="m-0 text-xs text-muted-foreground">{meta.join(" · ")}</p>
+        <p className="m-0 mt-1 text-pretty text-sm leading-relaxed text-muted-foreground">
+          {tool.description}
         </p>
 
-        {props.selectedTool.approval.reason !== undefined &&
-        props.selectedTool.approval.reason.length > 0 ? (
-          <div className="flex items-start gap-2 rounded-lg bg-status-pending-fill/60 px-3 py-2 text-xs leading-5 text-status-pending-ink">
+        {tool.approval.required ? (
+          <div className="mt-2 flex items-start gap-2 rounded-lg bg-status-pending-fill/60 px-3 py-2 text-xs leading-5 text-status-pending-ink">
             <StudioIcon
               icon={ShieldWarning}
               size={14}
               className="mt-0.5 shrink-0"
               aria-hidden="true"
             />
-            <span>{props.selectedTool.approval.reason}</span>
+            <span>
+              Requires approval
+              {tool.approval.reason !== undefined && tool.approval.reason.length > 0
+                ? ` · ${tool.approval.reason}`
+                : ""}
+            </span>
           </div>
         ) : null}
       </header>
 
-      <div className="grid min-w-0 gap-4">
-        <div className="rounded-xl bg-card/50 p-4 ring-1 ring-border/70">
+      <div className="grid min-w-0 gap-6">
+        <div className="grid gap-5">
           <SchemaArgumentEditor
             disabled={running}
-            schema={props.selectedTool.parameters}
+            schema={tool.parameters}
             value={props.argsText}
             onChange={props.onArgsTextChange}
           />
 
-          <div className="mt-4 flex min-w-0 items-center justify-between gap-3 pt-3.5">
+          <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <span className="truncate text-xs text-muted-foreground">
-                {running ? "Running tool…" : "Press ⌘↵ to run"}
+                {running ? "Running tool…" : "⌘↵ to run"}
               </span>
               {canReset ? (
                 <button
@@ -132,16 +123,11 @@ export function ToolRunner(props: {
               ) : null}
             </div>
 
-            <Button
-              className="h-9 gap-2 rounded-lg px-4 text-sm font-semibold"
-              type="button"
-              disabled={running}
-              onClick={props.onRun}
-            >
+            <Button look="mono" size="sm" type="button" disabled={running} onClick={props.onRun}>
               <StudioIcon
                 icon={running ? CircleNotch : Play}
                 weight={running ? "regular" : "fill"}
-                size={14}
+                size={12}
                 className={running ? "animate-spin" : undefined}
                 aria-hidden="true"
               />
@@ -153,7 +139,7 @@ export function ToolRunner(props: {
         {props.runError.length > 0 ? (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl bg-status-danger-fill px-3.5 py-3 text-xs leading-5 text-status-danger-ink"
+            className="flex items-start gap-2.5 rounded-lg bg-status-danger-fill px-3.5 py-3 text-xs leading-5 text-status-danger-ink"
           >
             <StudioIcon
               icon={WarningCircle}
@@ -168,29 +154,28 @@ export function ToolRunner(props: {
 
         {props.runResponse === undefined ? null : <ToolRunResult response={props.runResponse} />}
 
-        <details className="group rounded-xl bg-card/30 ring-1 ring-border/60">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground marker:hidden">
-            <span className="inline-flex items-center gap-2">
-              <StudioIcon
-                icon={CaretRight}
-                size={13}
-                className="transition-transform group-open:rotate-90"
-                aria-hidden="true"
-              />
-              <span>Parameter schema</span>
-            </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
-              {schemaType(props.selectedTool.parameters)} · {propertyCount}{" "}
-              {propertyCount === 1 ? "field" : "fields"}
-            </span>
+        <details className="group">
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground marker:hidden [&::-webkit-details-marker]:hidden">
+            <StudioIcon
+              icon={CaretRight}
+              size={12}
+              className="transition-transform group-open:rotate-90"
+              aria-hidden="true"
+            />
+            <span>Parameter schema</span>
+            <span className="font-mono text-[11px] font-normal">{schemaType(tool.parameters)}</span>
           </summary>
-          <div className="border-t border-hair p-3">
-            <SchemaBlock value={props.selectedTool.parameters} title="JSON schema" />
+          <div className="mt-3">
+            <SchemaBlock value={tool.parameters} title="JSON schema" />
           </div>
         </details>
       </div>
     </section>
   );
+}
+
+function capitalize(value: string): string {
+  return value.length === 0 ? value : `${value[0]?.toUpperCase()}${value.slice(1)}`;
 }
 
 function ToolRunResult(props: { response: StudioToolRunResponse }) {
@@ -216,14 +201,14 @@ function ToolRunResult(props: { response: StudioToolRunResponse }) {
 
   return (
     <div className="grid gap-3">
-      <section className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-border/70">
+      <section className="grid gap-3 rounded-lg bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <StudioIcon
               icon={isError ? WarningCircle : CheckCircle}
               weight="fill"
               size={16}
-              className={isError ? "text-destructive" : "text-status-success-ink"}
+              className={isError ? "text-destructive" : "text-muted-foreground"}
               aria-hidden="true"
             />
             <span className="text-sm font-medium text-foreground">
@@ -277,7 +262,7 @@ function ToolRunResult(props: { response: StudioToolRunResponse }) {
         </div>
 
         {effectiveView === "pretty" && isStructured ? (
-          <div className="max-h-80 overflow-auto rounded-lg bg-background p-3.5 ring-1 ring-border/60">
+          <div className="max-h-80 overflow-auto rounded-md bg-background p-3.5">
             <JsonValueView value={displayValue} />
           </div>
         ) : (
@@ -329,8 +314,8 @@ export function SchemaBlock(props: { value: unknown; title: string }) {
   }
 
   return (
-    <section className="grid min-w-0 content-start overflow-hidden rounded-lg bg-background ring-1 ring-border/60">
-      <div className="flex min-h-8 items-center justify-between gap-3 border-b border-hair bg-muted/50 px-3">
+    <section className="grid min-w-0 content-start overflow-hidden rounded-lg bg-card">
+      <div className="flex min-h-8 items-center justify-between gap-3 px-3 pt-1">
         <span className="text-xs font-medium text-muted-foreground">{props.title}</span>
         <div className="flex items-center gap-2">
           <span className="font-mono text-[11px] text-muted-foreground">
@@ -358,30 +343,10 @@ export function SchemaBlock(props: { value: unknown; title: string }) {
   );
 }
 
-export function ToolMetaPill(props: { children: ReactNode }) {
-  return (
-    <span className="inline-flex h-6 items-center rounded-md bg-muted px-2 text-xs font-medium text-muted-foreground">
-      {props.children}
-    </span>
-  );
-}
-
-export function approvalBadgeClass(required: boolean): string {
-  return required
-    ? "border-0 bg-status-pending-fill text-status-pending-ink"
-    : "border-transparent bg-transparent text-dim";
-}
-
 export function sourceBadgeClass(source: "static" | "dynamic"): string {
   return source === "dynamic"
     ? "border-0 bg-muted text-foreground"
     : "border-0 bg-muted text-muted-foreground";
-}
-
-export function originBadgeClass(tool: StudioAgentToolMetadata): string {
-  return tool.mcpServerName === undefined
-    ? sourceBadgeClass(tool.source)
-    : "border-0 bg-muted text-foreground";
 }
 
 export function toolOriginLabel(tool: StudioAgentToolMetadata): string {

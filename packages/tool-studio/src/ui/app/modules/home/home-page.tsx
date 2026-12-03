@@ -1,4 +1,4 @@
-import { ArrowUpRight, Refresh } from "@mynaui/icons-react";
+import { ArrowUpRight } from "@mynaui/icons-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import type {
   StudioConfig,
@@ -6,8 +6,7 @@ import type {
   StudioStatusSummary,
   StudioTraceSummary,
 } from "../../../../types";
-import { Button } from "../../components/ui/button";
-import { StudioDisclosure, StudioLinkCard } from "../../components/ui/studio";
+import { StudioDisclosure, StudioLinkCard, StudioRefreshButton } from "../../components/ui/studio";
 import { cn } from "../../lib/utils";
 import { agentLabel, errorMessage, formatDuration, formatRelativeTime } from "../shared/format";
 import { requestJson } from "../shared/request";
@@ -26,6 +25,7 @@ const traceSampleLimit = 100;
 
 export type HomePageProps = {
   agents: StudioConfig["agents"];
+  pipelines: StudioConfig["pipelines"];
   teams: StudioConfig["teams"];
   sessions: StudioSessionSummary[];
   sessionsEnabled: boolean;
@@ -129,17 +129,7 @@ export function HomePage(props: HomePageProps) {
               ? "Loading overview"
               : `Last updated ${formatUpdatedAt(loadedAt)}`}
           </p>
-          <Button
-            look="mono"
-            size="sm"
-            type="button"
-            variant="outline"
-            disabled={loading}
-            onClick={() => void load(undefined, true)}
-          >
-            <Refresh aria-hidden="true" className={cn(loading && "animate-spin")} />
-            Refresh
-          </Button>
+          <StudioRefreshButton loading={loading} onClick={() => void load(undefined, true)} />
         </div>
 
         {error.length > 0 ? (
@@ -170,23 +160,37 @@ export function HomePage(props: HomePageProps) {
 
         <StudioDisclosure title="Snapshots">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SnapshotCard
-              title="Agents"
-              value={props.agents.length}
-              caption={teamCaption(props.teams)}
-              onOpen={() => props.onNavigate("agents")}
-            >
-              <div className="mt-auto grid gap-1.5 p-3 pt-0">
-                {props.agents.slice(0, 3).map((agent) => (
-                  <StudioLinkCard
-                    className="bg-background p-2 px-2.5"
-                    key={agent.id}
-                    title={agent.name ?? agent.id}
-                    onClick={() => props.onChatWithAgent(agent.id)}
-                  />
-                ))}
-              </div>
-            </SnapshotCard>
+            {props.agents.length > 0 || props.pipelines.length === 0 ? (
+              <SnapshotCard
+                title="Agents"
+                value={props.agents.length}
+                caption={primitivesCaption(props.teams?.length ?? 0, props.pipelines.length)}
+                onOpen={() => props.onNavigate("agents")}
+              >
+                <SnapshotLinks
+                  items={props.agents.map((agent) => ({
+                    id: agent.id,
+                    label: agent.name ?? agent.id,
+                    open: () => props.onChatWithAgent(agent.id),
+                  }))}
+                />
+              </SnapshotCard>
+            ) : (
+              <SnapshotCard
+                title="Pipelines"
+                value={props.pipelines.length}
+                caption={primitivesCaption(props.teams?.length ?? 0, 0)}
+                onOpen={() => props.onNavigate("pipelines")}
+              >
+                <SnapshotLinks
+                  items={props.pipelines.map((pipeline) => ({
+                    id: pipeline.id,
+                    label: pipeline.name ?? pipeline.id,
+                    open: () => props.onNavigate("pipelines"),
+                  }))}
+                />
+              </SnapshotCard>
+            )}
             <SnapshotCard
               title="Sessions"
               value={
@@ -272,9 +276,10 @@ export function HomePage(props: HomePageProps) {
           >
             {props.sessions.length === 0 ? (
               <PanelNote>
-                {props.sessionsEnabled
-                  ? "No sessions yet. Start one from Chat."
-                  : "No session store configured."}
+                {sessionsEmptyText(
+                  props.sessionsEnabled,
+                  props.agents.length + (props.teams?.length ?? 0) > 0,
+                )}
               </PanelNote>
             ) : (
               <ul className="m-0 grid list-none p-0">
@@ -464,12 +469,34 @@ function Sparkline(props: { values: number[]; className?: string }) {
   );
 }
 
-function teamCaption(teams: StudioConfig["teams"]): string {
-  const count = teams?.length ?? 0;
+function sessionsEmptyText(sessionsEnabled: boolean, chatAvailable: boolean): string {
+  if (!sessionsEnabled) return "No session store configured.";
 
-  if (count === 0) return "Registered in this runtime";
+  return chatAvailable ? "No sessions yet. Start one from Chat." : "No sessions yet.";
+}
 
-  return `Plus ${count} ${count === 1 ? "team" : "teams"}`;
+function SnapshotLinks(props: { items: { id: string; label: string; open: () => void }[] }) {
+  return (
+    <div className="mt-auto grid gap-1.5 p-3 pt-0">
+      {props.items.slice(0, 3).map((item) => (
+        <StudioLinkCard
+          className="bg-background p-2 px-2.5"
+          key={item.id}
+          title={item.label}
+          onClick={item.open}
+        />
+      ))}
+    </div>
+  );
+}
+
+function primitivesCaption(teams: number, pipelines: number): string {
+  const extras = [
+    teams === 0 ? undefined : `${teams} ${teams === 1 ? "team" : "teams"}`,
+    pipelines === 0 ? undefined : `${pipelines} ${pipelines === 1 ? "pipeline" : "pipelines"}`,
+  ].filter((extra) => extra !== undefined);
+
+  return extras.length === 0 ? "Registered in this runtime" : `Plus ${extras.join(" and ")}`;
 }
 
 function runsCaption(runs: number, failed: number): string {

@@ -148,6 +148,7 @@ export function StudioConsole() {
   const pipelines = config?.pipelines ?? [];
   const graphs = config?.graphs ?? [];
   const hasAgents = agents.length > 0;
+  const hasTeams = (config?.teams?.length ?? 0) > 0;
   let recentPageKey: string | undefined;
 
   if (routeActivated) {
@@ -495,6 +496,7 @@ export function StudioConsole() {
     graphsEnabled,
     hasAgents,
     hasMessages,
+    hasTeams,
     isStreaming,
     knowledgeEnabled,
     knowledgeTab,

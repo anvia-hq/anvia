@@ -15,6 +15,7 @@ export function HomeRoute() {
     <Suspense fallback={<PageLoading />}>
       <HomePage
         agents={studio.agents}
+        pipelines={studio.pipelines}
         teams={studio.teams}
         sessions={studio.sessions.allSessions}
         sessionsEnabled={studio.sessionsEnabled}

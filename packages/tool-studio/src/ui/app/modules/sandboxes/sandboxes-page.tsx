@@ -1,10 +1,4 @@
-import {
-  ArrowClockwise,
-  DownloadSimple,
-  File,
-  FolderOpen,
-  TerminalWindow,
-} from "@phosphor-icons/react";
+import { DownloadSimple, File, FolderOpen, TerminalWindow } from "@phosphor-icons/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   StudioSandboxesSummary,
@@ -25,6 +19,7 @@ import {
   StudioPageContent,
   StudioPageHeader,
   StudioPageShell,
+  StudioRefreshButton,
   StudioStatusBadge,
   StudioSurface,
 } from "../../components/ui/studio";
@@ -379,16 +374,10 @@ export function SandboxesPage(props: {
         title="Sandboxes"
         description="Read-only sandbox inspectors explicitly registered by the application."
         action={
-          <Button
-            disabled={summaryLoadState === "loading"}
-            size="sm"
-            type="button"
-            variant="secondary"
+          <StudioRefreshButton
+            loading={summaryLoadState === "loading"}
             onClick={() => setRefreshSequence((current) => current + 1)}
-          >
-            <StudioIcon icon={ArrowClockwise} aria-hidden="true" />
-            Refresh
-          </Button>
+          />
         }
       />
 

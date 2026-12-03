@@ -50,6 +50,7 @@ export function TracingRoute() {
         onRefresh={() => void studio.traces.loadTraces()}
         onSelectTrace={studio.traces.selectTrace}
         onShowSessionTraces={(sessionId) => void studio.traces.showSessionTraces(sessionId)}
+        onStartChat={() => studio.navigatePage("playground")}
       />
     </Suspense>
   );

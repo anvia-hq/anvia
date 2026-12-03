@@ -49,7 +49,7 @@ export function AgentsPage(props: { agents: StudioConfig["agents"]; selectedAgen
   return (
     <StudioPageShell className="grid-rows-[auto_minmax(0,1fr)]" aria-label="Agents">
       <StudioPageHeader
-        title="Studio"
+        title="Agents"
         description="Registered agents and the runtime capabilities exposed to Studio."
         action={
           <div className="flex min-w-0 flex-wrap justify-end gap-2 max-sm:justify-start">

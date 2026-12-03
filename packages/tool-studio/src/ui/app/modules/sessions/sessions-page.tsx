@@ -1,4 +1,4 @@
-import { Pulse, Trash } from "@phosphor-icons/react";
+import { ChatsCircle, Plus, Pulse, Trash } from "@phosphor-icons/react";
 import type { StudioConfig, StudioSessionSummary } from "../../../../types";
 import { Button } from "../../components/ui/button";
 import {
@@ -24,6 +24,7 @@ export function SessionsPage(props: {
   onOpenSession: (sessionId: string) => void;
   onViewSessionTracing: (sessionId: string) => void;
   onDeleteSession: (session: StudioSessionSummary) => void;
+  onStartChat?: (() => void) | undefined;
 }) {
   if (!props.sessionsEnabled) {
     return (
@@ -40,14 +41,24 @@ export function SessionsPage(props: {
   if (props.sessions.length === 0) {
     return (
       <StudioPageShell aria-label="Sessions">
-        <StudioEmptyState
-          title={props.sessionLoadState === "loading" ? "Loading sessions" : "No sessions"}
-          text={
-            props.sessionLoadState === "loading"
-              ? "Reading saved Studio sessions."
-              : "Start a chat to create a Studio session."
-          }
-        />
+        {props.sessionLoadState === "loading" ? (
+          <StudioEmptyState title="Loading sessions" text="Reading saved Studio sessions." />
+        ) : (
+          <StudioEmptyState
+            size="hero"
+            icon={<StudioIcon icon={ChatsCircle} />}
+            title="No sessions yet"
+            text="Every conversation you start in Chat is saved here with its transcript and traces."
+            action={
+              props.onStartChat ? (
+                <Button look="mono" type="button" onClick={props.onStartChat}>
+                  <StudioIcon icon={Plus} aria-hidden="true" />
+                  Start a chat
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
       </StudioPageShell>
     );
   }

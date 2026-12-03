@@ -15,7 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { StudioEmptyState, StudioPageShell, StudioSurface } from "../../components/ui/studio";
+import {
+  StudioEmptyState,
+  StudioPageHeader,
+  StudioPageShell,
+  StudioSurface,
+} from "../../components/ui/studio";
 import {
   formatJson,
   parseStudioToolRunResponse,
@@ -232,32 +237,28 @@ export function ToolsPage(props: {
 
   return (
     <StudioPageShell className="grid-rows-[auto_minmax(0,1fr)]" aria-label="Tools">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-hair px-6 py-4">
-        <div className="flex min-w-0 items-baseline gap-3">
-          <h1 className="m-0 font-heading text-lg font-semibold tracking-tight text-foreground">
-            Tools
-          </h1>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {toolTotals.total} {toolTotals.total === 1 ? "tool" : "tools"}
-            {toolTotals.approvals > 0 ? ` · ${toolTotals.approvals} requiring approval` : ""}
-          </span>
-        </div>
-
-        {props.agents.length > 1 ? (
-          <Select value={selectedAgent?.id ?? ""} onValueChange={props.onSelectAgent}>
-            <SelectTrigger className="h-8 w-60 rounded-lg border-border bg-card text-xs max-sm:w-full">
-              <SelectValue placeholder="Select agent" />
-            </SelectTrigger>
-            <SelectContent align="end">
-              {props.agents.map((agent) => (
-                <SelectItem value={agent.id} key={agent.id} className="text-sm">
-                  {agent.name ?? agent.id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
-      </header>
+      <StudioPageHeader
+        title="Tools"
+        description={`${toolTotals.total} ${toolTotals.total === 1 ? "tool" : "tools"}${
+          toolTotals.approvals > 0 ? ` · ${toolTotals.approvals} requiring approval` : ""
+        } · run any registered tool directly with validated arguments.`}
+        action={
+          props.agents.length > 1 ? (
+            <Select value={selectedAgent?.id ?? ""} onValueChange={props.onSelectAgent}>
+              <SelectTrigger className="h-8 w-60 rounded-lg border-border bg-card text-xs max-sm:w-full">
+                <SelectValue placeholder="Select agent" />
+              </SelectTrigger>
+              <SelectContent align="end">
+                {props.agents.map((agent) => (
+                  <SelectItem value={agent.id} key={agent.id} className="text-sm">
+                    {agent.name ?? agent.id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : undefined
+        }
+      />
 
       <div className="grid min-h-0 min-w-0 overflow-hidden">{renderBody()}</div>
     </StudioPageShell>

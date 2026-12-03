@@ -10,7 +10,6 @@ import type {
   StudioMemorySourceUsersPage,
 } from "../../../../types";
 import { Badge } from "../../components/ui/badge";
-import { Button } from "../../components/ui/button";
 import {
   Select,
   SelectContent,
@@ -24,6 +23,7 @@ import {
   StudioPageContent,
   StudioPageHeader,
   StudioPageShell,
+  StudioRefreshButton,
 } from "../../components/ui/studio";
 import { formatRelativeTime } from "../shared/format";
 import { JsonSyntax } from "../shared/renderers";
@@ -388,15 +388,10 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
             <StudioHeaderMetric label="users" value={totals.userCount} />
             <StudioHeaderMetric label="conversations" value={totals.conversationCount} />
             <StudioHeaderMetric label="messages" value={totals.messageCount} />
-            <Button
-              className="h-8 min-h-8 rounded-md px-3 text-xs"
-              type="button"
-              variant="secondary"
-              disabled={sourcesLoading || loading}
+            <StudioRefreshButton
+              loading={sourcesLoading || loading}
               onClick={() => setRefreshTick((current) => current + 1)}
-            >
-              Refresh
-            </Button>
+            />
           </div>
         }
       />
@@ -671,14 +666,6 @@ function MemoryEmptyDashboard(props: {
       text={`Conversations will appear here after the connected agent writes to ${props.source.label}. ${props.userCount} users are currently available.`}
       action={
         <div className="flex min-w-0 flex-wrap items-center justify-center gap-3">
-          <Button
-            className="h-8 min-h-8 rounded-md px-3 text-xs"
-            type="button"
-            variant="secondary"
-            onClick={props.onRefresh}
-          >
-            Refresh
-          </Button>
           <span className="text-xs leading-5 text-muted-foreground">
             Existing database conversations are discovered automatically.
           </span>

@@ -3292,7 +3292,7 @@ describe("Anvia studio", () => {
 
     const redirect = await runner.fetch(new Request("http://runner.test/"));
     expect(redirect.status).toBe(302);
-    expect(redirect.headers.get("location")).toBe("/playground");
+    expect(redirect.headers.get("location")).toBe("/home");
 
     const shell = await runner.fetch(new Request("http://runner.test/playground"));
     expect(shell.status).toBe(200);

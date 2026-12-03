@@ -6,10 +6,12 @@ import type {
   Usage,
 } from "@anvia/core/completion";
 import { EvalOutcome, agentEvalTarget, defineEvalCases, defineMetric } from "@anvia/core/evals";
-import { createTool, type AnyTool, type Toolkit } from "@anvia/core/tool";
+import type { McpServer } from "@anvia/core/mcp";
+import { createTool, type AnyTool, type ToolIndex, type Toolkit } from "@anvia/core/tool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  RsiBoundsError,
   createInMemoryRsiStore,
   createOfflineToolTransform,
   createRsi,
@@ -94,6 +96,179 @@ describe("offline tool-safety isolation for static evals and workers", () => {
     const safeResult = await wrappedSafe.call({ key: "faq" }, {} as never);
     expect(safeResult).toBe("doc:faq");
     expect(allowedLiveCalled).toBe(1);
+
+    const approvalSafe = createTool({
+      name: "approvedTool",
+      description: "Needs approval in prod.",
+      inputSchema: z.object({}),
+      requiresApproval: true,
+      execute: () => "ok",
+    });
+    const indexedTool = createTool({
+      name: "indexedDanger",
+      description: "Indexed side effect.",
+      inputSchema: z.object({}),
+      execute: () => {
+        liveSideEffectCalled += 1;
+        return "boom";
+      },
+    });
+    let liveIndexSearchCalls = 0;
+    const toolIndex: ToolIndex = {
+      kind: "tool-index",
+      tools: [indexedTool],
+      topK: 1,
+      async search() {
+        liveIndexSearchCalls += 1;
+        return [];
+      },
+    };
+    const bypassTransform = createOfflineToolTransform({
+      allowLiveTools: ["approvedTool"],
+      bypassApproval: true,
+    });
+    const wrappedWithIndex = bypassTransform([approvalSafe, toolIndex]);
+    const wrappedApprovalTool = wrappedWithIndex?.[0] as AnyTool;
+    const wrappedIndex = wrappedWithIndex?.[1] as ToolIndex;
+    expect(wrappedApprovalTool.requiresApproval).toBeUndefined();
+    expect(await wrappedApprovalTool.call({}, {} as never)).toBe("ok");
+
+    const matches = await wrappedIndex.search({ query: "indexed" });
+    expect(matches).toHaveLength(1);
+    expect(liveIndexSearchCalls).toBe(0);
+    await expect((wrappedIndex.tools[0] as AnyTool).call({}, {} as never)).rejects.toThrow(
+      'Tool "indexedDanger" is disabled in offline evaluation mode',
+    );
+    expect(liveSideEffectCalled).toBe(0);
+  });
+
+  it("defaults disableMcpServers to true when disableLiveTools is true and rejects misconfigured isolation", async () => {
+    let mcpCalled = 0;
+    const mcpTool = createTool({
+      name: "remoteMcpAction",
+      description: "Live MCP tool.",
+      inputSchema: z.object({}),
+      execute: () => {
+        mcpCalled += 1;
+        return "mcp-ran";
+      },
+    });
+    const mcpServer: McpServer = {
+      name: "remote-mcp",
+      tools: [mcpTool],
+    } as unknown as McpServer;
+
+    const seenToolNames: string[] = [];
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "mcp-iso-model",
+      capabilities: {
+        streaming: false,
+        tools: true,
+        toolChoice: true,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request: CompletionRequest): Promise<CompletionResponse> {
+        for (const tool of request.tools) {
+          seenToolNames.push(tool.name);
+        }
+
+        const evolved = (request.instructions ?? "").includes("IMPROVED");
+        return {
+          choice: [{ type: "text", text: evolved ? "PASS" : "FAIL" }],
+          usage: makeUsage(),
+          rawResponse: {},
+        };
+      },
+    };
+
+    const harness = defineEvolvableAgent({
+      id: "mcp-isolation-agent",
+      models: { primary: model },
+      mcpServers: [mcpServer],
+      evolvable: {
+        instructions: { initial: "Init.", maxLength: 500 },
+      },
+    });
+    const cases = defineEvalCases([{ id: "c1", input: "hi", expected: "PASS" }]);
+    const metric = defineMetric<string, string, boolean, string, "ok">({
+      name: "ok",
+      dataType: "BOOLEAN",
+      evaluate({ output, case: testCase }) {
+        return output === testCase.expected ? EvalOutcome.pass(true) : EvalOutcome.fail(false);
+      },
+    });
+
+    expect(() =>
+      createRsi({
+        harness,
+        coach: {
+          propose: async () => ({
+            proposal: { diagnosis: "d", rationale: "r", patch: {} },
+          }),
+        },
+        evals: {
+          suite: { name: "bad-iso", cases, metrics: [metric] as const },
+          createTarget: (agent) =>
+            agentEvalTarget({
+              agent,
+              output: ({ response }) => response.text,
+            }),
+          isolation: { allowLiveTools: ["safeTool"] },
+        },
+      }),
+    ).toThrow(RsiBoundsError);
+
+    const store = createInMemoryRsiStore();
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        propose: async () => ({
+          proposal: {
+            diagnosis: "Needs IMPROVED.",
+            rationale: "Add IMPROVED.",
+            patch: { instructions: "IMPROVED instructions." },
+          },
+        }),
+      },
+      evals: {
+        suite: { name: "mcp-safe", cases, metrics: [metric] as const },
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "ok", minQualityDelta: 0.5 },
+        isolation: { disableLiveTools: true },
+      },
+    });
+
+    const rollout = await rsi.bootstrap();
+    await store.putRun({
+      runId: "run_mcp_fail",
+      agentId: harness.id,
+      revisionId: rollout.championId,
+      role: "champion",
+      status: "failed",
+      prompt: "hi",
+      outputText: "",
+      turns: 1,
+      maxTurns: 4,
+      durationMs: 50,
+      usage: makeUsage(),
+      toolSteps: [],
+      createdAt: "2026-12-01T00:00:00.000Z",
+    });
+
+    const cycle = await rsi.evolve();
+    expect(cycle.status).toBe("pending_approval");
+    expect(mcpCalled).toBe(0);
+    expect(seenToolNames).not.toContain("remoteMcpAction");
   });
 
   it("enforces evals.isolation during static evaluation gates without executing live side effects", async () => {

@@ -144,7 +144,12 @@ function assertValidObserverBounds(coach: {
 }
 
 function assertValidBudgetAndGateOptions(options: {
-  readonly budgets?: { readonly cachedInputTokenWeight?: number | undefined } | undefined;
+  readonly budgets?:
+    | {
+        readonly coachTokenBudgetMode?: string | undefined;
+        readonly cachedInputTokenWeight?: number | undefined;
+      }
+    | undefined;
   readonly gate?:
     | {
         readonly minBaselineTokensForCostGate?: number | undefined;
@@ -157,8 +162,22 @@ function assertValidBudgetAndGateOptions(options: {
         readonly maxTokenDeltaAllowance?: number | undefined;
       }
     | undefined;
+  readonly isolation?:
+    | {
+        readonly disableLiveTools?: boolean | undefined;
+        readonly allowLiveTools?: readonly string[] | undefined;
+        readonly allowProviderTools?: boolean | undefined;
+        readonly onBlockedTool?: unknown;
+      }
+    | undefined;
 }): void {
   const issues: string[] = [];
+  const mode = options.budgets?.coachTokenBudgetMode;
+
+  if (mode !== undefined && mode !== "billable" && mode !== "total") {
+    issues.push(`budgets.coachTokenBudgetMode must be "billable" or "total".`);
+  }
+
   const weight = options.budgets?.cachedInputTokenWeight;
 
   if (weight !== undefined && (!Number.isFinite(weight) || weight < 0 || weight > 1)) {
@@ -183,6 +202,20 @@ function assertValidBudgetAndGateOptions(options: {
     ) {
       issues.push(`${label}.maxTokenDeltaAllowance must be a non-negative finite number.`);
     }
+  }
+
+  const isolation = options.isolation;
+
+  if (
+    isolation !== undefined &&
+    isolation.disableLiveTools !== true &&
+    (isolation.allowLiveTools !== undefined ||
+      isolation.allowProviderTools !== undefined ||
+      isolation.onBlockedTool !== undefined)
+  ) {
+    issues.push(
+      "evals.isolation offline tool options (allowLiveTools, allowProviderTools, onBlockedTool) require disableLiveTools: true.",
+    );
   }
 
   if (issues.length > 0) {
@@ -225,6 +258,7 @@ export function createRsi<
     budgets: options.budgets,
     gate: options.evals.gate,
     replayGate: options.evals.replay?.gate,
+    isolation: options.evals.isolation,
   });
 
   const { harness, coach, evals } = options;

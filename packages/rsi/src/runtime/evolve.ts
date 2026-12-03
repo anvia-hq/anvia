@@ -42,6 +42,10 @@ const RECONCILE_LOCK_TTL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60_000;
 const DEFAULT_ORPHAN_REJECTION_REASON = "Interrupted before evaluation completed.";
 
+function nonNegFiniteTokens(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 /**
  * Computes effective Coach tokens against `budgets.maxCoachTokensPerCycle`.
  * In `"billable"` mode (default), prompt-cached input tokens are weighted by
@@ -57,8 +61,19 @@ export function computeEffectiveCoachTokens(
 ): number {
   const mode = options?.mode ?? "billable";
 
+  if (mode !== "billable" && mode !== "total") {
+    throw new RsiBoundsError("Invalid coachTokenBudgetMode.", [
+      `coachTokenBudgetMode must be "billable" or "total" (got "${String(mode)}").`,
+    ]);
+  }
+
+  const inputTokens = nonNegFiniteTokens(usage.inputTokens);
+  const outputTokens = nonNegFiniteTokens(usage.outputTokens);
+  const rawTotal = nonNegFiniteTokens(usage.totalTokens);
+  const baseTotal = rawTotal > 0 ? rawTotal : inputTokens + outputTokens;
+
   if (mode === "total") {
-    return usage.totalTokens;
+    return Math.round(baseTotal);
   }
 
   const weight = options?.cachedInputTokenWeight ?? DEFAULT_CACHED_INPUT_TOKEN_WEIGHT;
@@ -69,10 +84,8 @@ export function computeEffectiveCoachTokens(
     ]);
   }
 
-  const baseTotal =
-    usage.totalTokens > 0 ? usage.totalTokens : usage.inputTokens + usage.outputTokens;
-  const maxCacheable = usage.inputTokens > 0 ? usage.inputTokens : baseTotal;
-  const clampedCached = Math.max(0, Math.min(usage.cachedInputTokens, maxCacheable));
+  const maxCacheable = inputTokens > 0 ? inputTokens : Math.max(0, baseTotal - outputTokens);
+  const clampedCached = Math.min(nonNegFiniteTokens(usage.cachedInputTokens), maxCacheable);
   return Math.max(0, Math.round(baseTotal - clampedCached * (1 - weight)));
 }
 
@@ -452,9 +465,8 @@ export async function executeEvolutionCycle<
   };
 
   if (lease === undefined) {
-    const existingLock = await store.getLock?.(lockKey, startedAt);
-
     if (input.throwOnLockConflict === true) {
+      const existingLock = await store.getLock?.(lockKey, startedAt);
       throw new RsiLockError(`Evolution lock "${lockKey}" is currently held by another worker.`, {
         lockKey,
         holderId: existingLock?.owner,

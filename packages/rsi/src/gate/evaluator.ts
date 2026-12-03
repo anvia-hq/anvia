@@ -80,9 +80,11 @@ function evaluateCostGate(input: {
 } {
   const { baselineCost, candidateCost, baselineTokens, candidateTokens, policy } = input;
   const prefix = input.prefix ?? "";
+  const usedDollarCost =
+    baselineCost !== undefined && baselineCost > 0 && candidateCost !== undefined;
   let costRatio: number | undefined;
 
-  if (baselineCost !== undefined && baselineCost > 0 && candidateCost !== undefined) {
+  if (usedDollarCost) {
     costRatio = candidateCost / baselineCost;
   } else if (baselineTokens > 0) {
     costRatio = candidateTokens / baselineTokens;
@@ -96,7 +98,15 @@ function evaluateCostGate(input: {
     return { costRatio, reason: undefined };
   }
 
+  const unitCostRatio =
+    usedDollarCost && baselineTokens > 0 && candidateTokens > 0
+      ? candidateCost / candidateTokens / (baselineCost / baselineTokens)
+      : undefined;
+  const allowTokenExemption =
+    !usedDollarCost || (unitCostRatio !== undefined && unitCostRatio <= policy.maxCostRatio);
+
   if (
+    allowTokenExemption &&
     policy.minBaselineTokensForCostGate !== undefined &&
     baselineTokens > 0 &&
     baselineTokens < policy.minBaselineTokensForCostGate
@@ -105,6 +115,7 @@ function evaluateCostGate(input: {
   }
 
   if (
+    allowTokenExemption &&
     policy.maxTokenDeltaAllowance !== undefined &&
     baselineTokens > 0 &&
     candidateTokens - baselineTokens <= policy.maxTokenDeltaAllowance
@@ -116,6 +127,16 @@ function evaluateCostGate(input: {
     costRatio,
     reason: `${prefix}Cost ratio (${costRatio.toFixed(3)}) exceeded maxCostRatio (${policy.maxCostRatio}).`,
   };
+}
+
+function resolveDisableMcpServers(
+  isolation: RsiEvalIsolationOptions | undefined,
+): boolean | undefined {
+  if (isolation?.disableMcpServers !== undefined) {
+    return isolation.disableMcpServers;
+  }
+
+  return isolation?.disableLiveTools === true ? true : undefined;
 }
 
 function buildStaticEvalOverrides(
@@ -142,7 +163,7 @@ function buildStaticEvalOverrides(
 
   return {
     observability: { observers: { rsiEvalUsage: observer } },
-    disableMcpServers: isolation?.disableMcpServers,
+    disableMcpServers: resolveDisableMcpServers(isolation),
     disableMemory: isolation?.disableMemory,
     transformTools,
   };
@@ -420,7 +441,7 @@ export async function evaluateCandidateRevision<
       : createHash("sha256")
           .update(
             JSON.stringify({
-              disableMcpServers: isolation.disableMcpServers,
+              disableMcpServers: resolveDisableMcpServers(isolation),
               disableMemory: isolation.disableMemory,
               disableLiveTools: isolation.disableLiveTools,
               allowLiveTools:

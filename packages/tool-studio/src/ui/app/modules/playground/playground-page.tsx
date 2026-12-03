@@ -150,7 +150,7 @@ export function PlaygroundPage(props: {
       <div className="grid min-h-0 min-w-0">
         <div className="grid h-full min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]">
           <section
-            className="min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 [overflow-anchor:none] [scrollbar-gutter:stable]"
+            className="min-h-0 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-10 [overflow-anchor:none] [scrollbar-gutter:stable]"
             ref={props.transcriptScrollerRef}
             onScroll={() => {
               const node = props.transcriptScrollerRef.current;
@@ -220,9 +220,9 @@ export function PlaygroundPage(props: {
                 ))}
               </div>
             )}
-            <div className="mx-auto grid w-full max-w-200 gap-1.5 rounded-lg border border-hair bg-card p-1.5 backdrop-blur focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-ring">
+            <div className="mx-auto grid w-full max-w-200 gap-1.5 rounded-2xl border border-hair bg-card p-1.5 backdrop-blur focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-ring">
               <Textarea
-                className="min-h-9 min-w-0 resize-none rounded-lg border-0 bg-muted px-2.5 py-1.5 text-base leading-6 text-foreground shadow-none outline-none ring-0 placeholder:text-muted-foreground focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-muted"
+                className="min-h-9 min-w-0 resize-none rounded-xl border-0 bg-muted px-2.5 py-1.5 text-base leading-6 text-foreground shadow-none outline-none ring-0 placeholder:text-muted-foreground focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-muted"
                 ref={props.promptRef}
                 rows={1}
                 value={props.prompt}
@@ -266,7 +266,7 @@ export function PlaygroundPage(props: {
                   />
                   <Button
                     aria-label="Attach image or document"
-                    className="size-9 min-h-9 rounded-lg border-border bg-transparent p-0 text-muted-foreground shadow-none hover:border-foreground hover:bg-transparent hover:text-foreground"
+                    className="size-9 min-h-9 rounded-lg border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-accent hover:text-foreground"
                     size="icon"
                     type="button"
                     variant="ghost"
@@ -390,7 +390,8 @@ export function PlaygroundPage(props: {
                   >
                     <StudioIcon
                       icon={props.isStreaming ? Stop : ArrowUp}
-                      weight={props.isStreaming ? "fill" : "regular"}
+                      size={18}
+                      weight={props.isStreaming ? "fill" : "bold"}
                     />
                   </Button>
                 </div>
@@ -528,7 +529,7 @@ function PlaygroundSessionRow(props: {
     <div className="group relative min-w-0">
       <Button
         className={cn(
-          "h-9 min-h-9 w-full justify-start rounded-lg bg-transparent px-2.5 py-0.5 pr-9 text-base font-[450] tracking-[-0.006em] text-muted-foreground shadow-none transition duration-200 hover:bg-transparent hover:text-sidebar-accent-foreground active:translate-y-px",
+          "h-9 min-h-9 w-full justify-start rounded-lg bg-transparent px-2.5 py-0.5 pr-9 text-base font-normal text-muted-foreground shadow-none transition duration-200 hover:bg-transparent hover:text-sidebar-accent-foreground active:translate-y-px",
           props.active &&
             "bg-sidebar-accent font-semibold text-sidebar-accent-foreground hover:bg-sidebar-accent",
         )}

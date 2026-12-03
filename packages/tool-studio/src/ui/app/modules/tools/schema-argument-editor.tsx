@@ -19,14 +19,28 @@ export function SchemaArgumentEditor(props: {
   schema: unknown;
   value: string;
   disabled?: boolean;
+  /** Section label; `null` hides it. Defaults to "Arguments". */
+  label?: string | null;
+  /** Keep the form view and hide the Form/JSON switch. */
+  lockForm?: boolean;
   onChange: (value: string) => void;
 }) {
   const [mode, setMode] = useState<ArgumentMode>("form");
+  const label = props.label === undefined ? "Arguments" : props.label;
   const rootFields = useMemo(() => schemaFields(props.schema), [props.schema]);
   const parsed = useMemo(() => parseJson(props.value), [props.value]);
   const disabled = props.disabled === true;
   const canRenderForm = rootFields.length > 0;
-  const effectiveMode = canRenderForm ? mode : "json";
+  let effectiveMode: ArgumentMode = "json";
+
+  if (props.lockForm === true) {
+    effectiveMode = "form";
+  } else if (canRenderForm) {
+    effectiveMode = mode;
+  }
+
+  const showModeSwitch = canRenderForm && props.lockForm !== true;
+  const showJsonHint = !canRenderForm && props.lockForm !== true;
   const rootValue = parsed.ok && isRecord(parsed.value) ? parsed.value : undefined;
 
   function updatePath(path: JsonPath, value: unknown | undefined) {
@@ -55,23 +69,28 @@ export function SchemaArgumentEditor(props: {
 
   return (
     <div className="grid min-w-0 gap-3">
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-          Arguments
-        </span>
-        {canRenderForm ? (
-          <div className="inline-grid h-8 grid-cols-2 overflow-hidden rounded-md border border-hair bg-background p-0.5">
-            <ModeButton active={effectiveMode === "form"} onClick={() => setMode("form")}>
-              Form
-            </ModeButton>
-            <ModeButton active={effectiveMode === "json"} onClick={() => setMode("json")}>
-              JSON
-            </ModeButton>
-          </div>
-        ) : (
-          <span className="text-xs font-medium text-muted-foreground">JSON</span>
-        )}
-      </div>
+      {label === null && (!canRenderForm || props.lockForm === true) ? null : (
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          {label === null ? (
+            <span />
+          ) : (
+            <span className="text-sm font-medium text-foreground">{label}</span>
+          )}
+          {showModeSwitch ? (
+            <div className="inline-grid h-7 grid-cols-2 rounded-md bg-muted p-0.5">
+              <ModeButton active={effectiveMode === "form"} onClick={() => setMode("form")}>
+                Form
+              </ModeButton>
+              <ModeButton active={effectiveMode === "json"} onClick={() => setMode("json")}>
+                JSON
+              </ModeButton>
+            </div>
+          ) : null}
+          {showJsonHint ? (
+            <span className="text-xs font-medium text-muted-foreground">JSON</span>
+          ) : null}
+        </div>
+      )}
 
       {effectiveMode === "json" || rootValue === undefined ? (
         <RawJsonEditor
@@ -104,8 +123,8 @@ function ModeButton(props: { active: boolean; children: string; onClick: () => v
     <button
       className={
         props.active
-          ? "rounded-[5px] bg-muted px-3 text-xs font-semibold text-foreground"
-          : "rounded-[5px] px-3 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+          ? "cursor-pointer rounded-[4px] bg-background px-2.5 text-xs font-medium text-foreground shadow-xs"
+          : "cursor-pointer rounded-[4px] px-2.5 text-xs font-medium text-muted-foreground transition hover:text-foreground"
       }
       type="button"
       onClick={props.onClick}

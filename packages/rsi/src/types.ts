@@ -717,6 +717,8 @@ export interface RsiStore {
     ttlMs: number,
     now: Date,
   ): Promise<RsiLockLease | undefined>;
+  /** Returns the currently active (unexpired) lease for `key`, if any. */
+  getLock?(key: string, now?: Date): Promise<RsiLockLease | undefined>;
   releaseLock(key: string, owner: string): Promise<void>;
 
   close?(): Promise<void>;
@@ -987,6 +989,30 @@ export type RsiEvolveProgressCallback = (event: RsiEvolveProgressEvent) => void 
 export type RsiEvolveOptions = {
   readonly scopeKey?: string | undefined;
   readonly onProgress?: RsiEvolveProgressCallback | undefined;
+  /**
+   * When `true`, throws a typed `RsiLockError` (with `lockKey`, `holderId`, and `expiresAt`)
+   * instead of returning a `"skipped"` cycle record when another worker holds the evolve lease.
+   */
+  readonly throwOnLockConflict?: boolean | undefined;
+};
+
+/** Options accepted by `reconcileStaleEvaluations()`. */
+export type RsiReconcileEvaluationsOptions = {
+  readonly scopeKey?: string | undefined;
+  readonly rejectionReason?: string | undefined;
+  /**
+   * When set, also marks non-evolution `evaluating` revisions (such as interrupted
+   * `setScopeOverride({ evaluate: true })` runs) as rejected once older than `maxAgeMs`.
+   */
+  readonly maxAgeMs?: number | undefined;
+};
+
+/** Outcome of `reconcileStaleEvaluations()`. */
+export type RsiReconcileEvaluationsResult = {
+  readonly scopeKey?: string | undefined;
+  readonly lockHeld: boolean;
+  readonly lock?: RsiLockLease | undefined;
+  readonly reconciledRevisionIds: readonly string[];
 };
 
 /** Read-only evolution evidence readiness summary for a scope. */
@@ -1042,6 +1068,18 @@ export type RsiRuntime<
   getEvolveReadiness(options?: {
     readonly scopeKey?: string | undefined;
   }): Promise<RsiEvolveReadiness>;
+  /**
+   * Acquires the scope's evolution lease briefly and marks orphaned `evaluating` revisions
+   * left behind by crashed workers as `rejected`. Returns `lockHeld: true` without mutating
+   * revisions if another worker currently holds an active lease.
+   */
+  reconcileStaleEvaluations(
+    options?: RsiReconcileEvaluationsOptions,
+  ): Promise<RsiReconcileEvaluationsResult>;
+  /** Inspects the currently active evolution lease for the agent (or scope), if any. */
+  getEvolutionLock(options?: {
+    readonly scopeKey?: string | undefined;
+  }): Promise<RsiLockLease | undefined>;
   checkRollouts(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutCheckResult>;
   replayRuns(
     runIds: readonly string[],

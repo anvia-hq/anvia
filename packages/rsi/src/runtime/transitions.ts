@@ -85,10 +85,16 @@ export function createRolloutController<
     const lockKey = buildScopedLockKey("rollout", harness.id, normalizedScope);
     const run = async (): Promise<T> => {
       const owner = `rsi-rollout:${idGenerator()}`;
-      const lease = await store.acquireLock(lockKey, owner, ROLLOUT_LOCK_TTL_MS, now());
+      const attemptTime = now();
+      const lease = await store.acquireLock(lockKey, owner, ROLLOUT_LOCK_TTL_MS, attemptTime);
 
       if (lease === undefined) {
-        throw new RsiLockError(`Rollout lock "${lockKey}" is currently held by another process.`);
+        const existing = await store.getLock?.(lockKey, attemptTime);
+        throw new RsiLockError(`Rollout lock "${lockKey}" is currently held by another process.`, {
+          lockKey,
+          holderId: existing?.owner,
+          expiresAt: existing?.expiresAt,
+        });
       }
 
       try {

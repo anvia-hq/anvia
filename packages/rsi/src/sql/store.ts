@@ -608,6 +608,25 @@ export class SqlRsiStore implements RsiStore {
     };
   }
 
+  async getLock(key: string, now = new Date()): Promise<RsiLockLease | undefined> {
+    await this.ensureSchema();
+    const rows = await this.driver.query(
+      "SELECT lock_key, owner, expires_at FROM anvia_rsi_locks WHERE lock_key = $1::text AND expires_at > $2::text",
+      [key, now.toISOString()],
+    );
+    const row = rows[0];
+
+    if (row === undefined) {
+      return undefined;
+    }
+
+    return {
+      key: String(row.lock_key),
+      owner: String(row.owner),
+      expiresAt: String(row.expires_at),
+    };
+  }
+
   async releaseLock(key: string, owner: string): Promise<void> {
     await this.ensureSchema();
     await this.driver.query(

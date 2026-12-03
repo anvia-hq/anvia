@@ -13,6 +13,9 @@ import type {
   RsiEvalGateOptions,
   RsiEvolveProgressCallback,
   RsiEvolveProgressEvent,
+  RsiLockLease,
+  RsiReconcileEvaluationsOptions,
+  RsiReconcileEvaluationsResult,
   RsiReplayExpected,
   RsiReplayTargetOutput,
   RsiRolloutMode,
@@ -23,11 +26,138 @@ import type {
 import { buildScopedLockKey, normalizeScopeKey } from "./scope.js";
 import type { RsiRolloutController } from "./transitions.js";
 
+/** Default minimum number of untriaged failing runs required to trigger an evolution cycle. */
 export const DEFAULT_MIN_FAILED_RUNS = 5;
-const DEFAULT_MAX_RUNS_PER_CYCLE = 50;
-const DEFAULT_MAX_REJECTED_HISTORY = 10;
-const DEFAULT_LOCK_TTL_MS = 5 * 60_000;
+/** Default maximum number of failing runs inspected per evolution cycle. */
+export const DEFAULT_MAX_RUNS_PER_CYCLE = 50;
+/** Default number of prior rejected/rolled-back revisions passed to the Coach. */
+export const DEFAULT_MAX_REJECTED_HISTORY = 10;
+/** Default lease duration (5 minutes) for evolution cycle distributed locks. */
+export const DEFAULT_LOCK_TTL_MS = 5 * 60_000;
+const RECONCILE_LOCK_TTL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60_000;
+const DEFAULT_ORPHAN_REJECTION_REASON = "Interrupted before evaluation completed.";
+
+/**
+ * Reconciles orphaned `evaluating` revisions for an agent (or scope) once the caller holds
+ * the evolution lease, returning the updated revision list and reconciled revision IDs.
+ */
+export async function reconcileStaleEvaluatingRevisions(input: {
+  readonly store: RsiStore;
+  readonly agentId: string;
+  readonly scopeKey?: string | undefined;
+  readonly rejectionReason?: string | undefined;
+  readonly maxAgeMs?: number | undefined;
+  readonly limit?: number | undefined;
+  readonly now: Date;
+}): Promise<{
+  readonly revisions: readonly HarnessRevision[];
+  readonly reconciledRevisionIds: readonly string[];
+}> {
+  const scopeKey = normalizeScopeKey(input.scopeKey);
+  const maxAgeMs = input.maxAgeMs;
+
+  if (maxAgeMs !== undefined && (!Number.isFinite(maxAgeMs) || maxAgeMs < 0)) {
+    throw new RsiBoundsError("Invalid maxAgeMs for reconcileStaleEvaluatingRevisions.", [
+      `maxAgeMs must be a non-negative finite number (got ${String(maxAgeMs)}).`,
+    ]);
+  }
+
+  const nowIso = input.now.toISOString();
+  const cutoffIso =
+    maxAgeMs !== undefined ? new Date(input.now.getTime() - maxAgeMs).toISOString() : undefined;
+  const rejectionReason = input.rejectionReason ?? DEFAULT_ORPHAN_REJECTION_REASON;
+  const rawScopeRevisions = await input.store.listRevisions(input.agentId, input.limit ?? 100, {
+    scopeKey,
+  });
+  const revisions: HarnessRevision[] = [];
+  const reconciledRevisionIds: string[] = [];
+
+  for (const rev of rawScopeRevisions) {
+    const isOrphanedEvolution = rev.status === "evaluating" && rev.evidenceRunIds.length > 0;
+    const isExpiredEvaluation =
+      rev.status === "evaluating" && cutoffIso !== undefined && rev.updatedAt <= cutoffIso;
+
+    if (isOrphanedEvolution || isExpiredEvaluation) {
+      await input.store.updateRevisionStatus(rev.id, "rejected", {
+        rejectionReason,
+        updatedAt: nowIso,
+      });
+      reconciledRevisionIds.push(rev.id);
+      revisions.push({
+        ...rev,
+        status: "rejected",
+        rejectionReason,
+        updatedAt: nowIso,
+      });
+    } else {
+      revisions.push(rev);
+    }
+  }
+
+  return { revisions, reconciledRevisionIds };
+}
+
+/**
+ * Acquires the scope's evolution lease briefly and marks orphaned `evaluating` revisions as
+ * `rejected`. If another worker holds an active lease, returns `lockHeld: true` without mutating
+ * in-progress revisions.
+ */
+export async function reconcileScopeStaleEvaluations(input: {
+  readonly store: RsiStore;
+  readonly agentId: string;
+  readonly options?: RsiReconcileEvaluationsOptions | undefined;
+  readonly now: () => Date;
+  readonly idGenerator: () => string;
+}): Promise<RsiReconcileEvaluationsResult> {
+  const scopeKey = normalizeScopeKey(input.options?.scopeKey);
+  const maxAgeMs = input.options?.maxAgeMs;
+
+  if (maxAgeMs !== undefined && (!Number.isFinite(maxAgeMs) || maxAgeMs < 0)) {
+    throw new RsiBoundsError("Invalid maxAgeMs for reconcileStaleEvaluations.", [
+      `maxAgeMs must be a non-negative finite number (got ${String(maxAgeMs)}).`,
+    ]);
+  }
+
+  const lockKey = buildScopedLockKey("evolve", input.agentId, scopeKey);
+  const lockOwner = `rsi-reconcile:${input.idGenerator()}`;
+  const attemptTime = input.now();
+  const lease = await input.store.acquireLock(
+    lockKey,
+    lockOwner,
+    RECONCILE_LOCK_TTL_MS,
+    attemptTime,
+  );
+
+  if (lease === undefined) {
+    const lock: RsiLockLease | undefined = await input.store.getLock?.(lockKey, attemptTime);
+    return {
+      scopeKey,
+      lockHeld: true,
+      lock,
+      reconciledRevisionIds: [],
+    };
+  }
+
+  try {
+    const { reconciledRevisionIds } = await reconcileStaleEvaluatingRevisions({
+      store: input.store,
+      agentId: input.agentId,
+      scopeKey,
+      rejectionReason: input.options?.rejectionReason,
+      maxAgeMs,
+      limit: 200,
+      now: attemptTime,
+    });
+    return {
+      scopeKey,
+      lockHeld: false,
+      reconciledRevisionIds,
+    };
+  } finally {
+    await input.store.releaseLock(lockKey, lockOwner).catch(() => undefined);
+  }
+}
 
 /** Selects untriaged failing runs across the champion's revision lineage, excluding already-used evidence. */
 export async function selectEvolutionEvidence(input: {
@@ -146,6 +276,7 @@ export async function executeEvolutionCycle<
 >(input: {
   readonly scopeKey?: string | undefined;
   readonly onProgress?: RsiEvolveProgressCallback | undefined;
+  readonly throwOnLockConflict?: boolean | undefined;
   readonly harness: EvolvableAgentHarness<Output, Models, ContextDocument, RetrievalKey>;
   readonly store: RsiStore;
   readonly coach: RsiCoachOptions;
@@ -282,6 +413,16 @@ export async function executeEvolutionCycle<
   };
 
   if (lease === undefined) {
+    const existingLock = await store.getLock?.(lockKey, startedAt);
+
+    if (input.throwOnLockConflict === true) {
+      throw new RsiLockError(`Evolution lock "${lockKey}" is currently held by another worker.`, {
+        lockKey,
+        holderId: existingLock?.owner,
+        expiresAt: existingLock?.expiresAt,
+      });
+    }
+
     const globalRollout = await store.getRollout(harness.id);
     const scopedRollout =
       scopeKey === undefined ? undefined : await store.getRollout(harness.id, scopeKey);
@@ -289,7 +430,7 @@ export async function executeEvolutionCycle<
       globalRollout !== undefined
         ? await transitions.resolveLiveChampionId(scopedRollout ?? globalRollout, globalRollout)
         : (scopedRollout?.championId ?? "unbootstrapped");
-    return makeCycle(
+    return await makeCycle(
       championId,
       "skipped",
       "Another evolution worker currently holds the lease lock.",
@@ -328,26 +469,12 @@ export async function executeEvolutionCycle<
   }
 
   try {
-    const rawScopeRevisions = await store.listRevisions(harness.id, 100, { scopeKey });
-    const scopeRevisions: HarnessRevision[] = [];
-
-    for (const rev of rawScopeRevisions) {
-      if (rev.status === "evaluating" && rev.evidenceRunIds.length > 0) {
-        const rejectionReason = "Interrupted before evaluation completed.";
-        await store.updateRevisionStatus(rev.id, "rejected", {
-          rejectionReason,
-          updatedAt: startedIso,
-        });
-        scopeRevisions.push({
-          ...rev,
-          status: "rejected",
-          rejectionReason,
-          updatedAt: startedIso,
-        });
-      } else {
-        scopeRevisions.push(rev);
-      }
-    }
+    const { revisions: scopeRevisions } = await reconcileStaleEvaluatingRevisions({
+      store,
+      agentId: harness.id,
+      scopeKey,
+      now: startedAt,
+    });
 
     const globalRollout = await transitions.ensureGlobalBootstrapped();
     const globalChampion = await transitions.loadSingleCompatibleRevision(globalRollout.championId);

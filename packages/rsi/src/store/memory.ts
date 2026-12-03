@@ -358,6 +358,16 @@ export class InMemoryRsiStore implements RsiStore {
     return structuredClone(lease);
   }
 
+  async getLock(key: string, now = new Date()): Promise<RsiLockLease | undefined> {
+    const existing = this.locks.get(key);
+
+    if (existing === undefined || existing.expiresAt <= now.toISOString()) {
+      return undefined;
+    }
+
+    return structuredClone(existing);
+  }
+
   async releaseLock(key: string, owner: string): Promise<void> {
     const existing = this.locks.get(key);
 

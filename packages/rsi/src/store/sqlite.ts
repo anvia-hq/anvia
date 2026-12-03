@@ -732,6 +732,27 @@ export class SqliteRsiStore implements RsiStore {
     }
   }
 
+  async getLock(key: string, now = new Date()): Promise<RsiLockLease | undefined> {
+    this.assertOpen();
+    const row = this.db
+      .prepare(
+        "SELECT lock_key, owner, expires_at FROM anvia_rsi_locks WHERE lock_key = ? AND expires_at > ?",
+      )
+      .get(key, now.toISOString()) as
+      | { lock_key?: string; owner?: string; expires_at?: string }
+      | undefined;
+
+    if (row === undefined || row.owner === undefined || row.expires_at === undefined) {
+      return undefined;
+    }
+
+    return {
+      key: String(row.lock_key ?? key),
+      owner: String(row.owner),
+      expiresAt: String(row.expires_at),
+    };
+  }
+
   async releaseLock(key: string, owner: string): Promise<void> {
     this.assertOpen();
     this.db.prepare("DELETE FROM anvia_rsi_locks WHERE lock_key = ? AND owner = ?").run(key, owner);

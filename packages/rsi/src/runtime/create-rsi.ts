@@ -40,14 +40,16 @@ import type {
 import {
   DEFAULT_MIN_FAILED_RUNS,
   executeEvolutionCycle,
+  reconcileScopeStaleEvaluations,
   selectEvolutionEvidence,
 } from "./evolve.js";
 import { createRsiObserver } from "./observer.js";
 import { computeRevisionMetrics, selectRolloutTarget } from "./routing.js";
-import { normalizeScopeKey, requireScopeKey } from "./scope.js";
+import { buildScopedLockKey, normalizeScopeKey, requireScopeKey } from "./scope.js";
 import { createRolloutController } from "./transitions.js";
 
-const DEFAULT_NEGATIVE_FEEDBACK_THRESHOLD = 0.5;
+/** Default feedback score below which a run is treated as negatively rated. */
+export const DEFAULT_NEGATIVE_FEEDBACK_THRESHOLD = 0.5;
 
 function extractSessionId<Output, M extends CompletionModel>(
   options: RsiRunOptions<Output, M>,
@@ -503,6 +505,7 @@ export function createRsi<
       return executeEvolutionCycle({
         scopeKey: evolveOptions?.scopeKey,
         onProgress: evolveOptions?.onProgress,
+        throwOnLockConflict: evolveOptions?.throwOnLockConflict,
         harness,
         store,
         coach,
@@ -516,6 +519,22 @@ export function createRsi<
         now,
         idGenerator,
       });
+    },
+
+    reconcileStaleEvaluations(reconcileOptions) {
+      return reconcileScopeStaleEvaluations({
+        store,
+        agentId: harness.id,
+        options: reconcileOptions,
+        now,
+        idGenerator,
+      });
+    },
+
+    async getEvolutionLock(lockOptions) {
+      const scopeKey = normalizeScopeKey(lockOptions?.scopeKey);
+      const lockKey = buildScopedLockKey("evolve", harness.id, scopeKey);
+      return store.getLock?.(lockKey, now());
     },
 
     async checkRollouts(checkOptions?: {

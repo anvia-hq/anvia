@@ -9,7 +9,15 @@ export {
   validateHarnessConfig,
 } from "./harness/schema.js";
 export { DEFAULT_RSI_SKILLS_TOOL_NAME } from "./harness/wrappers.js";
-export { createRsi } from "./runtime/create-rsi.js";
+export { DEFAULT_NEGATIVE_FEEDBACK_THRESHOLD, createRsi } from "./runtime/create-rsi.js";
+export {
+  DEFAULT_LOCK_TTL_MS,
+  DEFAULT_MAX_REJECTED_HISTORY,
+  DEFAULT_MAX_RUNS_PER_CYCLE,
+  DEFAULT_MIN_FAILED_RUNS,
+  reconcileStaleEvaluatingRevisions,
+  selectEvolutionEvidence,
+} from "./runtime/evolve.js";
 export {
   DEFAULT_MAX_SNIPPET_LENGTH,
   DEFAULT_MAX_TOOL_STEPS,
@@ -18,7 +26,7 @@ export {
   detectImplicitSignals,
 } from "./runtime/observer.js";
 export { computeRevisionMetrics, routingBucket, selectRolloutTarget } from "./runtime/routing.js";
-export { normalizeScopeKey, resolveLayeredConfig } from "./runtime/scope.js";
+export { buildScopedLockKey, normalizeScopeKey, resolveLayeredConfig } from "./runtime/scope.js";
 export { triageFailingRuns } from "./engine/coach.js";
 export { DEFAULT_PROMOTION_POLICY, evaluateCandidateRevision } from "./gate/evaluator.js";
 export {
@@ -43,6 +51,7 @@ export {
   RsiNotFoundError,
   RsiStateError,
   RsiStorageError,
+  type RsiLockErrorDetails,
 } from "./errors.js";
 export type {
   CoachProposal,
@@ -96,6 +105,8 @@ export type {
   RsiGenerateOutcome,
   RsiLockLease,
   RsiPromotionPolicy,
+  RsiReconcileEvaluationsOptions,
+  RsiReconcileEvaluationsResult,
   RsiReplayExpected,
   RsiReplayRunResult,
   RsiReplayTargetOutput,

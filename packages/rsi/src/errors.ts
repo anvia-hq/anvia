@@ -36,11 +36,25 @@ export class RsiNotFoundError extends RsiError {
   }
 }
 
-/** Raised when an evolution worker cannot acquire a lease lock. */
+/** Optional lock holder metadata attached to `RsiLockError`. */
+export type RsiLockErrorDetails = {
+  readonly lockKey?: string | undefined;
+  readonly holderId?: string | undefined;
+  readonly expiresAt?: string | undefined;
+};
+
+/** Raised when an evolution or rollout worker cannot acquire a lease lock. */
 export class RsiLockError extends RsiError {
-  constructor(message: string) {
+  readonly lockKey?: string | undefined;
+  readonly holderId?: string | undefined;
+  readonly expiresAt?: string | undefined;
+
+  constructor(message: string, details?: RsiLockErrorDetails) {
     super("RSI_LOCK_ERROR", message);
     this.name = "RsiLockError";
+    this.lockKey = details?.lockKey;
+    this.holderId = details?.holderId;
+    this.expiresAt = details?.expiresAt;
   }
 }
 

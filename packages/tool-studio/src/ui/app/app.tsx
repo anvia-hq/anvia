@@ -271,6 +271,16 @@ export function StudioConsole() {
     },
     [navigateSessionPath, setMessages, setSelectedModelRef],
   );
+  /** Drops the loaded conversation so nothing from a previous session stays on screen. */
+  const clearLoadedConversation = useCallback(() => {
+    resetTranscriptSequence();
+    setTranscriptResetKey((current) => current + 1);
+    setMessages([]);
+    setSessionTraceSummaries([]);
+    setBrowserWorkspace(undefined);
+    setBrowserWorkspaceOpen(false);
+  }, [setMessages]);
+
   const handleSessionDeleted = useCallback(
     (sessionId: string, wasSelected: boolean) => {
       traces.removeSessionTraces(sessionId);
@@ -279,20 +289,15 @@ export function StudioConsole() {
         return;
       }
 
-      resetTranscriptSequence();
-      setTranscriptResetKey((current) => current + 1);
-      setMessages([]);
-      setSessionTraceSummaries([]);
+      clearLoadedConversation();
       setPrompt("");
       setAttachments([]);
-      setBrowserWorkspace(undefined);
-      setBrowserWorkspaceOpen(false);
 
       if (activePage === "playground") {
         navigateSessionPath(undefined);
       }
     },
-    [activePage, navigateSessionPath, setMessages, traces],
+    [activePage, clearLoadedConversation, navigateSessionPath, traces],
   );
   const sessions = useStudioSessions({
     activePage,
@@ -305,6 +310,7 @@ export function StudioConsole() {
     onError: setError,
     onSessionCreated: navigateSessionPath,
     onSessionDeleted: handleSessionDeleted,
+    onSessionMissing: clearLoadedConversation,
     onSessionLoaded: handleSessionLoaded,
     onStatus: setStatus,
   });
@@ -483,8 +489,18 @@ export function StudioConsole() {
   );
 
   const chatWithAgent = (agentId: string) => {
-    if (agentId === selectedAgentId) navigatePage("playground");
-    else selectPlaygroundAgent(agentId);
+    if (agentId === selectedAgentId) {
+      navigatePage("playground");
+      return;
+    }
+
+    if (runState !== "idle") {
+      navigatePage("playground");
+      setError("Stop or finish the current run before switching agents.");
+      return;
+    }
+
+    selectPlaygroundAgent(agentId);
   };
   const navigateLeaf = (leaf: NavigationLeaf) => {
     if (leaf.knowledgeTab === undefined) navigatePage(leaf.page);

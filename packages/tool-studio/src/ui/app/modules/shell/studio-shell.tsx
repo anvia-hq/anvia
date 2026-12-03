@@ -1,5 +1,15 @@
-import { ArrowSquareOut, GithubLogo, List, Moon, Sun } from "@phosphor-icons/react";
-import { useState } from "react";
+import {
+  BookOpen,
+  ChevronRight,
+  ExternalLink,
+  Github,
+  type Icon,
+  Menu,
+  Moon,
+  Plus,
+  Sun,
+} from "@mynaui/icons-react";
+import { type ReactNode, useState } from "react";
 import type { StudioTheme } from "../../app-theme";
 import { AnviaLensLogo } from "../../components/anvia-lens-logo";
 import { Button } from "../../components/ui/button";
@@ -10,7 +20,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../../components/ui/dialog";
-import { StudioIcon } from "../../components/ui/icon";
 import { knowledgeTabs } from "../knowledge/knowledge-model";
 import { pageTitle } from "../shared/format";
 import { navigationSection } from "../shared/navigation";
@@ -99,39 +108,29 @@ function navigateToItem(item: NavigationItem, props: StudioNavigationProps): voi
   }
 }
 
-export function StudioRail(props: StudioNavigationProps) {
-  return (
-    <aside
-      aria-label="Anvia Studio"
-      className="flex h-[100dvh] w-14 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
-    >
-      <div className="flex shrink-0 justify-center p-2">
-        <button
-          className="flex size-10 items-center justify-center rounded-lg outline-none transition-colors hover:text-foreground focus-visible:bg-sidebar-accent"
-          type="button"
-          aria-label="Open Chat"
-          title="Anvia Studio"
-          onClick={() => props.onNavigate("playground")}
-        >
-          <AnviaLensLogo />
-        </button>
-      </div>
-      <span className="sr-only" aria-live="polite">
-        {props.status}
-      </span>
-    </aside>
-  );
-}
-
 export function StudioSidebar(props: StudioNavigationProps) {
   const items = navigationItems();
   const workspaceItems = items.filter((item) => navigationSection(item.page) === "workspace");
   const inspectItems = items.filter((item) => navigationSection(item.page) === "inspect");
 
   return (
-    <aside className="hidden h-[100dvh] w-64 min-h-0 shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
-      <div className="min-h-0 flex-1 overflow-y-auto py-2">
-        <nav className="grid gap-1 px-2" aria-label="Workspace">
+    <aside className="hidden h-full w-64 min-h-0 shrink-0 flex-col overflow-hidden text-sidebar-foreground lg:flex">
+      <div className="flex h-14 shrink-0 items-center px-3 pt-2">
+        <button
+          className="flex w-full items-center gap-2.5 rounded-lg px-1 py-1 text-left outline-none transition-colors hover:text-foreground focus-visible:bg-sidebar-accent [&>span:first-child]:size-7 [&>span:first-child]:rounded-md [&_svg]:h-3.5"
+          type="button"
+          aria-label="Open Chat"
+          title="Anvia Studio"
+          onClick={() => props.onNavigate("playground")}
+        >
+          <AnviaLensLogo />
+          <span className="whitespace-nowrap text-base font-semibold tracking-tight text-foreground">
+            Anvia Studio
+          </span>
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+        <SidebarSection label="Workspace">
           {workspaceItems.map((item) => (
             <NavButton
               active={itemIsActive(item, props)}
@@ -141,9 +140,8 @@ export function StudioSidebar(props: StudioNavigationProps) {
               onClick={() => navigateToItem(item, props)}
             />
           ))}
-        </nav>
-        <hr className="my-2 border-sidebar-border" />
-        <nav className="grid gap-1 px-2" aria-label="Inspect">
+        </SidebarSection>
+        <SidebarSection className="mt-5" label="Inspect">
           {inspectItems.map((item) => (
             <NavButton
               active={itemIsActive(item, props)}
@@ -153,22 +151,15 @@ export function StudioSidebar(props: StudioNavigationProps) {
               onClick={() => navigateToItem(item, props)}
             />
           ))}
-        </nav>
+        </SidebarSection>
       </div>
-      <div className="shrink-0 p-2">
-        <a
-          className="mb-2 flex items-center gap-2 rounded-lg border border-sidebar-border bg-transparent p-3 transition-colors hover:border-foreground hover:text-foreground"
+      <div className="shrink-0 border-t border-sidebar-border p-2">
+        <SidebarLink
           href="https://github.com/anvia-hq/anvia"
-          target="_blank"
-          rel="noreferrer"
-        >
-          <StudioIcon icon={GithubLogo} aria-hidden="true" className="size-5 shrink-0" />
-          <span className="grid min-w-0">
-            <span className="truncate text-xs font-medium">Enjoying Anvia Studio?</span>
-            <span className="truncate text-xs text-muted-foreground">Star us on GitHub</span>
-          </span>
-        </a>
-        <SidebarLink href="https://docs.anvia.dev" label="Anvia Docs" />
+          icon={Github}
+          label="Star on GitHub"
+        />
+        <SidebarLink href="https://docs.anvia.dev" icon={BookOpen} label="Documentation" />
       </div>
     </aside>
   );
@@ -198,41 +189,50 @@ export function StudioHeader(props: {
 
   const nextTheme = props.theme === "light" ? "dark" : "light";
   const themeLabel = `Theme: ${props.theme}. Switch to ${nextTheme} theme`;
-  const themeIcon = props.theme === "light" ? Sun : Moon;
+  const ThemeIcon = props.theme === "light" ? Sun : Moon;
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
       <StudioMobileNavigation {...props.navigation} />
-      <nav className="flex min-w-0 flex-1 items-center gap-2 text-base" aria-label="Breadcrumb">
-        <span className="font-medium">{section === "workspace" ? "Workspace" : "Inspect"}</span>
-        <span className="text-muted-foreground" aria-hidden="true">
-          /
+      <nav className="flex min-w-0 flex-1 items-center gap-1.5" aria-label="Breadcrumb">
+        <span className="hidden text-sm text-muted-foreground sm:inline">
+          {section === "workspace" ? "Workspace" : "Inspect"}
         </span>
-        <span className="truncate text-muted-foreground">{pageLabel}</span>
+        <ChevronRight
+          aria-hidden="true"
+          className="hidden size-3.5 shrink-0 text-muted-foreground/60 sm:block"
+        />
+        <h1 className="truncate text-sm font-semibold tracking-tight">{pageLabel}</h1>
         {props.activePage === "playground" ? (
           <>
-            <span className="text-muted-foreground" aria-hidden="true">
-              /
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground/60"
+            />
+            <span className="truncate text-sm text-muted-foreground">
+              {props.selectedAgentLabel}
             </span>
-            <span className="truncate text-muted-foreground">{props.selectedAgentLabel}</span>
           </>
         ) : null}
       </nav>
-      <Button
-        aria-label={themeLabel}
-        title={themeLabel}
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={props.onToggleTheme}
-      >
-        <StudioIcon icon={themeIcon} aria-hidden="true" />
-      </Button>
-      {props.showNewSession !== false && (
-        <Button type="button" disabled={!props.sessionsEnabled} onClick={props.onNewSession}>
-          New session
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          aria-label={themeLabel}
+          title={themeLabel}
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={props.onToggleTheme}
+        >
+          <ThemeIcon aria-hidden="true" className="size-4" />
         </Button>
-      )}
+        {props.showNewSession !== false && (
+          <Button type="button" disabled={!props.sessionsEnabled} onClick={props.onNewSession}>
+            <Plus aria-hidden="true" className="size-4" />
+            New session
+          </Button>
+        )}
+      </div>
     </header>
   );
 }
@@ -257,7 +257,7 @@ function StudioMobileNavigation(props: StudioNavigationProps) {
           type="button"
           variant="ghost"
         >
-          <StudioIcon icon={List} aria-hidden="true" />
+          <Menu aria-hidden="true" className="size-4" />
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-32px)] gap-0 overflow-y-auto p-0 lg:hidden">
@@ -293,16 +293,31 @@ function StudioMobileNavigation(props: StudioNavigationProps) {
   );
 }
 
-function SidebarLink(props: { href: string; label: string }) {
+function SidebarSection(props: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <nav className={props.className} aria-label={props.label}>
+      <p className="mb-1.5 px-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground/70">
+        {props.label}
+      </p>
+      <div className="grid gap-0.5">{props.children}</div>
+    </nav>
+  );
+}
+
+function SidebarLink(props: { href: string; label: string; icon: Icon }) {
   return (
     <a
-      className="flex h-8 items-center justify-between rounded-lg px-2 text-base font-[450] tracking-[-0.006em] text-muted-foreground transition-colors hover:bg-transparent hover:text-sidebar-accent-foreground"
+      className="group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-base text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
       href={props.href}
       target="_blank"
       rel="noreferrer"
     >
-      <span>{props.label}</span>
-      <StudioIcon icon={ArrowSquareOut} aria-hidden="true" className="size-3.5" />
+      <props.icon aria-hidden="true" className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{props.label}</span>
+      <ExternalLink
+        aria-hidden="true"
+        className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+      />
     </a>
   );
 }

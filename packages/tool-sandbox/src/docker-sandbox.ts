@@ -76,7 +76,7 @@ const labelPrefix = "anvia.sandbox.";
 const defaultWorkdir = "/workspace";
 const idPattern = /^[a-z0-9](?:[a-z0-9_.-]{0,62})$/;
 
-const writePathCheckScript = [
+const sandboxPathCheckScript = [
   "set -eu",
   "target=$1",
   'while [ -n "$target" ]; do',
@@ -855,6 +855,7 @@ class DockerSandboxRuntimeImpl {
       const normalized = normalizeSandboxPath(options.path, {
         workdir: this.configuration.workdir,
       });
+      await this.assertNonSymlinkSandboxPath(normalized, abortSignal);
       const tempDir = await mkdtemp(path.join(os.tmpdir(), "anvia-sandbox-read-"));
       const target = path.join(tempDir, path.basename(normalized));
       try {
@@ -926,9 +927,9 @@ class DockerSandboxRuntimeImpl {
     const normalized = normalizeSandboxPath(filePath, { workdir: this.configuration.workdir });
     this.assertFileSize(data.byteLength, normalized);
     await this.runOperation(abortSignal, async (effectiveSignal) => {
-      await this.assertWritableSandboxPath(normalized, effectiveSignal);
+      await this.assertNonSymlinkSandboxPath(normalized, effectiveSignal);
       await this.mkdir(parentSandboxPath(normalized), effectiveSignal);
-      await this.assertWritableSandboxPath(normalized, effectiveSignal);
+      await this.assertNonSymlinkSandboxPath(normalized, effectiveSignal);
       const tempDir = await mkdtemp(path.join(os.tmpdir(), "anvia-sandbox-write-"));
       const source = path.join(tempDir, path.basename(normalized));
       try {
@@ -957,6 +958,7 @@ class DockerSandboxRuntimeImpl {
       workdir: this.configuration.workdir,
     });
     return this.runOperation(options.abortSignal, async (abortSignal) => {
+      await this.assertNonSymlinkSandboxPath(normalized, abortSignal);
       const result = await this.execCommand(
         {
           command: "find",
@@ -1169,11 +1171,10 @@ class DockerSandboxRuntimeImpl {
   }
 
   /**
-   * Reject symlinks in every component, including dangling parent links. Check
-   * before mkdir as well as before copying so neither operation follows a link.
-   * This is best-effort: inspection and docker cp are separate operations.
+   * Reject symlinks in every path component, including dangling parent links.
+   * This is best-effort: inspection and subsequent file commands are separate operations.
    */
-  private async assertWritableSandboxPath(
+  private async assertNonSymlinkSandboxPath(
     sandboxPath: string,
     abortSignal: AbortSignal,
   ): Promise<void> {
@@ -1182,8 +1183,8 @@ class DockerSandboxRuntimeImpl {
         command: "sh",
         args: [
           "-c",
-          writePathCheckScript,
-          "anvia-write-path-check",
+          sandboxPathCheckScript,
+          "anvia-path-check",
           containerPath(this.configuration.workdir, sandboxPath),
         ],
       },
@@ -1200,7 +1201,7 @@ class DockerSandboxRuntimeImpl {
 
     if (result.status !== "exited" || result.exitCode !== 0) {
       throw new DockerSandboxError(
-        "Unable to inspect the sandbox write target.",
+        "Unable to inspect the sandbox path.",
         "docker_command_failed",
         result,
       );

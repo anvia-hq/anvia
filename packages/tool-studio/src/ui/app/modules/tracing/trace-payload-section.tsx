@@ -1,5 +1,5 @@
 import { CaretRight, Check, Copy, MagnifyingGlass } from "@phosphor-icons/react";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { StudioIcon } from "../../components/ui/icon";
@@ -422,7 +422,17 @@ function PrimitiveValue({ value }: { value: unknown }) {
 
 function RawJsonBlock(props: { json: string; title: string; truncated?: boolean }) {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const preview = props.truncated ? props.json.slice(0, largePayloadPreviewCharacters) : props.json;
+  const tokens = useMemo(() => jsonSyntaxTokens(preview), [preview]);
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== undefined) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    },
+    [],
+  );
   return (
     <div className="relative min-w-0 rounded-lg border bg-muted">
       {props.truncated ? (
@@ -446,7 +456,15 @@ function RawJsonBlock(props: { json: string; title: string; truncated?: boolean 
           void write.then(
             () => {
               setCopied(true);
-              window.setTimeout(() => setCopied(false), 1_500);
+
+              if (copyTimerRef.current !== undefined) {
+                window.clearTimeout(copyTimerRef.current);
+              }
+
+              copyTimerRef.current = window.setTimeout(() => {
+                copyTimerRef.current = undefined;
+                setCopied(false);
+              }, 1_500);
             },
             () => undefined,
           );
@@ -455,7 +473,7 @@ function RawJsonBlock(props: { json: string; title: string; truncated?: boolean 
         <StudioIcon icon={copied ? Check : Copy} aria-hidden="true" />
       </Button>
       <pre className="m-0 max-h-[32rem] overflow-auto p-4 pr-12 font-mono text-xs leading-5 text-foreground">
-        {jsonSyntaxTokens(preview).map((token) => (
+        {tokens.map((token) => (
           <span
             className={cn(
               token.type === "key" && "code-keyword",

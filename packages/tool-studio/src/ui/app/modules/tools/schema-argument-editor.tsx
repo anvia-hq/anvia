@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import {
@@ -244,9 +244,9 @@ function ArrayField(props: {
 }) {
   const itemSchema = schemaItems(props.field.schema);
   const items = Array.isArray(props.value) ? props.value : [];
-  const itemEntries = items.map((item, index) => ({
+  const itemEntries = items.map((_item, index) => ({
     index,
-    key: `${formatPath(props.path)}:${index}:${formatEnumValue(item)}`,
+    key: `${formatPath(props.path)}:${index}`,
   }));
   function renderBody() {
     if (itemSchema === undefined) {
@@ -466,10 +466,31 @@ function NumberFieldControl(props: {
 }) {
   const externalValue = typeof props.value === "number" ? String(props.value) : "";
   const [draft, setDraft] = useState(externalValue);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const isArrayElement = typeof props.path.at(-1) === "number";
 
   useEffect(() => {
+    const parsedDraft = parseNumberDraft(draftRef.current, props.type);
+
+    if (
+      parsedDraft.ok &&
+      typeof props.value === "number" &&
+      Object.is(parsedDraft.value, props.value)
+    ) {
+      return;
+    }
+
+    if (
+      isIncompleteNumberDraft(draftRef.current.trim()) &&
+      typeof props.value === "number" &&
+      props.value === 0
+    ) {
+      return;
+    }
+
     setDraft(externalValue);
-  }, [externalValue]);
+  }, [externalValue, props.type, props.value]);
 
   return (
     <Input
@@ -481,7 +502,7 @@ function NumberFieldControl(props: {
       placeholder={schemaDefaultPlaceholder(props.schema)}
       onBlur={() => {
         if (draft.trim().length === 0) {
-          setDraft("");
+          setDraft(isArrayElement ? externalValue : "");
           return;
         }
 
@@ -493,7 +514,10 @@ function NumberFieldControl(props: {
         setDraft(nextDraft);
 
         if (nextDraft.trim().length === 0) {
-          props.onChange(props.path, undefined);
+          if (!isArrayElement) {
+            props.onChange(props.path, undefined);
+          }
+
           return;
         }
 
@@ -516,6 +540,7 @@ function JsonValueField(props: {
   const externalValue = useMemo(() => fieldJsonValue(props.value), [props.value]);
   const [draft, setDraft] = useState(externalValue);
   const parsed = useMemo(() => parseJson(draft), [draft]);
+  const isArrayElement = typeof props.path.at(-1) === "number";
 
   useEffect(() => {
     setDraft(externalValue);
@@ -533,7 +558,10 @@ function JsonValueField(props: {
           setDraft(nextDraft);
 
           if (nextDraft.trim().length === 0) {
-            props.onChange(props.path, undefined);
+            if (!isArrayElement) {
+              props.onChange(props.path, undefined);
+            }
+
             return;
           }
 
@@ -713,9 +741,7 @@ function setValueAtPath(root: unknown, path: JsonPath, value: unknown | undefine
 
   if (rest.length === 0) {
     if (value === undefined) {
-      if (Array.isArray(nextRoot) && typeof segment === "number") {
-        nextRoot.splice(segment, 1);
-      } else if (!Array.isArray(nextRoot) && typeof segment === "string") {
+      if (!Array.isArray(nextRoot) && typeof segment === "string") {
         delete nextRoot[segment];
       }
 
@@ -791,6 +817,7 @@ function isIncompleteNumberDraft(value: string): boolean {
     value === "." ||
     value === "-." ||
     value === "+." ||
+    /^[+-]0$/.test(value) ||
     /^[+-]?\d+\.$/.test(value) ||
     /[eE][+-]?$/.test(value)
   );

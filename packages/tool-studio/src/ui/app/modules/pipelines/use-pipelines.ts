@@ -46,21 +46,55 @@ export function usePipelines(props: {
   const [pipelineRunState, setPipelineRunState] = useState<"idle" | "running">("idle");
   const pipelineDetailRequestRef = useRef(0);
   const pipelineLogRequestRef = useRef(0);
+  const pipelineRunRequestRef = useRef(0);
+  const pipelineDetailAbortRef = useRef<AbortController | undefined>(undefined);
+  const pipelineLogAbortRef = useRef<AbortController | undefined>(undefined);
+  const pipelineRunAbortRef = useRef<AbortController | undefined>(undefined);
+  const pipelineStreamAbortRef = useRef<AbortController | undefined>(undefined);
+  const pipelineStreamEpochRef = useRef(0);
+
+  const abortActivePipelineStream = useCallback(() => {
+    pipelineStreamEpochRef.current += 1;
+    pipelineStreamAbortRef.current?.abort();
+    pipelineStreamAbortRef.current = undefined;
+  }, []);
+
+  useEffect(
+    () => () => {
+      pipelineDetailRequestRef.current += 1;
+      pipelineLogRequestRef.current += 1;
+      pipelineRunRequestRef.current += 1;
+      pipelineDetailAbortRef.current?.abort();
+      pipelineLogAbortRef.current?.abort();
+      pipelineRunAbortRef.current?.abort();
+      abortActivePipelineStream();
+    },
+    [abortActivePipelineStream],
+  );
 
   const loadPipelineLogs = useCallback(
     async (pipelineId: string): Promise<StudioPipelineLogEntry[]> => {
+      pipelineLogRequestRef.current += 1;
+      const requestId = pipelineLogRequestRef.current;
+      pipelineLogAbortRef.current?.abort();
+
       if (!props.enabled || pipelineId.length === 0) {
-        pipelineLogRequestRef.current += 1;
+        pipelineLogAbortRef.current = undefined;
         setPipelineLogs([]);
         return [];
       }
 
-      const requestId = pipelineLogRequestRef.current + 1;
-      pipelineLogRequestRef.current = requestId;
+      const controller = new AbortController();
+      pipelineLogAbortRef.current = controller;
       setPipelineLogLoadState("loading");
       try {
         const params = new URLSearchParams({ limit: "1000" });
-        const response = await fetch(`/pipelines/${encodeURIComponent(pipelineId)}/logs?${params}`);
+        const response = await fetch(
+          `/pipelines/${encodeURIComponent(pipelineId)}/logs?${params}`,
+          {
+            signal: controller.signal,
+          },
+        );
 
         if (!response.ok) {
           throw new Error(`Pipeline logs failed with HTTP ${response.status}`);
@@ -68,13 +102,13 @@ export function usePipelines(props: {
 
         const body = (await response.json()) as { logs: StudioPipelineLogEntry[] };
 
-        if (pipelineLogRequestRef.current === requestId) {
+        if (pipelineLogRequestRef.current === requestId && !controller.signal.aborted) {
           setPipelineLogs(body.logs);
         }
 
         return body.logs;
       } catch (loadError) {
-        if (pipelineLogRequestRef.current === requestId) {
+        if (pipelineLogRequestRef.current === requestId && !controller.signal.aborted) {
           props.onError(errorMessage(loadError));
           setPipelineLogs([]);
         }
@@ -91,29 +125,50 @@ export function usePipelines(props: {
 
   const loadPipelineRuns = useCallback(
     async (pipelineId: string): Promise<StudioPipelineRunRecord[]> => {
+      pipelineRunRequestRef.current += 1;
+      const requestId = pipelineRunRequestRef.current;
+      pipelineRunAbortRef.current?.abort();
+
       if (!props.enabled || pipelineId.length === 0) {
+        pipelineRunAbortRef.current = undefined;
         setPipelineRuns([]);
         return [];
       }
 
+      const controller = new AbortController();
+      pipelineRunAbortRef.current = controller;
       setPipelineRunLoadState("loading");
       try {
         const params = new URLSearchParams({ limit: "50" });
-        const response = await fetch(`/pipelines/${encodeURIComponent(pipelineId)}/runs?${params}`);
+        const response = await fetch(
+          `/pipelines/${encodeURIComponent(pipelineId)}/runs?${params}`,
+          {
+            signal: controller.signal,
+          },
+        );
 
         if (!response.ok) {
           throw new Error(`Pipeline runs failed with HTTP ${response.status}`);
         }
 
         const body = (await response.json()) as { runs: StudioPipelineRunRecord[] };
-        setPipelineRuns(body.runs);
+
+        if (pipelineRunRequestRef.current === requestId && !controller.signal.aborted) {
+          setPipelineRuns(body.runs);
+        }
+
         return body.runs;
       } catch (loadError) {
-        props.onError(errorMessage(loadError));
-        setPipelineRuns([]);
+        if (pipelineRunRequestRef.current === requestId && !controller.signal.aborted) {
+          props.onError(errorMessage(loadError));
+          setPipelineRuns([]);
+        }
+
         return [];
       } finally {
-        setPipelineRunLoadState("idle");
+        if (pipelineRunRequestRef.current === requestId) {
+          setPipelineRunLoadState("idle");
+        }
       }
     },
     [props.enabled, props.onError],
@@ -121,20 +176,30 @@ export function usePipelines(props: {
 
   const loadPipeline = useCallback(
     async (pipelineId: string) => {
+      pipelineDetailRequestRef.current += 1;
+      const requestId = pipelineDetailRequestRef.current;
+      pipelineDetailAbortRef.current?.abort();
+
       if (!props.enabled || pipelineId.length === 0) {
-        pipelineDetailRequestRef.current += 1;
+        pipelineDetailAbortRef.current = undefined;
+        pipelineLogRequestRef.current += 1;
+        pipelineRunRequestRef.current += 1;
+        pipelineLogAbortRef.current?.abort();
+        pipelineRunAbortRef.current?.abort();
         setPipelineDetail(undefined);
         setPipelineLogs([]);
         setPipelineRuns([]);
         return;
       }
 
-      const requestId = pipelineDetailRequestRef.current + 1;
-      pipelineDetailRequestRef.current = requestId;
+      const controller = new AbortController();
+      pipelineDetailAbortRef.current = controller;
       setPipelineDetailLoadState("loading");
       props.onError("");
       try {
-        const response = await fetch(`/pipelines/${encodeURIComponent(pipelineId)}`);
+        const response = await fetch(`/pipelines/${encodeURIComponent(pipelineId)}`, {
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
           throw new Error(`Pipeline load failed with HTTP ${response.status}`);
@@ -142,7 +207,7 @@ export function usePipelines(props: {
 
         const detail = (await response.json()) as StudioPipelineDetail;
 
-        if (pipelineDetailRequestRef.current !== requestId) {
+        if (pipelineDetailRequestRef.current !== requestId || controller.signal.aborted) {
           return;
         }
 
@@ -150,7 +215,7 @@ export function usePipelines(props: {
         setPipelineDetail(detail);
         await Promise.all([loadPipelineLogs(pipelineId), loadPipelineRuns(pipelineId)]);
       } catch (loadError) {
-        if (pipelineDetailRequestRef.current === requestId) {
+        if (pipelineDetailRequestRef.current === requestId && !controller.signal.aborted) {
           props.onError(errorMessage(loadError));
           setPipelineDetail(undefined);
         }
@@ -175,8 +240,16 @@ export function usePipelines(props: {
     }
   }, [props.active, props.pipelines, loadPipeline, selectedPipelineId]);
 
-  async function consumePipelineRunStream(events: AsyncIterable<unknown>) {
+  async function consumePipelineRunStream(
+    events: AsyncIterable<unknown>,
+    epoch: number,
+    signal: AbortSignal,
+  ) {
     for await (const event of events) {
+      if (pipelineStreamEpochRef.current !== epoch || signal.aborted) {
+        return;
+      }
+
       if (isPipelineLogEvent(event)) {
         if (event.log.runId !== undefined) {
           setActivePipelineRunId((current) => current || event.log.runId || "");
@@ -214,6 +287,10 @@ export function usePipelines(props: {
       return;
     }
 
+    abortActivePipelineStream();
+    const epoch = pipelineStreamEpochRef.current;
+    const controller = new AbortController();
+    pipelineStreamAbortRef.current = controller;
     setPipelineRunState("running");
     setPipelineRunOutput("");
     setActivePipelineRunId("");
@@ -221,6 +298,7 @@ export function usePipelines(props: {
     try {
       await consumePipelineRunStream(
         pipelineRunStreamTransport.send({
+          abortSignal: controller.signal,
           request: {
             endpoint: `/pipelines/${encodeURIComponent(pipelineId)}/runs`,
             body: {
@@ -230,13 +308,31 @@ export function usePipelines(props: {
             },
           },
         }),
+        epoch,
+        controller.signal,
       );
+
+      if (pipelineStreamEpochRef.current !== epoch || controller.signal.aborted) {
+        return;
+      }
+
       await Promise.all([loadPipelineLogs(pipelineId), loadPipelineRuns(pipelineId)]);
-      props.onStatus("Connected");
+
+      if (pipelineStreamEpochRef.current === epoch && !controller.signal.aborted) {
+        props.onStatus("Connected");
+      }
     } catch (runError) {
-      props.onError(pipelineStreamErrorMessage(runError, "Pipeline run failed"));
+      if (pipelineStreamEpochRef.current === epoch && !controller.signal.aborted) {
+        props.onError(pipelineStreamErrorMessage(runError, "Pipeline run failed"));
+      }
     } finally {
-      setPipelineRunState("idle");
+      if (pipelineStreamAbortRef.current === controller) {
+        pipelineStreamAbortRef.current = undefined;
+      }
+
+      if (pipelineStreamEpochRef.current === epoch) {
+        setPipelineRunState("idle");
+      }
     }
   }
 
@@ -247,6 +343,10 @@ export function usePipelines(props: {
       return;
     }
 
+    abortActivePipelineStream();
+    const epoch = pipelineStreamEpochRef.current;
+    const controller = new AbortController();
+    pipelineStreamAbortRef.current = controller;
     setPipelineRunState("running");
     setPipelineRunOutput("");
     setActivePipelineRunId("");
@@ -254,6 +354,7 @@ export function usePipelines(props: {
     try {
       await consumePipelineRunStream(
         pipelineRunStreamTransport.send({
+          abortSignal: controller.signal,
           request: {
             endpoint: `/pipelines/${encodeURIComponent(pipelineId)}/runs/${encodeURIComponent(
               runId,
@@ -264,21 +365,40 @@ export function usePipelines(props: {
             },
           },
         }),
+        epoch,
+        controller.signal,
       );
+
+      if (pipelineStreamEpochRef.current !== epoch || controller.signal.aborted) {
+        return;
+      }
+
       await Promise.all([loadPipelineLogs(pipelineId), loadPipelineRuns(pipelineId)]);
-      props.onStatus("Connected");
+
+      if (pipelineStreamEpochRef.current === epoch && !controller.signal.aborted) {
+        props.onStatus("Connected");
+      }
     } catch (runError) {
-      props.onError(pipelineStreamErrorMessage(runError, "Pipeline replay failed"));
+      if (pipelineStreamEpochRef.current === epoch && !controller.signal.aborted) {
+        props.onError(pipelineStreamErrorMessage(runError, "Pipeline replay failed"));
+      }
     } finally {
-      setPipelineRunState("idle");
+      if (pipelineStreamAbortRef.current === controller) {
+        pipelineStreamAbortRef.current = undefined;
+      }
+
+      if (pipelineStreamEpochRef.current === epoch) {
+        setPipelineRunState("idle");
+      }
     }
   }
 
   function selectPipeline(pipelineId: string) {
+    abortActivePipelineStream();
+    setPipelineRunState("idle");
     setSelectedPipelineId(pipelineId);
     setPipelineRunOutput("");
     setActivePipelineRunId("");
-    void loadPipeline(pipelineId);
   }
 
   function appendPipelineLogEntry(log: StudioPipelineLogEntry) {
@@ -319,5 +439,9 @@ function pipelineStreamErrorMessage(error: unknown, label: string): string {
 }
 
 function formatPipelineOutput(output: unknown): string {
-  return typeof output === "string" ? output : JSON.stringify(output, null, 2);
+  if (typeof output === "string") {
+    return output;
+  }
+
+  return JSON.stringify(output, null, 2) ?? "";
 }

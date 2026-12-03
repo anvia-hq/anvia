@@ -35,6 +35,9 @@ export function StudioBrowserView(props: {
   const rfbRef = useRef<InstanceType<typeof import("@novnc/novnc").default> | undefined>(undefined);
   const [lease, setLease] = useState<BrowserControlLeaseResponse | undefined>();
   const leaseRef = useRef<BrowserControlLeaseResponse | undefined>(undefined);
+  const viewEpochRef = useRef(0);
+  const controlSeqRef = useRef(0);
+  const mutationAbortRef = useRef<AbortController | undefined>(undefined);
   const [control, setControl] = useState<BrowserControlStateResponse>({ mode: "agent" });
   const [pending, setPending] = useState(false);
   const [viewerStatus, setViewerStatus] = useState<ViewerStatus>("connecting");
@@ -48,11 +51,18 @@ export function StudioBrowserView(props: {
 
   const refreshControl = useCallback(
     async (signal?: AbortSignal) => {
+      const epoch = viewEpochRef.current;
+      const seq = controlSeqRef.current;
       const state = await requestJson<BrowserControlStateResponse>(
         `${base}/control`,
         "Browser control",
         signal,
       );
+
+      if (signal?.aborted || viewEpochRef.current !== epoch || controlSeqRef.current !== seq) {
+        return;
+      }
+
       setControl(state);
 
       if (state.mode === "agent") {
@@ -82,8 +92,11 @@ export function StudioBrowserView(props: {
   useEffect(() => {
     if (leaseId === undefined) return;
 
+    const epoch = viewEpochRef.current;
     const controller = new AbortController();
     const interval = window.setInterval(() => {
+      const seq = controlSeqRef.current + 1;
+      controlSeqRef.current = seq;
       void requestJson<BrowserControlLeaseResponse>(
         `${base}/control/renew`,
         "Browser control renewal",
@@ -96,12 +109,24 @@ export function StudioBrowserView(props: {
         },
       )
         .then((next) => {
+          if (
+            controller.signal.aborted ||
+            viewEpochRef.current !== epoch ||
+            controlSeqRef.current !== seq
+          ) {
+            return;
+          }
+
           leaseRef.current = next;
           setLease(next);
           setControl({ mode: "human", ownerId: next.ownerId, expiresAt: next.expiresAt });
         })
         .catch((error: unknown) => {
-          if (!controller.signal.aborted) {
+          if (
+            !controller.signal.aborted &&
+            viewEpochRef.current === epoch &&
+            controlSeqRef.current === seq
+          ) {
             setLease(undefined);
             leaseRef.current = undefined;
             reportError(error);
@@ -114,9 +139,21 @@ export function StudioBrowserView(props: {
     };
   }, [base, leaseId, reportError]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    viewEpochRef.current += 1;
+    controlSeqRef.current += 1;
+    leaseRef.current = undefined;
+    setLease(undefined);
+    setControl({ mode: "agent" });
+    setPending(false);
+
+    return () => {
+      viewEpochRef.current += 1;
+      controlSeqRef.current += 1;
+      mutationAbortRef.current?.abort();
+      mutationAbortRef.current = undefined;
       const activeLease = leaseRef.current;
+      leaseRef.current = undefined;
 
       if (activeLease === undefined) return;
 
@@ -126,9 +163,8 @@ export function StudioBrowserView(props: {
         body: JSON.stringify({ leaseId: activeLease.id }),
         keepalive: true,
       });
-    },
-    [base],
-  );
+    };
+  }, [base]);
 
   useEffect(() => {
     const target = targetRef.current;
@@ -172,6 +208,8 @@ export function StudioBrowserView(props: {
           if (!controller.signal.aborted) setViewerStatus("connected");
         });
         rfb.addEventListener("credentialsrequired", () => {
+          if (controller.signal.aborted) return;
+
           if (credentials === undefined) {
             setViewerStatus("error");
             setViewerError("The browser desktop requires credentials that Studio does not have.");
@@ -181,6 +219,8 @@ export function StudioBrowserView(props: {
           rfb.sendCredentials(credentials);
         });
         rfb.addEventListener("securityfailure", (event) => {
+          if (controller.signal.aborted) return;
+
           setViewerStatus("error");
           setViewerError(event.detail.reason ?? "Browser desktop authentication failed.");
         });
@@ -221,12 +261,18 @@ export function StudioBrowserView(props: {
   }, [lease]);
 
   const acquire = useCallback(async () => {
+    const epoch = viewEpochRef.current;
+    const seq = controlSeqRef.current + 1;
+    controlSeqRef.current = seq;
+    mutationAbortRef.current?.abort();
+    const controller = new AbortController();
+    mutationAbortRef.current = controller;
     setPending(true);
     try {
       const next = await requestJson<BrowserControlLeaseResponse>(
         `${base}/control/acquire`,
         "Browser control",
-        undefined,
+        controller.signal,
         "default",
         {
           method: "POST",
@@ -234,41 +280,89 @@ export function StudioBrowserView(props: {
           body: JSON.stringify({ ownerId: ownerId.current, leaseTimeoutMs }),
         },
       );
+
+      if (viewEpochRef.current !== epoch || controller.signal.aborted) {
+        void fetch(`${base}/control/release`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ leaseId: next.id }),
+          keepalive: true,
+        });
+        return;
+      }
+
+      if (controlSeqRef.current !== seq) {
+        return;
+      }
+
       leaseRef.current = next;
       setLease(next);
       setControl({ mode: "human", ownerId: next.ownerId, expiresAt: next.expiresAt });
     } catch (error) {
-      reportError(error);
+      if (viewEpochRef.current === epoch && !controller.signal.aborted) {
+        reportError(error);
+      }
     } finally {
-      setPending(false);
+      if (mutationAbortRef.current === controller) {
+        mutationAbortRef.current = undefined;
+      }
+
+      if (viewEpochRef.current === epoch && controlSeqRef.current === seq) {
+        setPending(false);
+      }
     }
   }, [base, reportError]);
 
   const release = useCallback(async () => {
-    if (lease === undefined) return;
+    const currentLease = leaseRef.current;
 
+    if (currentLease === undefined) return;
+
+    const epoch = viewEpochRef.current;
+    const seq = controlSeqRef.current + 1;
+    controlSeqRef.current = seq;
+    mutationAbortRef.current?.abort();
+    const controller = new AbortController();
+    mutationAbortRef.current = controller;
     setPending(true);
     try {
       await requestJson<{ released: boolean }>(
         `${base}/control/release`,
         "Browser control",
-        undefined,
+        controller.signal,
         "default",
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ leaseId: lease.id }),
+          body: JSON.stringify({ leaseId: currentLease.id }),
         },
       );
+
+      if (
+        viewEpochRef.current !== epoch ||
+        controlSeqRef.current !== seq ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+
       leaseRef.current = undefined;
       setLease(undefined);
       setControl({ mode: "agent" });
     } catch (error) {
-      reportError(error);
+      if (viewEpochRef.current === epoch && !controller.signal.aborted) {
+        reportError(error);
+      }
     } finally {
-      setPending(false);
+      if (mutationAbortRef.current === controller) {
+        mutationAbortRef.current = undefined;
+      }
+
+      if (viewEpochRef.current === epoch && controlSeqRef.current === seq) {
+        setPending(false);
+      }
     }
-  }, [base, lease, reportError]);
+  }, [base, reportError]);
 
   let statusLabel: string = viewerStatus;
 

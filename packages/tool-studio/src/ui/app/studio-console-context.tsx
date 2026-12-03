@@ -37,7 +37,6 @@ export type StudioConsoleContextValue = {
   mcpsEnabled: boolean;
   memoryEnabled: boolean;
   messages: TranscriptEntry[];
-  pageEnabled: (page: ActivePage) => boolean;
   pipelines: StudioConfig["pipelines"];
   pipelinesEnabled: boolean;
   prompt: string;
@@ -64,7 +63,6 @@ export type StudioConsoleContextValue = {
   transcriptScrollerRef: RefObject<HTMLElement | null>;
   transcriptResetKey: string | number;
   activateRoute: (page: ActivePage) => void;
-  navigateFallback: (preferred: ActivePage) => void;
   navigatePage: (page: ActivePage) => void;
   navigateKnowledgeTab: (tab: KnowledgeTab) => void;
   setDeleteCandidate: (session: StudioSessionSummary | undefined) => void;

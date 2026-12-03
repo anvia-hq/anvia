@@ -3,7 +3,7 @@ import type { AgentToolStartArgs } from "@anvia/core/observability";
 import { describe, expect, it } from "vitest";
 import { AssistantContent, Message, Usage } from "../../core/test/helpers/imports";
 import { createInMemoryStudioStore } from "../src/index";
-import { createSqliteSessionStore } from "../src/sqlite";
+import { createSqliteSessionStore } from "../src/storage/sqlite-store";
 import { StudioTraceObserver } from "../src/traces/trace-observer";
 
 describe("Studio storage and tracing hardening", () => {

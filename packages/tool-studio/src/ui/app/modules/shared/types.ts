@@ -42,10 +42,3 @@ export type ActivePage =
 export type KnowledgeTab = "static-context" | "dynamic-context" | "dynamic-tools" | "retrieval-log";
 export type TraceStatusFilter = "all" | StudioTrace["status"];
 export type TraceInspectorKey = "trace" | "agent" | `turn:${number}` | `observation:${string}`;
-export type PageLocation = {
-  page: ActivePage;
-  sessionId?: string;
-  traceId?: string;
-  traceSessionId?: string;
-  knowledgeTab?: KnowledgeTab;
-};

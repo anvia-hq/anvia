@@ -21,10 +21,6 @@ export function TracingRoute() {
       return;
     }
 
-    if (!studio.pageEnabled("tracing")) {
-      return;
-    }
-
     handledTraceLocationRef.current = locationKey;
 
     if (params.sessionId !== undefined) {

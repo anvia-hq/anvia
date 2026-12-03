@@ -48,7 +48,10 @@ import {
   type StudioSessionRunTranscriptInput,
 } from "../src/index";
 import { registerObservabilityRoutes, StudioObservabilityHub } from "../src/runtime/observability";
-import { createSqliteSessionStore, type SqliteSessionStoreOptions } from "../src/sqlite";
+import {
+  createSqliteSessionStore,
+  type SqliteSessionStoreOptions,
+} from "../src/storage/sqlite-store";
 
 const { DatabaseSync } = createRequire(import.meta.url)(
   "node:sqlite",

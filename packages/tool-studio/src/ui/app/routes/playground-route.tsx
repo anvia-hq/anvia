@@ -17,10 +17,6 @@ export function PlaygroundRoute() {
       return;
     }
 
-    if (!studio.pageEnabled("playground")) {
-      return;
-    }
-
     if (studio.runState !== "idle") {
       return;
     }

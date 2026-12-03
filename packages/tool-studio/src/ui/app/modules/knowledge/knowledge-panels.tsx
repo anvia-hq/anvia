@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { StudioKnowledgeItem, StudioKnowledgeSummary } from "../../../../types";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { StudioEmptyState } from "../../components/ui/studio";
+import { StudioEmptyState, studioSelectableRowClass } from "../../components/ui/studio";
 import { isRecord } from "../shared/object";
 import { JsonSyntax, JsonValueView } from "../shared/renderers";
 import { type ItemState, type KnowledgeSourceRef, sourceId, sourceLabel } from "./knowledge-model";
@@ -264,8 +264,8 @@ function DynamicToolListItem(props: {
   return (
     <button
       className={[
-        "grid min-w-0 gap-2 rounded-lg border border-transparent px-3 py-3 text-left transition duration-200 hover:border-hair hover:bg-transparent hover:text-foreground focus-visible:border-ring focus-visible:outline-none",
-        props.active ? "border-hair bg-row-selected text-foreground" : "text-muted-foreground",
+        "grid min-w-0 gap-2 px-3 py-3 text-left text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        studioSelectableRowClass(props.active),
       ].join(" ")}
       type="button"
       onClick={props.onSelect}

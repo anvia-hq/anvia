@@ -24,6 +24,7 @@ import {
   StudioPageHeader,
   StudioPageShell,
   StudioRefreshButton,
+  studioSelectableRowClass,
 } from "../../components/ui/studio";
 import { formatRelativeTime } from "../shared/format";
 import { JsonSyntax } from "../shared/renderers";
@@ -444,8 +445,8 @@ function UserFilterButton(props: {
   return (
     <button
       className={[
-        "grid min-w-0 gap-1 rounded-lg border border-transparent px-3 py-2.5 text-left transition duration-200 hover:border-hair hover:bg-transparent hover:text-foreground focus-visible:border-ring focus-visible:outline-none",
-        props.active ? "border-hair bg-row-selected" : "",
+        "grid min-w-0 gap-1 px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        studioSelectableRowClass(props.active),
       ].join(" ")}
       type="button"
       onClick={props.onClick}
@@ -500,8 +501,8 @@ function ConversationRow(props: {
   return (
     <button
       className={[
-        "grid min-w-0 gap-2 border-b border-hair px-3 py-3 text-left transition duration-200 last:border-b-0 hover:bg-transparent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-        props.active ? "bg-row-selected" : "",
+        "grid min-w-0 gap-2 px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        studioSelectableRowClass(props.active),
       ].join(" ")}
       type="button"
       onClick={props.onSelect}

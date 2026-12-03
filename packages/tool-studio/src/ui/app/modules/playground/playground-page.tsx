@@ -39,7 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { StudioPageShell } from "../../components/ui/studio";
+import { StudioPageShell, studioSelectableRowClass } from "../../components/ui/studio";
 import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
 import { StudioBrowserView } from "../sandboxes/browser-view";
@@ -642,8 +642,9 @@ function PlaygroundSessionRow(props: {
     <div className="group relative min-w-0">
       <Button
         className={cn(
-          "h-9 min-h-9 w-full justify-start rounded-md bg-transparent px-2.5 py-0.5 pr-9 text-sm font-normal text-muted-foreground shadow-none transition duration-200 hover:bg-transparent hover:text-sidebar-accent-foreground active:translate-y-px",
-          props.active && "bg-accent font-medium text-foreground hover:bg-accent",
+          "h-9 min-h-9 w-full justify-start bg-transparent px-2.5 py-0.5 pr-9 text-sm font-normal text-muted-foreground shadow-none active:translate-y-px",
+          studioSelectableRowClass(props.active),
+          props.active && "font-medium",
         )}
         type="button"
         variant="ghost"

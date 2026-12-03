@@ -10,7 +10,12 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { StudioIcon } from "../../components/ui/icon";
-import { StudioEmptyState, StudioPageShell, StudioSurface } from "../../components/ui/studio";
+import {
+  StudioEmptyState,
+  StudioPageShell,
+  studioSelectableRowClass,
+  StudioSurface,
+} from "../../components/ui/studio";
 import { cn } from "../../lib/utils";
 import { agentLabel, formatRelativeTime } from "../shared/format";
 import type { SessionLoadState } from "../shared/types";
@@ -76,8 +81,8 @@ export function SessionsPage(props: {
         {props.sessions.map((session) => (
           <div
             className={cn(
-              "grid min-h-14 w-full min-w-0 grid-cols-[minmax(220px,1.3fr)_180px_120px_120px_72px] items-center gap-4 border-b px-4 text-left text-muted-foreground transition duration-200 hover:bg-transparent hover:text-foreground",
-              session.id === props.selectedSessionId && "bg-row-selected text-foreground",
+              "grid min-h-14 w-full min-w-0 grid-cols-[minmax(220px,1.3fr)_180px_120px_120px_72px] items-center gap-4 px-4 text-left text-muted-foreground",
+              studioSelectableRowClass(session.id === props.selectedSessionId),
             )}
             key={session.id}
           >

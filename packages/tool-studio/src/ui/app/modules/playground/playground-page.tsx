@@ -599,10 +599,10 @@ function PlaygroundSessionsPanel(props: {
 }) {
   return (
     <aside
-      className="grid h-full min-h-0 min-w-0 max-h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden border-l border-hair bg-background text-sidebar-foreground max-xl:hidden"
+      className="m-2 ml-0 grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-lg bg-card text-sidebar-foreground max-xl:hidden"
       aria-label="Sessions"
     >
-      <div className="flex min-h-12 items-center justify-between gap-3 border-b border-hair px-4">
+      <div className="flex min-h-12 items-center justify-between gap-3 px-4">
         <h2 className="m-0 text-sm font-medium text-foreground">Sessions</h2>
         <span className="text-xs tabular-nums text-muted-foreground">{props.sessions.length}</span>
       </div>

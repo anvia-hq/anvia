@@ -477,9 +477,9 @@ function TracePanel(props: {
       className="grid h-full min-h-0 w-full content-stretch overflow-hidden bg-background"
       aria-label="Traces"
     >
-      <div className="grid h-full min-h-0 grid-cols-[minmax(280px,36%)_minmax(420px,64%)] overflow-hidden max-md:grid-cols-1">
+      <div className="grid h-full min-h-0 grid-cols-[minmax(280px,36%)_minmax(420px,64%)] gap-3 overflow-hidden max-md:grid-cols-1">
         <nav
-          className="flex h-full min-h-0 flex-col border-r bg-background max-md:max-h-80 max-md:border-b max-md:border-r-0"
+          className="flex h-full min-h-0 flex-col bg-background max-md:max-h-80"
           aria-label="Trace timeline"
         >
           <div className="flex shrink-0 items-center gap-1 border-b p-1.5">

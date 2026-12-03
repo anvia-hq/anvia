@@ -209,8 +209,8 @@ export function PipelinesPage(props: {
   return (
     <StudioPageShell aria-label="Pipelines">
       <div className="grid min-h-0 min-w-0">
-        <StudioSurface className="grid grid-cols-[minmax(0,1fr)_420px] xl:grid-cols-[minmax(0,1fr)_460px] max-lg:grid-cols-1">
-          <div className="relative min-h-0 min-w-0 overflow-hidden border-r border-hair bg-background max-lg:min-h-[360px] max-lg:border-b max-lg:border-r-0">
+        <StudioSurface className="grid grid-cols-[minmax(0,1fr)_420px] gap-3 p-3 xl:grid-cols-[minmax(0,1fr)_460px] max-lg:grid-cols-1">
+          <div className="relative min-h-0 min-w-0 overflow-hidden rounded-lg bg-card max-lg:min-h-[360px]">
             {graph !== undefined ? (
               <PipelineCanvasHud
                 detail={props.detail}

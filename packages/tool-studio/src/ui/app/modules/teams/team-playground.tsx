@@ -176,7 +176,7 @@ export function TeamPlayground({
           </form>
         </div>
         <aside
-          className="min-h-64 min-w-0 space-y-5 overflow-auto border-t border-hair p-5 lg:border-t-0 lg:border-l"
+          className="min-h-64 min-w-0 space-y-5 overflow-auto rounded-lg bg-card p-5"
           aria-label="Team activity"
         >
           <div className="flex gap-2">

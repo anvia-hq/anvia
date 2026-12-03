@@ -392,30 +392,50 @@ function reconcileDisplayedItems<T>(
   targetItems: readonly T[],
   adapter: SmoothStreamItemAdapter<T>,
 ): T[] {
+  const displayedByKey = new Map<string, T>();
+
+  for (const item of displayedItems) {
+    if (item !== undefined) {
+      displayedByKey.set(adapter.getKey(item), item);
+    }
+  }
+
+  let lastDisplayedTargetIndex = -1;
+
+  for (let index = targetItems.length - 1; index >= 0; index -= 1) {
+    const targetItem = targetItems[index];
+
+    if (targetItem !== undefined && displayedByKey.has(adapter.getKey(targetItem))) {
+      lastDisplayedTargetIndex = index;
+      break;
+    }
+  }
+
   const nextItems: T[] = [];
 
   for (let index = 0; index < targetItems.length; index += 1) {
     const targetItem = targetItems[index];
-    const displayedItem = displayedItems[index];
 
-    if (
-      targetItem === undefined ||
-      displayedItem === undefined ||
-      adapter.getKey(targetItem) !== adapter.getKey(displayedItem)
-    ) {
+    if (targetItem === undefined) {
       break;
     }
 
+    const displayedItem = displayedByKey.get(adapter.getKey(targetItem));
     const targetText = adapter.getText(targetItem);
+
+    if (displayedItem === undefined) {
+      if (index < lastDisplayedTargetIndex) {
+        nextItems.push(targetItem);
+        continue;
+      }
+
+      break;
+    }
+
     const displayedText = adapter.getText(displayedItem);
 
     if (targetText === undefined) {
       nextItems.push(targetItem);
-
-      if (displayedText !== undefined) {
-        continue;
-      }
-
       continue;
     }
 
@@ -428,6 +448,11 @@ function reconcileDisplayedItems<T>(
       nextItems.push(
         displayedText === targetText ? targetItem : adapter.withText(targetItem, displayedText),
       );
+
+      if (displayedText !== targetText) {
+        break;
+      }
+
       continue;
     }
 

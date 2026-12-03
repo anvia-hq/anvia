@@ -7,6 +7,7 @@ import {
   type ClientStreamRequest,
   type ClientTransport,
   createDirectClientTransport,
+  uiMessagesToMessages,
 } from "@anvia/client";
 import type { Message } from "@anvia/core/completion";
 import type { ContextBreakdown } from "@anvia/core/context";
@@ -284,6 +285,211 @@ describe("public boundary", () => {
 
     expect(result.current.contextUsage).toEqual(parentUsage);
     expect(result.current.contextBreakdown).toEqual(parentBreakdown);
+  });
+
+  it("ignores scoped child error, runUsage, interactions, and waiting transitions while still retaining events", async () => {
+    const onError = vi.fn();
+    const observedEvents: ClientStreamEvent[] = [];
+    const childUsage = {
+      inputTokens: 12,
+      outputTokens: 8,
+      totalTokens: 20,
+      cachedInputTokens: 0,
+      cacheCreationInputTokens: 0,
+    };
+    const transport = createDirectClientTransport({
+      handler: () =>
+        events([
+          { type: "run_start", runId: "run_1", source: "agent" },
+          {
+            type: "message_start",
+            runId: "run_1",
+            messageId: "assistant_1",
+            role: "assistant",
+          },
+          {
+            type: "interaction",
+            runId: "run_1",
+            scope: { parentToolCallId: "call_sub", agentId: "child" },
+            interaction: {
+              type: "tool-approval",
+              id: "child_interaction_1",
+              toolName: "child_tool",
+              toolCallId: "child_call_1",
+              internalCallId: "child_internal_1",
+              input: {},
+            },
+          },
+          {
+            type: "error",
+            runId: "run_1",
+            scope: { parentToolCallId: "call_sub", agentId: "child" },
+            error: { name: "Error", message: "child failure" },
+            usage: childUsage,
+          },
+          {
+            type: "run_end",
+            runId: "run_1",
+            status: "suspended",
+            scope: { parentToolCallId: "call_sub", agentId: "child" },
+            usage: childUsage,
+          },
+          {
+            type: "text_delta",
+            runId: "run_1",
+            messageId: "assistant_1",
+            partId: "text_1",
+            delta: "Recovered",
+          },
+        ]),
+    });
+
+    const { result } = renderHook(() =>
+      useChat({
+        transport,
+        onError,
+        onEvent: (event) => observedEvents.push(event),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.sendMessage({ text: "Delegate" });
+    });
+
+    expect(result.current.status).toBe("ready");
+    expect(result.current.error).toBeUndefined();
+    expect(onError).not.toHaveBeenCalled();
+    expect(result.current.runUsage).toBeUndefined();
+    expect(result.current.interactions.pending).toEqual([]);
+    expect(result.current.text).toBe("Recovered");
+    expect(observedEvents.some((event) => event.scope?.parentToolCallId === "call_sub")).toBe(true);
+    expect(
+      result.current.events.some((event) => event.scope?.parentToolCallId === "call_sub"),
+    ).toBe(true);
+  });
+
+  it("settles in-flight tool parts to replay-safe AbortError parts when stop() is called", async () => {
+    let releaseStream!: () => void;
+    const holdStream = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+    const transport = createDirectClientTransport({
+      handler: ({ abortSignal }) => ({
+        async *[Symbol.asyncIterator]() {
+          yield { type: "run_start", runId: "run_1", source: "agent" };
+          yield {
+            type: "message_start",
+            runId: "run_1",
+            messageId: "assistant_1",
+            role: "assistant",
+          };
+          yield {
+            type: "tool_call_start",
+            runId: "run_1",
+            messageId: "assistant_1",
+            partId: "tool_unnamed",
+            toolCallId: "call_0",
+          };
+          yield {
+            type: "tool_call_start",
+            runId: "run_1",
+            messageId: "assistant_1",
+            partId: "tool_streaming",
+            toolCallId: "call_1",
+            toolName: "search",
+          };
+          yield {
+            type: "tool_call_delta",
+            runId: "run_1",
+            messageId: "assistant_1",
+            partId: "tool_streaming",
+            toolCallId: "call_1",
+            toolName: "search",
+            delta: '{"query":"anv',
+            mode: "append",
+          };
+          yield {
+            type: "tool_call_end",
+            runId: "run_1",
+            messageId: "assistant_1",
+            partId: "tool_ready",
+            toolCallId: "call_2",
+            toolName: "lookup",
+            input: { id: 1 },
+          };
+          await new Promise<void>((resolve) => {
+            abortSignal?.addEventListener("abort", () => resolve(), { once: true });
+            void holdStream.then(resolve);
+          });
+        },
+      }),
+    });
+
+    const { result } = renderHook(() => useChat({ transport }));
+
+    let pendingSend!: Promise<void>;
+    act(() => {
+      pendingSend = result.current.sendMessage({ text: "Run tools" });
+    });
+
+    await waitFor(() => {
+      const assistant = result.current.messages.at(-1);
+      expect(assistant?.role).toBe("assistant");
+      expect(assistant?.parts).toHaveLength(3);
+    });
+
+    act(() => {
+      result.current.stop();
+    });
+    releaseStream();
+    await act(async () => {
+      await pendingSend;
+    });
+
+    expect(result.current.status).toBe("ready");
+    const assistant = result.current.messages.at(-1);
+    expect(assistant?.parts).toEqual([
+      expect.objectContaining({
+        id: "tool_streaming",
+        type: "tool",
+        state: "error",
+        input: {},
+        error: { name: "AbortError", message: "Stopped" },
+      }),
+      expect.objectContaining({
+        id: "tool_ready",
+        type: "tool",
+        state: "error",
+        input: { id: 1 },
+        error: { name: "AbortError", message: "Stopped" },
+      }),
+    ]);
+
+    const replayMessages = uiMessagesToMessages(result.current.messages);
+    expect(replayMessages.at(-2)).toEqual({
+      role: "assistant",
+      content: [
+        { type: "tool-call", toolCallId: "call_1", toolName: "search", input: {} },
+        { type: "tool-call", toolCallId: "call_2", toolName: "lookup", input: { id: 1 } },
+      ],
+    });
+    expect(replayMessages.at(-1)).toEqual({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call_1",
+          toolName: "search",
+          output: { type: "error-text", value: "Stopped" },
+        },
+        {
+          type: "tool-result",
+          toolCallId: "call_2",
+          toolName: "lookup",
+          output: { type: "error-text", value: "Stopped" },
+        },
+      ],
+    });
   });
 
   it("preserves the last turn's contextBreakdown when a later turn ends in error", async () => {

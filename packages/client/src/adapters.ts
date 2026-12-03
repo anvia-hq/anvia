@@ -80,6 +80,13 @@ type ToolState = {
   ended: boolean;
 };
 
+type TextState = {
+  partId: string;
+  text: string;
+  started: boolean;
+  ended: boolean;
+};
+
 type MessageState = {
   runId: string;
   messageId: string;
@@ -87,10 +94,8 @@ type MessageState = {
   scope?: ClientStreamScope;
   started: boolean;
   ended: boolean;
-  textPartId: string;
-  text: string;
-  textStarted: boolean;
-  textEnded: boolean;
+  textParts: Map<string, TextState>;
+  activeTextKey?: string;
   reasoning: Map<string, ReasoningState>;
   tools: Map<string, ToolState>;
   sourceFingerprints: Set<string>;
@@ -155,7 +160,7 @@ export function completionToClientStream<
 
           switch (event.type) {
             case "text_delta":
-              yield* appendText(state, event.delta);
+              yield* appendText(state, event.delta, event.id);
               break;
             case "reasoning_delta":
               yield* appendReasoning(state, event);
@@ -377,7 +382,7 @@ async function* translateAgentEvent(
     case "text_delta": {
       const state = getAgentMessage(runtime, event.turn, scope);
       yield* startMessage(state);
-      yield* appendText(state, event.delta);
+      yield* appendText(state, event.delta, event.id);
       return;
     }
     case "reasoning_delta": {
@@ -569,10 +574,7 @@ function createMessageState(input: {
     messageId: createClientId("msg"),
     started: false,
     ended: false,
-    textPartId: createClientId("text"),
-    text: "",
-    textStarted: false,
-    textEnded: false,
+    textParts: new Map(),
     reasoning: new Map(),
     tools: new Map(),
     sourceFingerprints: new Set(),
@@ -626,21 +628,55 @@ async function* startMessage(state: MessageState): AsyncIterable<ClientStreamEve
   });
 }
 
-async function* appendText(state: MessageState, delta: string): AsyncIterable<ClientStreamEvent> {
-  if (!state.textStarted) {
-    state.textStarted = true;
+async function* appendText(
+  state: MessageState,
+  delta: string,
+  id?: string,
+): AsyncIterable<ClientStreamEvent> {
+  const key = id ?? "default";
+
+  if (state.activeTextKey !== undefined && state.activeTextKey !== key) {
+    const previous = state.textParts.get(state.activeTextKey);
+
+    if (previous !== undefined && previous.started && !previous.ended) {
+      previous.ended = true;
+      yield clientEvent(state, {
+        type: "text_end",
+        messageId: state.messageId,
+        partId: previous.partId,
+        text: previous.text,
+      });
+    }
+  }
+
+  let current = state.textParts.get(key);
+
+  if (current === undefined) {
+    current = {
+      partId: createClientId("text"),
+      text: "",
+      started: false,
+      ended: false,
+    };
+    state.textParts.set(key, current);
+  }
+
+  state.activeTextKey = key;
+
+  if (!current.started) {
+    current.started = true;
     yield clientEvent(state, {
       type: "text_start",
       messageId: state.messageId,
-      partId: state.textPartId,
+      partId: current.partId,
     });
   }
 
-  state.text += delta;
+  current.text += delta;
   yield clientEvent(state, {
     type: "text_delta",
     messageId: state.messageId,
-    partId: state.textPartId,
+    partId: current.partId,
     delta,
   });
 }
@@ -840,32 +876,94 @@ async function* finishMessage(
   const textContent = content.filter(
     (part): part is Extract<AssistantContentPart, { type: "text" }> => part.type === "text",
   );
-  const text = textContent.map((part) => part.text).join("");
+  const streamedTextParts = [...state.textParts.values()];
 
-  if (state.textStarted || text.length > 0) {
-    if (!state.textStarted) {
-      state.textStarted = true;
+  if (streamedTextParts.length === 0 && textContent.length > 0) {
+    for (const [index, part] of textContent.entries()) {
+      const partId = createClientId("text");
+      const textState: TextState = {
+        partId,
+        text: part.text,
+        started: true,
+        ended: true,
+      };
+      state.textParts.set(`final:${index}`, textState);
       yield clientEvent(state, {
         type: "text_start",
         messageId: state.messageId,
-        partId: state.textPartId,
+        partId,
+      });
+      const textEnd: ClientEventOf<"text_end"> = {
+        type: "text_end",
+        messageId: state.messageId,
+        partId,
+        text: part.text,
+      };
+
+      if (part.signature !== undefined) textEnd.signature = part.signature;
+
+      yield clientEvent(state, textEnd);
+    }
+  } else if (streamedTextParts.length === 1 && textContent.length > 1) {
+    const current = streamedTextParts[0]!;
+    const text = textContent.map((part) => part.text).join("");
+
+    if (!current.ended) {
+      current.text = text;
+      current.ended = true;
+      yield clientEvent(state, {
+        type: "text_end",
+        messageId: state.messageId,
+        partId: current.partId,
+        text,
       });
     }
+  } else {
+    for (const [index, current] of streamedTextParts.entries()) {
+      const finalPart = textContent[index];
 
-    state.text = text;
-    state.textEnded = true;
-    const textEnd: ClientEventOf<"text_end"> = {
-      type: "text_end",
-      messageId: state.messageId,
-      partId: state.textPartId,
-      text,
-    };
+      if (!current.ended) {
+        const text = finalPart?.text ?? current.text;
+        current.text = text;
+        current.ended = true;
+        const textEnd: ClientEventOf<"text_end"> = {
+          type: "text_end",
+          messageId: state.messageId,
+          partId: current.partId,
+          text,
+        };
 
-    if (textContent.length === 1 && textContent[0]?.signature !== undefined) {
-      textEnd.signature = textContent[0].signature;
+        if (finalPart?.signature !== undefined) textEnd.signature = finalPart.signature;
+
+        yield clientEvent(state, textEnd);
+      }
     }
 
-    yield clientEvent(state, textEnd);
+    for (let index = streamedTextParts.length; index < textContent.length; index += 1) {
+      const finalPart = textContent[index]!;
+      const partId = createClientId("text");
+      state.textParts.set(`final:${index}`, {
+        partId,
+        text: finalPart.text,
+        started: true,
+        ended: true,
+      });
+      yield clientEvent(state, {
+        type: "text_start",
+        messageId: state.messageId,
+        partId,
+      });
+      const textEnd: ClientEventOf<"text_end"> = {
+        type: "text_end",
+        messageId: state.messageId,
+        partId,
+        text: finalPart.text,
+      };
+
+      if (finalPart.signature !== undefined) textEnd.signature = finalPart.signature;
+
+      yield clientEvent(state, textEnd);
+    }
   }
 
   const finalReasoning = content.filter(
@@ -969,14 +1067,16 @@ async function* finishErroredRun(
 ): AsyncIterable<ClientStreamEvent> {
   const mapped = mapClientError(error, mapper);
 
-  if (state.textStarted && !state.textEnded) {
-    state.textEnded = true;
-    yield clientEvent(state, {
-      type: "text_end",
-      messageId: state.messageId,
-      partId: state.textPartId,
-      text: state.text,
-    });
+  for (const current of state.textParts.values()) {
+    if (current.started && !current.ended) {
+      current.ended = true;
+      yield clientEvent(state, {
+        type: "text_end",
+        messageId: state.messageId,
+        partId: current.partId,
+        text: current.text,
+      });
+    }
   }
 
   const errorEvent: ClientEventOf<"error"> = {
@@ -1017,6 +1117,7 @@ function contentToUIMessageParts(
   state: MessageState,
 ): UIMessagePart[] {
   let textIndex = 0;
+  const streamedTextParts = [...state.textParts.values()];
   let anonymousReasoningIndex = 0;
   const anonymousReasoning = [...state.reasoning.values()].filter(
     (reasoning) => reasoning.reasoningId === undefined,
@@ -1024,7 +1125,7 @@ function contentToUIMessageParts(
   return content.map((contentPart) => {
     if (contentPart.type === "text") {
       const part: Extract<UIMessagePart, { type: "text" }> = {
-        id: textIndex === 0 ? state.textPartId : createClientId("text"),
+        id: streamedTextParts[textIndex]?.partId ?? createClientId("text"),
         type: "text",
         text: contentPart.text,
       };

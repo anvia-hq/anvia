@@ -1541,6 +1541,41 @@ describe("protocol and transport", () => {
       }),
     ).toThrow("Invalid turn_end.contextBreakdown");
   });
+
+  it("splits text parts when text_delta events carry distinct ids", async () => {
+    const stream = agentToClientStream({
+      runId: "run_split_text",
+      events: values<AgentStreamEvent>([
+        { type: "turn_start", turn: 1 },
+        { type: "text_delta", turn: 1, id: "msg_1:0", delta: "Checking policy." },
+        { type: "text_delta", turn: 1, id: "msg_2:0", delta: "### TICKET-1001" },
+        {
+          type: "turn_end",
+          turn: 1,
+          usage: Usage.empty(),
+          response: {
+            choice: [
+              { type: "text", text: "Checking policy." },
+              { type: "text", text: "### TICKET-1001" },
+            ],
+            usage: Usage.empty(),
+            rawResponse: {},
+          },
+        },
+      ]),
+    });
+
+    const emitted = await collect(stream);
+    const reduced = emitted.reduce<readonly UIMessage[]>(
+      (messages, event) => applyClientStreamEvent(messages, event),
+      [],
+    );
+    const textParts = reduced[0]?.parts.filter((part) => part.type === "text") ?? [];
+
+    expect(textParts).toHaveLength(2);
+    expect(textParts.map((part) => part.text)).toEqual(["Checking policy.", "### TICKET-1001"]);
+    expect(textParts[0]?.id).not.toBe(textParts[1]?.id);
+  });
 });
 
 function values<T>(items: T[]): AsyncIterable<T> {

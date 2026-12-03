@@ -107,6 +107,47 @@ describe("StudioBrowserView", () => {
     expect(noVnc.constructions).toHaveBeenCalledOnce();
     expect(noVnc.disconnects).not.toHaveBeenCalled();
   });
+
+  it("applies the initial GET /control response on mount instead of dropping it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+
+        if (url.endsWith("/control")) {
+          return jsonResponse({ mode: "human", ownerId: "other-viewer" });
+        }
+
+        if (url.endsWith("/connection")) {
+          return jsonResponse({
+            sandboxRef: "sandbox_ref",
+            viewId: "desktop",
+            protocol: "novnc",
+            websocketPath: "/sandboxes/sandbox_ref/views/desktop/ws",
+          });
+        }
+
+        return new Response(null, { status: 404 });
+      }),
+    );
+
+    act(() =>
+      root.render(
+        <StudioBrowserView
+          sandboxRef="sandbox_ref"
+          view={{ id: "desktop", label: "Browser", protocol: "novnc" }}
+          onError={vi.fn()}
+        />,
+      ),
+    );
+
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain("In human control");
+    });
+  });
 });
 
 function jsonResponse(body: unknown): Response {

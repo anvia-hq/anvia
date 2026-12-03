@@ -81,6 +81,7 @@ export function usePipelines(props: {
       if (!props.enabled || pipelineId.length === 0) {
         pipelineLogAbortRef.current = undefined;
         setPipelineLogs([]);
+        setPipelineLogLoadState("idle");
         return [];
       }
 
@@ -132,6 +133,7 @@ export function usePipelines(props: {
       if (!props.enabled || pipelineId.length === 0) {
         pipelineRunAbortRef.current = undefined;
         setPipelineRuns([]);
+        setPipelineRunLoadState("idle");
         return [];
       }
 
@@ -189,6 +191,9 @@ export function usePipelines(props: {
         setPipelineDetail(undefined);
         setPipelineLogs([]);
         setPipelineRuns([]);
+        setPipelineDetailLoadState("idle");
+        setPipelineLogLoadState("idle");
+        setPipelineRunLoadState("idle");
         return;
       }
 
@@ -275,7 +280,11 @@ export function usePipelines(props: {
   async function runPipeline() {
     const pipelineId = selectedPipelineId || props.pipelines[0]?.id || "";
 
-    if (pipelineId.length === 0 || pipelineRunState === "running") {
+    if (
+      pipelineId.length === 0 ||
+      pipelineRunState === "running" ||
+      pipelineStreamAbortRef.current !== undefined
+    ) {
       return;
     }
 
@@ -339,7 +348,12 @@ export function usePipelines(props: {
   async function replayPipelineRun(runId: string) {
     const pipelineId = selectedPipelineId || props.pipelines[0]?.id || "";
 
-    if (pipelineId.length === 0 || runId.length === 0 || pipelineRunState === "running") {
+    if (
+      pipelineId.length === 0 ||
+      runId.length === 0 ||
+      pipelineRunState === "running" ||
+      pipelineStreamAbortRef.current !== undefined
+    ) {
       return;
     }
 

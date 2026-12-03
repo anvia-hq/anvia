@@ -95,9 +95,11 @@ describe("Studio UI feature race & editor fixes", () => {
     const deltaInput = numberInputs[0]!;
     act(() => setInputValue(deltaInput, "-0."));
     expect(deltaInput.value).toBe("-0.");
-    act(() => setInputValue(deltaInput, "-0.5"));
-    expect(deltaInput.value).toBe("-0.5");
-    expect(JSON.parse(latest.value).delta).toBe(-0.5);
+    act(() => setInputValue(deltaInput, "-0.0"));
+    expect(deltaInput.value).toBe("-0.0");
+    act(() => setInputValue(deltaInput, "-0.05"));
+    expect(deltaInput.value).toBe("-0.05");
+    expect(JSON.parse(latest.value).delta).toBe(-0.05);
 
     const firstScoreInput = numberInputs[1]!;
     act(() => setInputValue(firstScoreInput, ""));
@@ -197,6 +199,29 @@ describe("Studio UI feature race & editor fixes", () => {
     });
 
     expect(fetchMock.mock.calls.length).toBe(callsBeforeSelect);
+
+    const lateSession = deferred<Response>();
+    fetchMock.mockImplementation(() => lateSession.promise);
+    onNavigateTracing.mockClear();
+    onOpenTraceSession.mockClear();
+
+    let cancelledSessionPromise!: Promise<void>;
+    act(() => {
+      cancelledSessionPromise = state.controller!.showSessionTraces("sess_late");
+      state.controller!.clearTraceSelection({ cancelPending: true });
+    });
+
+    await act(async () => {
+      lateSession.resolve(
+        jsonResponse({
+          traces: [makeTrace("trace_late", "sess_late", "2026-06-20T12:10:00.000Z")],
+        }),
+      );
+      await cancelledSessionPromise;
+    });
+
+    expect(onNavigateTracing).not.toHaveBeenCalled();
+    expect(onOpenTraceSession).not.toHaveBeenCalled();
   });
 
   it("resets tool arguments when switching tools and avoids duplicate fetches in ToolsContainer", async () => {

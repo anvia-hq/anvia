@@ -196,6 +196,7 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
     ) {
       setMessages(undefined);
       setSteps(undefined);
+      setDetailLoading(false);
       return;
     }
 

@@ -80,30 +80,22 @@ export function useTraces(props: {
       }
 
       const loaded = body.traces;
-      const currentSelectedId = selectedTraceIdRef.current;
+      setTraces((current) => {
+        const currentSelectedId = selectedTraceIdRef.current;
 
-      if (currentSelectedId.length > 0 && !loaded.some((trace) => trace.id === currentSelectedId)) {
-        const traceResponse = await fetch(`/traces/${encodeURIComponent(currentSelectedId)}`, {
-          signal: controller.signal,
-        });
+        if (
+          currentSelectedId.length > 0 &&
+          !loaded.some((trace) => trace.id === currentSelectedId)
+        ) {
+          const existingSelected = current.find((trace) => trace.id === currentSelectedId);
 
-        if (requestIdRef.current !== requestId || controller.signal.aborted) {
-          return;
-        }
-
-        if (traceResponse.ok) {
-          const selectedTrace = (await traceResponse.json()) as StudioTrace;
-
-          if (requestIdRef.current !== requestId || controller.signal.aborted) {
-            return;
+          if (existingSelected !== undefined) {
+            return [existingSelected, ...loaded];
           }
-
-          setTraces([selectedTrace, ...loaded]);
-          return;
         }
-      }
 
-      setTraces(loaded);
+        return loaded;
+      });
     } catch (loadError) {
       if (requestIdRef.current !== requestId || controller.signal.aborted) {
         return;
@@ -189,15 +181,19 @@ export function useTraces(props: {
         return [];
       }
 
-      const params = new URLSearchParams({ limit: "100" });
-      const response = await fetch(`/sessions/${encodeURIComponent(sessionId)}/traces?${params}`);
+      try {
+        const params = new URLSearchParams({ limit: "100" });
+        const response = await fetch(`/sessions/${encodeURIComponent(sessionId)}/traces?${params}`);
 
-      if (!response.ok) {
+        if (!response.ok) {
+          return [];
+        }
+
+        const body = (await response.json()) as { traces: StudioTraceSummary[] };
+        return body.traces;
+      } catch {
         return [];
       }
-
-      const body = (await response.json()) as { traces: StudioTraceSummary[] };
-      return body.traces;
     },
     [enabled],
   );
@@ -249,7 +245,14 @@ export function useTraces(props: {
     setTraceSessionDetailId(traceSessionId);
   }, []);
 
-  const clearTraceSelection = useCallback(() => {
+  const clearTraceSelection = useCallback((options?: { cancelPending?: boolean }) => {
+    if (options?.cancelPending === true) {
+      requestIdRef.current += 1;
+      requestAbortRef.current?.abort();
+      requestAbortRef.current = undefined;
+      setTraceLoadState("idle");
+    }
+
     setSelectedTraceId("");
     setTraceSessionDetailId(undefined);
   }, []);

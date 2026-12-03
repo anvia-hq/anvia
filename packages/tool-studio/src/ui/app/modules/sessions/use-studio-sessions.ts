@@ -54,6 +54,7 @@ export function useStudioSessions(props: {
   const allSessionsSeqRef = useRef(0);
   const allSessionsAbortRef = useRef<AbortController | undefined>(undefined);
   const deletingSessionsRef = useRef(new Set<string>());
+  const loadingSessionIdRef = useRef("");
 
   const setSelectedSessionId = useCallback((sessionId: string) => {
     selectedSessionIdRef.current = sessionId;
@@ -61,6 +62,7 @@ export function useStudioSessions(props: {
   }, []);
 
   const invalidateSessionLoads = useCallback(() => {
+    loadingSessionIdRef.current = "";
     sessionLoadSeqRef.current += 1;
     sessionLoadAbortRef.current?.abort();
     sessionLoadAbortRef.current = undefined;
@@ -127,6 +129,7 @@ export function useStudioSessions(props: {
       if (!enabled) {
         sessionLogsAbortRef.current = undefined;
         setSessionLogs([]);
+        setSessionLogLoadState("idle");
         return [];
       }
 
@@ -173,6 +176,8 @@ export function useStudioSessions(props: {
       options: { updatePath?: boolean } = {},
     ): Promise<StudioSessionSummary> => {
       invalidateSessionLoads();
+      setSessionLoadState("idle");
+      setSessionLogLoadState("idle");
       allSessionsSeqRef.current += 1;
       allSessionsAbortRef.current?.abort();
 
@@ -225,6 +230,7 @@ export function useStudioSessions(props: {
 
       sessionLoadSeqRef.current += 1;
       const requestSeq = sessionLoadSeqRef.current;
+      loadingSessionIdRef.current = sessionId;
       sessionLoadAbortRef.current?.abort();
       const controller = new AbortController();
       sessionLoadAbortRef.current = controller;
@@ -263,6 +269,7 @@ export function useStudioSessions(props: {
         }
       } finally {
         if (sessionLoadSeqRef.current === requestSeq) {
+          loadingSessionIdRef.current = "";
           setSessionLoadState("idle");
         }
       }
@@ -298,10 +305,16 @@ export function useStudioSessions(props: {
         allSessionsSeqRef.current += 1;
         allSessionsAbortRef.current?.abort();
         const wasSelected = selectedSessionIdRef.current === session.id;
+        const wasLoading = loadingSessionIdRef.current === session.id;
         setAllSessions((current) => current.filter((item) => item.id !== session.id));
 
-        if (wasSelected) {
+        if (wasSelected || wasLoading) {
           invalidateSessionLoads();
+          setSessionLoadState("idle");
+          setSessionLogLoadState("idle");
+        }
+
+        if (wasSelected) {
           setSelectedSessionId("");
           setSessionLogs([]);
         }
@@ -319,6 +332,8 @@ export function useStudioSessions(props: {
 
   const clearSelectedSession = useCallback(() => {
     invalidateSessionLoads();
+    setSessionLoadState("idle");
+    setSessionLogLoadState("idle");
     setSelectedSessionId("");
     setSessionLogs([]);
   }, [invalidateSessionLoads, setSelectedSessionId]);

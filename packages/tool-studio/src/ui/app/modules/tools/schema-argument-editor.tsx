@@ -473,11 +473,7 @@ function NumberFieldControl(props: {
   useEffect(() => {
     const parsedDraft = parseNumberDraft(draftRef.current, props.type);
 
-    if (
-      parsedDraft.ok &&
-      typeof props.value === "number" &&
-      Object.is(parsedDraft.value, props.value)
-    ) {
+    if (parsedDraft.ok && typeof props.value === "number" && parsedDraft.value === props.value) {
       return;
     }
 
@@ -553,6 +549,11 @@ function JsonValueField(props: {
         disabled={props.disabled}
         value={draft}
         spellCheck={false}
+        onBlur={() => {
+          if (draft.trim().length === 0 && isArrayElement) {
+            setDraft(externalValue);
+          }
+        }}
         onChange={(event) => {
           const nextDraft = event.target.value;
           setDraft(nextDraft);

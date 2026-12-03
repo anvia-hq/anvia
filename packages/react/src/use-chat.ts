@@ -1,7 +1,9 @@
 import {
   applyClientStreamEvent,
   assistantText,
+  type ClientDataMap,
   type ClientInteraction,
+  type ClientMetadata,
   ClientProtocolError,
   type ClientStreamCursor,
   type ClientStreamEvent,
@@ -145,6 +147,9 @@ export function useChat<Transport extends AnyClientTransport = ClientTransport>(
     (event: ClientStreamEvent<Metadata, Data>): Error | undefined => {
       setEvents((current) => appendRetainedEvent(current, event, maxRetainedEvents));
       options.onEvent?.(event);
+
+      if (event.scope?.parentToolCallId !== undefined) return undefined;
+
       const contextUsageUpdate = contextUsageUpdateFromEvent(event);
 
       if (contextUsageUpdate !== undefined) {
@@ -404,9 +409,10 @@ export function useChat<Transport extends AnyClientTransport = ClientTransport>(
     abortRef.current?.abort();
     abortRef.current = undefined;
     clearResumeState();
+    updateMessages(settleStoppedToolParts);
     setStatus("ready");
     setIsResuming(false);
-  }, [clearResumeState]);
+  }, [clearResumeState, updateMessages]);
 
   const reset = useCallback(() => {
     abortRef.current?.abort();
@@ -459,6 +465,44 @@ type RunRequestOptions = {
   clearInteractions?: boolean;
   onAccepted?: () => void;
 };
+
+function settleStoppedToolParts<Metadata extends ClientMetadata, Data extends ClientDataMap>(
+  messages: readonly UIMessage<Metadata, Data>[],
+): readonly UIMessage<Metadata, Data>[] {
+  let changed = false;
+  const next = messages.map((message) => {
+    if (message.role !== "assistant") return message;
+
+    let messageChanged = false;
+    const parts = message.parts.map((part) => {
+      if (
+        part.type !== "tool" ||
+        (part.state !== "input-streaming" && part.state !== "input-available")
+      ) {
+        return part;
+      }
+
+      messageChanged = true;
+      return {
+        ...part,
+        state: "error" as const,
+        error: {
+          name: "AbortError",
+          message: "Stopped",
+        },
+      };
+    });
+
+    if (!messageChanged) return message;
+
+    changed = true;
+    return {
+      ...message,
+      parts,
+    };
+  });
+  return changed ? next : messages;
+}
 
 function findLastUserIndex(messages: readonly UIMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {

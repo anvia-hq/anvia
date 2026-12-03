@@ -30,6 +30,8 @@ export class ToolObserverScope {
   constructor(private readonly observers: ActiveToolObservers | undefined) {}
 
   streamEvent(args: AgentToolStreamEventArgs): Promise<void> | undefined {
+    if (this.terminal) return undefined;
+
     return this.observers?.streamEvent(args);
   }
 
@@ -161,8 +163,10 @@ export function agentToolEventPayload(
     event: event.event as AgentChildStreamEvent<unknown, unknown>,
   };
 
-  if (toolCall.callId !== undefined) {
-    payload.toolCallId = toolCall.callId;
+  const payloadToolCallId = toolCall.toolCallId ?? toolCall.callId;
+
+  if (payloadToolCallId !== undefined) {
+    payload.toolCallId = payloadToolCallId;
   }
 
   if (event.agentName !== undefined) {

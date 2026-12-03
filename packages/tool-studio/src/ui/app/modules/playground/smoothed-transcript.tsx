@@ -2,8 +2,10 @@ import { useSmoothStreamItems } from "@anvia/react";
 import { lazy, Suspense, useMemo } from "react";
 import type { StudioSessionLogEntry, StudioTraceSummary } from "../../../../types";
 import type { TranscriptEntry } from "../shared/types";
+import { AssistantTurn } from "./assistant-turn";
 import { finalResponseEntryIds } from "./final-response";
 import { assistantResponseMetricsByEntryId } from "./response-metrics";
+import { groupTranscriptBlocks } from "./transcript-turns";
 import { hasTerminalTranscriptError, transcriptStreamAdapter } from "./transcript-stream";
 
 const TranscriptItem = lazy(() =>
@@ -47,24 +49,40 @@ export function SmoothedTranscript(props: {
     [props.messages, props.sessionLogs, props.sessionTraceSummaries],
   );
   const finalEntryIds = finalResponseEntryIds(props.messages, props.isStreaming);
+  const renderItem = (displayEntry: (typeof smoothed.items)[number], grouped: boolean) => {
+    const sourceEntry = sourceEntriesById.get(displayEntry.entryId) ?? displayEntry;
+    return (
+      <TranscriptItem
+        key={displayEntry.entryId}
+        entry={sourceEntry}
+        displayText={transcriptStreamAdapter.getText(displayEntry)}
+        live={smoothed.liveItemKey === String(displayEntry.entryId)}
+        isFinalResponse={finalEntryIds.has(displayEntry.entryId)}
+        grouped={grouped}
+        metrics={responseMetricsByEntryId.get(displayEntry.entryId)}
+        decidingApprovals={props.decidingApprovals}
+        answeringQuestions={props.answeringQuestions}
+        onApprovalDecision={props.onApprovalDecision}
+        onQuestionAnswer={props.onQuestionAnswer}
+        onOpenTrace={props.onOpenTrace}
+      />
+    );
+  };
+  const blocks = groupTranscriptBlocks(smoothed.items, (item) => {
+    const entry = sourceEntriesById.get(item.entryId) ?? item;
+    return entry.kind === "message" && entry.role === "user";
+  });
   return (
     <Suspense fallback={null}>
-      {smoothed.items.map((displayEntry) => {
-        const sourceEntry = sourceEntriesById.get(displayEntry.entryId) ?? displayEntry;
+      {blocks.map((block) => {
+        if (block.kind === "user") {
+          return renderItem(block.item, false);
+        }
+
         return (
-          <TranscriptItem
-            key={displayEntry.entryId}
-            entry={sourceEntry}
-            displayText={transcriptStreamAdapter.getText(displayEntry)}
-            live={smoothed.liveItemKey === String(displayEntry.entryId)}
-            isFinalResponse={finalEntryIds.has(displayEntry.entryId)}
-            metrics={responseMetricsByEntryId.get(displayEntry.entryId)}
-            decidingApprovals={props.decidingApprovals}
-            answeringQuestions={props.answeringQuestions}
-            onApprovalDecision={props.onApprovalDecision}
-            onQuestionAnswer={props.onQuestionAnswer}
-            onOpenTrace={props.onOpenTrace}
-          />
+          <AssistantTurn key={`turn-${block.items[0]?.entryId}`}>
+            {block.items.map((item) => renderItem(item, true))}
+          </AssistantTurn>
         );
       })}
     </Suspense>

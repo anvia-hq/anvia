@@ -24,6 +24,8 @@ export function useStudioSessions(props: {
   onError: (message: string) => void;
   onSessionCreated: (sessionId: string) => void;
   onSessionDeleted: (sessionId: string, wasSelected: boolean) => void;
+  /** Called when the requested session returns 404, after the selection has been cleared. */
+  onSessionMissing: (sessionId: string) => void;
   onSessionLoaded: (
     session: StudioSession,
     traceSummaries: StudioTraceSummary[],
@@ -42,6 +44,7 @@ export function useStudioSessions(props: {
     onSessionCreated,
     onSessionDeleted,
     onSessionLoaded,
+    onSessionMissing,
     onStatus,
   } = props;
   const [selectedSessionId, setSelectedSessionIdState] = useState("");
@@ -250,7 +253,10 @@ export function useStudioSessions(props: {
 
         if (response.status === 404) {
           if (sessionLoadSeqRef.current === requestSeq && !controller.signal.aborted) {
+            setSelectedSessionId("");
+            setSessionLogs([]);
             setMissingSessionId(sessionId);
+            onSessionMissing(sessionId);
           }
 
           return;
@@ -294,6 +300,7 @@ export function useStudioSessions(props: {
       loadSessionTraceSummaries,
       onError,
       onSessionLoaded,
+      onSessionMissing,
       onStatus,
       runState,
       setSelectedSessionId,

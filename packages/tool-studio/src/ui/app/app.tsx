@@ -4,7 +4,6 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -34,12 +33,6 @@ import { usePlaygroundRun } from "./modules/playground/use-playground-run";
 import { usePlaygroundTranscript } from "./modules/playground/use-playground-transcript";
 import { useStudioSessions } from "./modules/sessions/use-studio-sessions";
 import { errorMessage } from "./modules/shared/format";
-import {
-  fallbackActivePage,
-  isActivePageEnabled,
-  type StudioPageAvailability,
-} from "./modules/shared/navigation";
-import { defaultKnowledgeTab } from "./modules/shared/path";
 import { requestJson } from "./modules/shared/request";
 import {
   formValue,
@@ -63,7 +56,7 @@ export function StudioConsole() {
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const [activePage, setActivePage] = useState<ActivePage>("playground");
   const { theme, resolvedTheme, toggleTheme } = useStudioTheme();
-  const [knowledgeTab, setKnowledgeTab] = useState<KnowledgeTab>(defaultKnowledgeTab);
+  const [knowledgeTab, setKnowledgeTab] = useState<KnowledgeTab>("static-context");
   const [deleteCandidate, setDeleteCandidate] = useState<StudioSessionSummary | undefined>();
   const [status, setStatus] = useState("Loading");
   const [error, setError] = useState("");
@@ -210,34 +203,6 @@ export function StudioConsole() {
     onOpenTraceIndex: navigateTraceIndex,
     onOpenTraceSession: navigateTraceSessionPath,
   });
-  const pageAvailability: StudioPageAvailability = useMemo(
-    () => ({
-      hasAgents,
-      sessionsEnabled,
-      tracesEnabled,
-      toolsEnabled,
-      sandboxesEnabled,
-      mcpsEnabled,
-      graphsEnabled,
-      pipelinesEnabled,
-      memoryEnabled,
-      statusEnabled,
-      knowledgeEnabled,
-    }),
-    [
-      hasAgents,
-      sessionsEnabled,
-      tracesEnabled,
-      toolsEnabled,
-      sandboxesEnabled,
-      mcpsEnabled,
-      graphsEnabled,
-      pipelinesEnabled,
-      memoryEnabled,
-      statusEnabled,
-      knowledgeEnabled,
-    ],
-  );
   const selectedAgent =
     agents.find((agent) => agent.id === selectedAgentId) ?? agents[0] ?? undefined;
   const selectedAgentModelId = selectedAgent?.id;
@@ -452,17 +417,8 @@ export function StudioConsole() {
     void runPrompt(prompt);
   }
 
-  const pageEnabled = useCallback(
-    (page: ActivePage) => isActivePageEnabled(page, pageAvailability),
-    [pageAvailability],
-  );
-
   const navigatePage = useCallback(
     (page: ActivePage) => {
-      if (!isActivePageEnabled(page, pageAvailability)) {
-        return;
-      }
-
       setActivePage(page);
 
       if (page === "tracing") {
@@ -489,15 +445,7 @@ export function StudioConsole() {
 
       void studioRouter.navigate({ to: `/${page}` });
     },
-    [knowledgeTab, navigateSessionPath, pageAvailability, sessions.selectedSessionId, traces],
-  );
-
-  const navigateFallback = useCallback(
-    (preferred: ActivePage) => {
-      const nextPage = fallbackActivePage(preferred, pageAvailability);
-      navigatePage(nextPage);
-    },
-    [navigatePage, pageAvailability],
+    [knowledgeTab, navigateSessionPath, sessions.selectedSessionId, traces],
   );
 
   function navigateKnowledgeTab(tab: KnowledgeTab) {
@@ -512,18 +460,13 @@ export function StudioConsole() {
 
   const activateRoute = useCallback(
     (page: ActivePage) => {
-      if (!isActivePageEnabled(page, pageAvailability)) {
-        navigateFallback(page);
-        return;
-      }
-
       setActivePage(page);
 
       if (page !== "tracing") {
         traces.clearTraceSelection();
       }
     },
-    [navigateFallback, pageAvailability, traces],
+    [traces],
   );
 
   const contextValue = {
@@ -547,7 +490,6 @@ export function StudioConsole() {
     mcpsEnabled,
     memoryEnabled,
     messages,
-    pageEnabled,
     pipelines,
     pipelinesEnabled,
     prompt,
@@ -574,7 +516,6 @@ export function StudioConsole() {
     transcriptScrollerRef,
     transcriptResetKey,
     activateRoute,
-    navigateFallback,
     navigatePage,
     navigateKnowledgeTab,
     setDeleteCandidate,

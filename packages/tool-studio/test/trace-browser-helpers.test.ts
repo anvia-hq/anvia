@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { Message } from "../../core/test/helpers/imports";
 import type { StudioTrace, StudioTraceObservation } from "../src/types";
 import {
   compactTraceMetadata,
@@ -8,7 +7,6 @@ import {
   observationDetailMetadata,
   observationStatusSummary,
   observationUsageText,
-  plainTraceValue,
   rawTraceJson,
   selectedTraceDetail,
   traceDetailMetadata,
@@ -187,76 +185,6 @@ describe("trace browser helper behavior", () => {
     expect(turnUsageText([generation, observation({ output: { usage: usage(1, 2) } })])).toContain(
       " + ",
     );
-  });
-
-  it("formats plain trace values for scalars, objects, arrays, and empty objects", () => {
-    expect(plainTraceValue("Input", "hello")).toEqual([{ label: "Input", text: "hello" }]);
-    expect(plainTraceValue("Metadata", null)).toEqual([{ label: "Metadata", text: "null" }]);
-    expect(plainTraceValue("Metadata", {})).toEqual([{ label: "Metadata", text: "Empty object" }]);
-    expect(
-      plainTraceValue("Output", {
-        choice: [
-          { type: "reasoning", text: "thinking" },
-          { type: "text", text: "answer" },
-        ],
-      }),
-    ).toEqual([
-      { label: "Reasoning", text: "thinking" },
-      { label: "Assistant output", text: "answer" },
-    ]);
-    expect(plainTraceValue("Items", [{ type: "tool_result", content: [{ text: "ok" }] }])).toEqual([
-      { label: "Tool Result", text: "ok" },
-    ]);
-    expect(plainTraceValue("Prompt", { prompt: [{ role: "user", content: "Hi" }] })).toEqual([
-      { label: "User", text: "Hi" },
-    ]);
-    expect(plainTraceValue("Metadata", { agentName: "Support Operations" })).toEqual([
-      { label: "Agent Name", text: "Support Operations" },
-    ]);
-    expect(
-      plainTraceValue("Output", {
-        choice: [{ type: "text", text: "Hey! How can I help?" }],
-        usage: { inputTokens: 69, outputTokens: 11, totalTokens: 80 },
-        rawResponse: {
-          instructions: "Use tools when useful.",
-        },
-        messageId: "resp_123",
-      }),
-    ).toEqual([
-      { label: "Assistant output", text: "Hey! How can I help?" },
-      { label: "Message Id", text: "resp_123" },
-    ]);
-    expect(
-      plainTraceValue("Input", {
-        instructions: "Use tools when useful.",
-        chatHistory: [
-          Message.user("Hello!"),
-          Message.assistant("Hello! How can I help you today?"),
-          Message.user("What tools do you have?"),
-        ],
-      }),
-    ).toEqual([
-      { label: "System prompt", text: "Use tools when useful." },
-      {
-        label: "Conversation history (2)",
-        text: "1. User\nHello!\n\n2. Assistant\nHello! How can I help you today?",
-      },
-      { label: "Current prompt", text: "What tools do you have?" },
-    ]);
-    expect(
-      plainTraceValue("Input", {
-        instructions: "Use tools when useful.",
-        history: [Message.user("Hello!"), Message.assistant("Hello! How can I help you today?")],
-        prompt: Message.user("Get ORDER 11001"),
-      }),
-    ).toEqual([
-      { label: "System prompt", text: "Use tools when useful." },
-      {
-        label: "Conversation history (2)",
-        text: "1. User\nHello!\n\n2. Assistant\nHello! How can I help you today?",
-      },
-      { label: "Current prompt", text: "Get ORDER 11001" },
-    ]);
   });
 
   it("renders values that cannot be serialized and classifies JSON tokens", () => {

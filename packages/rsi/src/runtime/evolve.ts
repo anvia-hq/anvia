@@ -1,14 +1,16 @@
-import type { CompletionModel } from "@anvia/core/completion";
+import type { CompletionModel, Usage } from "@anvia/core/completion";
 import type { EvalMetric, EvalSuiteResult } from "@anvia/core/evals";
 import { proposeHarnessPatch, triageFailingRuns } from "../engine/coach.js";
 import { RsiBoundsError, RsiLockError } from "../errors.js";
 import { evaluateCandidateRevision } from "../gate/evaluator.js";
 import { computeHarnessOverridePatch } from "../harness/schema.js";
 import type {
+  CoachBudgetContext,
   EvolvableAgentHarness,
   HarnessRevision,
   RsiBudgetOptions,
   RsiCoachOptions,
+  RsiCoachTokenBudgetMode,
   RsiCycleRecord,
   RsiEvalGateOptions,
   RsiEvolveProgressCallback,
@@ -34,9 +36,45 @@ export const DEFAULT_MAX_RUNS_PER_CYCLE = 50;
 export const DEFAULT_MAX_REJECTED_HISTORY = 10;
 /** Default lease duration (5 minutes) for evolution cycle distributed locks. */
 export const DEFAULT_LOCK_TTL_MS = 5 * 60_000;
+/** Default weight applied to prompt-cached input tokens in `"billable"` coach token budgeting. */
+export const DEFAULT_CACHED_INPUT_TOKEN_WEIGHT = 0.1;
 const RECONCILE_LOCK_TTL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60_000;
 const DEFAULT_ORPHAN_REJECTION_REASON = "Interrupted before evaluation completed.";
+
+/**
+ * Computes effective Coach tokens against `budgets.maxCoachTokensPerCycle`.
+ * In `"billable"` mode (default), prompt-cached input tokens are weighted by
+ * `cachedInputTokenWeight` (default `0.1`) so multi-turn coaches with warm prompt caches
+ * are budgeted on billable work rather than raw prefix re-reads.
+ */
+export function computeEffectiveCoachTokens(
+  usage: Usage,
+  options?: {
+    readonly mode?: RsiCoachTokenBudgetMode | undefined;
+    readonly cachedInputTokenWeight?: number | undefined;
+  },
+): number {
+  const mode = options?.mode ?? "billable";
+
+  if (mode === "total") {
+    return usage.totalTokens;
+  }
+
+  const weight = options?.cachedInputTokenWeight ?? DEFAULT_CACHED_INPUT_TOKEN_WEIGHT;
+
+  if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
+    throw new RsiBoundsError("Invalid cachedInputTokenWeight.", [
+      `cachedInputTokenWeight must be a finite number in [0, 1] (got ${String(weight)}).`,
+    ]);
+  }
+
+  const baseTotal =
+    usage.totalTokens > 0 ? usage.totalTokens : usage.inputTokens + usage.outputTokens;
+  const maxCacheable = usage.inputTokens > 0 ? usage.inputTokens : baseTotal;
+  const clampedCached = Math.max(0, Math.min(usage.cachedInputTokens, maxCacheable));
+  return Math.max(0, Math.round(baseTotal - clampedCached * (1 - weight)));
+}
 
 /**
  * Reconciles orphaned `evaluating` revisions for an agent (or scope) once the caller holds
@@ -277,6 +315,7 @@ export async function executeEvolutionCycle<
   readonly scopeKey?: string | undefined;
   readonly onProgress?: RsiEvolveProgressCallback | undefined;
   readonly throwOnLockConflict?: boolean | undefined;
+  readonly abortSignal?: AbortSignal | undefined;
   readonly harness: EvolvableAgentHarness<Output, Models, ContextDocument, RetrievalKey>;
   readonly store: RsiStore;
   readonly coach: RsiCoachOptions;
@@ -579,6 +618,19 @@ export async function executeEvolutionCycle<
       .slice(0, coach.maxRejectedHistory ?? DEFAULT_MAX_REJECTED_HISTORY);
 
     const inspectedRunIds = failingRuns.map((run) => run.runId);
+    const tokenBudgetMode: RsiCoachTokenBudgetMode = budgets?.coachTokenBudgetMode ?? "billable";
+    const cachedInputTokenWeight =
+      budgets?.cachedInputTokenWeight ?? DEFAULT_CACHED_INPUT_TOKEN_WEIGHT;
+    const coachBudgetContext: CoachBudgetContext = {
+      maxTokens: budgets?.maxCoachTokensPerCycle,
+      tokenBudgetMode,
+      cachedInputTokenWeight,
+      computeEffectiveTokens: (usage) =>
+        computeEffectiveCoachTokens(usage, {
+          mode: tokenBudgetMode,
+          cachedInputTokenWeight,
+        }),
+    };
     await emitProgress({
       phase: "coaching",
       agentId: harness.id,
@@ -597,21 +649,27 @@ export async function executeEvolutionCycle<
         failingRuns,
         signalsByRunId,
         rejectedHistory,
+        budget: coachBudgetContext,
+        abortSignal: input.abortSignal,
       },
       { evolvable: harness.evolvable },
     );
 
-    if (
-      budgets?.maxCoachTokensPerCycle !== undefined &&
-      usage !== undefined &&
-      usage.totalTokens > budgets.maxCoachTokensPerCycle
-    ) {
-      return await recordExecutedCycle(
-        baselineRevision.id,
-        "error",
-        `Coach token usage (${usage.totalTokens}) exceeded maxCoachTokensPerCycle (${budgets.maxCoachTokensPerCycle}).`,
-        { inspectedRunIds, coachUsage: usage },
-      );
+    if (budgets?.maxCoachTokensPerCycle !== undefined && usage !== undefined) {
+      const effectiveTokens = coachBudgetContext.computeEffectiveTokens(usage);
+
+      if (effectiveTokens > budgets.maxCoachTokensPerCycle) {
+        const usageDetail =
+          effectiveTokens === usage.totalTokens
+            ? `${effectiveTokens}`
+            : `${effectiveTokens} effective (${usage.totalTokens} total, ${usage.cachedInputTokens} cached)`;
+        return await recordExecutedCycle(
+          baselineRevision.id,
+          "error",
+          `Coach token usage (${usageDetail}) exceeded maxCoachTokensPerCycle (${budgets.maxCoachTokensPerCycle}).`,
+          { inspectedRunIds, coachUsage: usage },
+        );
+      }
     }
 
     const candidateId = `rev_${idGenerator()}`;
@@ -698,6 +756,7 @@ export async function executeEvolutionCycle<
         baselineCache,
         replayBaselineCache,
         onProgress,
+        abortSignal: input.abortSignal,
         now,
         idGenerator,
       });

@@ -49,6 +49,72 @@ async function emitEvalProgress(
   } catch {}
 }
 
+function combineAbortSignals(
+  first: AbortSignal | undefined,
+  second: AbortSignal | undefined,
+): AbortSignal | undefined {
+  if (first === undefined) return second;
+
+  if (second === undefined || first === second) return first;
+
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+    return AbortSignal.any([first, second]);
+  }
+
+  return first.aborted ? first : second;
+}
+
+function evaluateCostGate(input: {
+  readonly baselineCost: number | undefined;
+  readonly candidateCost: number | undefined;
+  readonly baselineTokens: number;
+  readonly candidateTokens: number;
+  readonly policy: RsiPromotionPolicy;
+  readonly prefix?: string | undefined;
+}): {
+  readonly costRatio: number | undefined;
+  readonly reason: string | undefined;
+} {
+  const { baselineCost, candidateCost, baselineTokens, candidateTokens, policy } = input;
+  const prefix = input.prefix ?? "";
+  let costRatio: number | undefined;
+
+  if (baselineCost !== undefined && baselineCost > 0 && candidateCost !== undefined) {
+    costRatio = candidateCost / baselineCost;
+  } else if (baselineTokens > 0) {
+    costRatio = candidateTokens / baselineTokens;
+  }
+
+  if (
+    policy.maxCostRatio === undefined ||
+    costRatio === undefined ||
+    costRatio <= policy.maxCostRatio
+  ) {
+    return { costRatio, reason: undefined };
+  }
+
+  if (
+    policy.minBaselineTokensForCostGate !== undefined &&
+    baselineTokens > 0 &&
+    baselineTokens < policy.minBaselineTokensForCostGate
+  ) {
+    return { costRatio, reason: undefined };
+  }
+
+  if (
+    policy.maxTokenDeltaAllowance !== undefined &&
+    baselineTokens > 0 &&
+    candidateTokens - baselineTokens <= policy.maxTokenDeltaAllowance
+  ) {
+    return { costRatio, reason: undefined };
+  }
+
+  return {
+    costRatio,
+    reason: `${prefix}Cost ratio (${costRatio.toFixed(3)}) exceeded maxCostRatio (${policy.maxCostRatio}).`,
+  };
+}
+
 function createEvalUsageCounter(): {
   readonly observer: AgentObserver;
   readonly getTotalTokens: () => number;
@@ -257,12 +323,14 @@ export async function evaluateCandidateRevision<
     | Map<string, CachedBaseline<string, RsiReplayTargetOutput, RsiReplayExpected>>
     | undefined;
   readonly onProgress?: RsiEvolveProgressCallback | undefined;
+  readonly abortSignal?: AbortSignal | undefined;
   readonly now: () => Date;
   readonly idGenerator: () => string;
 }): Promise<RsiEvalReceipt> {
   const baselineConfig = input.baselineConfig ?? input.baseline.config;
   const candidateConfig = input.candidateConfig ?? input.candidate.config;
   const scopeKey = input.candidate.scopeKey;
+  const effectiveSignal = combineAbortSignals(input.evals.suite.signal, input.abortSignal);
   const staticSuiteName = input.evals.suite.name;
   const initialStaticTotal = Array.isArray(input.evals.suite.cases)
     ? input.evals.suite.cases.length
@@ -337,6 +405,7 @@ export async function evaluateCandidateRevision<
     const baselineSuiteOptions = {
       ...input.evals.suite,
       target: baselineTarget,
+      signal: effectiveSignal,
       onProgress: composeStaticProgress("baseline"),
     } as RunEvalSuiteOptions<EvalInput, EvalActual, EvalExpected, EvalMetrics>;
     const result = await runEvalSuite(baselineSuiteOptions);
@@ -390,6 +459,7 @@ export async function evaluateCandidateRevision<
   const candidateSuiteOptions = {
     ...input.evals.suite,
     target: candidateTarget,
+    signal: effectiveSignal,
     onProgress: composeStaticProgress("candidate"),
   } as RunEvalSuiteOptions<EvalInput, EvalActual, EvalExpected, EvalMetrics>;
   const candidateResult = await runEvalSuite(candidateSuiteOptions);
@@ -411,35 +481,25 @@ export async function evaluateCandidateRevision<
   const suiteEvaluation = evaluateComparisonAgainstPolicy(comparison, policy);
   const reasons = [...suiteEvaluation.reasons];
 
-  let costRatio: number | undefined;
-  const baselineCost = baselineResult.cost?.total;
-  const candidateCost = candidateResult.cost?.total;
+  const baselineTokens =
+    baselineResult.usage.target.totalTokens > 0
+      ? baselineResult.usage.target.totalTokens
+      : cachedBaseline.observedTokens;
+  const candidateTokens =
+    candidateResult.usage.target.totalTokens > 0
+      ? candidateResult.usage.target.totalTokens
+      : candidateCounter.getTotalTokens();
+  const staticCostGate = evaluateCostGate({
+    baselineCost: baselineResult.cost?.total,
+    candidateCost: candidateResult.cost?.total,
+    baselineTokens,
+    candidateTokens,
+    policy,
+  });
+  const costRatio = staticCostGate.costRatio;
 
-  if (baselineCost !== undefined && baselineCost > 0 && candidateCost !== undefined) {
-    costRatio = candidateCost / baselineCost;
-  } else {
-    const baselineTokens =
-      baselineResult.usage.target.totalTokens > 0
-        ? baselineResult.usage.target.totalTokens
-        : cachedBaseline.observedTokens;
-    const candidateTokens =
-      candidateResult.usage.target.totalTokens > 0
-        ? candidateResult.usage.target.totalTokens
-        : candidateCounter.getTotalTokens();
-
-    if (baselineTokens > 0) {
-      costRatio = candidateTokens / baselineTokens;
-    }
-  }
-
-  if (
-    policy.maxCostRatio !== undefined &&
-    costRatio !== undefined &&
-    costRatio > policy.maxCostRatio
-  ) {
-    reasons.push(
-      `Cost ratio (${costRatio.toFixed(3)}) exceeded maxCostRatio (${policy.maxCostRatio}).`,
-    );
+  if (staticCostGate.reason !== undefined) {
+    reasons.push(staticCostGate.reason);
   }
 
   let latencyRatio: number | undefined;
@@ -522,7 +582,7 @@ export async function evaluateCandidateRevision<
         targetConcurrency: input.evals.suite.targetConcurrency,
         metricConcurrency: input.evals.suite.metricConcurrency,
         caseTimeoutMs: input.evals.suite.caseTimeoutMs,
-        signal: input.evals.suite.signal,
+        signal: effectiveSignal,
       };
       const stub = input.evals.replay.stub;
       const canCacheReplayBaseline =
@@ -708,35 +768,25 @@ export async function evaluateCandidateRevision<
       );
       const replayReasons = [...replayEvaluation.reasons];
 
-      let replayCostRatio: number | undefined;
-      const baseReplayCost = baselineReplayResult.cost?.total;
-      const candReplayCost = candidateReplayResult.cost?.total;
+      const baseReplayTokens =
+        baselineReplayResult.usage.target.totalTokens > 0
+          ? baselineReplayResult.usage.target.totalTokens
+          : cachedBaselineReplay.observedTokens;
+      const candReplayTokens =
+        candidateReplayResult.usage.target.totalTokens > 0
+          ? candidateReplayResult.usage.target.totalTokens
+          : candidateReplayCounter.getTotalTokens();
+      const replayCostGate = evaluateCostGate({
+        baselineCost: baselineReplayResult.cost?.total,
+        candidateCost: candidateReplayResult.cost?.total,
+        baselineTokens: baseReplayTokens,
+        candidateTokens: candReplayTokens,
+        policy: replayPolicy,
+        prefix: "Replay gate: ",
+      });
 
-      if (baseReplayCost !== undefined && baseReplayCost > 0 && candReplayCost !== undefined) {
-        replayCostRatio = candReplayCost / baseReplayCost;
-      } else {
-        const baseReplayTokens =
-          baselineReplayResult.usage.target.totalTokens > 0
-            ? baselineReplayResult.usage.target.totalTokens
-            : cachedBaselineReplay.observedTokens;
-        const candReplayTokens =
-          candidateReplayResult.usage.target.totalTokens > 0
-            ? candidateReplayResult.usage.target.totalTokens
-            : candidateReplayCounter.getTotalTokens();
-
-        if (baseReplayTokens > 0) {
-          replayCostRatio = candReplayTokens / baseReplayTokens;
-        }
-      }
-
-      if (
-        replayPolicy.maxCostRatio !== undefined &&
-        replayCostRatio !== undefined &&
-        replayCostRatio > replayPolicy.maxCostRatio
-      ) {
-        replayReasons.push(
-          `Replay gate: Cost ratio (${replayCostRatio.toFixed(3)}) exceeded maxCostRatio (${replayPolicy.maxCostRatio}).`,
-        );
+      if (replayCostGate.reason !== undefined) {
+        replayReasons.push(replayCostGate.reason);
       }
 
       if (replayPolicy.maxLatencyRatio !== undefined && baselineReplayResult.durationMs > 0) {

@@ -138,7 +138,11 @@ class InMemoryStudioStore
 
     if (session !== undefined) {
       session.messages.push(...cloneMessages(input.messages));
-      session.storeRevision += 1;
+
+      if (input.messages.length > 0) {
+        session.storeRevision += 1;
+      }
+
       session.messageCount = session.messages.length;
       session.updatedAt = new Date().toISOString();
     }

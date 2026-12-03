@@ -662,7 +662,7 @@ function handleStreamingAgentRun(
     stream = persistedRun.events;
   }
 
-  return streamAgentRunEvents(c, finishRunLease(stream, onFinish), {
+  return streamAgentRunEvents(c, stream, {
     runId: run.runId,
     onAbort: () => {
       streamAbort.abort("Agent run cancelled in Anvia Studio.");
@@ -682,49 +682,8 @@ function handleStreamingAgentRun(
         );
       }
     },
+    onFinish,
   });
-}
-
-function finishRunLease(
-  events: AsyncIterable<AgentRunStreamEvent>,
-  onFinish: () => void,
-): AsyncIterable<AgentRunStreamEvent> {
-  const iterator = events[Symbol.asyncIterator]();
-  let finished = false;
-  const finish = () => {
-    if (finished) return;
-
-    finished = true;
-    onFinish();
-  };
-
-  return {
-    [Symbol.asyncIterator](): AsyncIterator<AgentRunStreamEvent> {
-      return {
-        async next(): Promise<IteratorResult<AgentRunStreamEvent>> {
-          try {
-            const result = await iterator.next();
-
-            if (result.done === true) {
-              finish();
-            }
-
-            return result;
-          } catch (error) {
-            finish();
-            throw error;
-          }
-        },
-        async return(): Promise<IteratorResult<AgentRunStreamEvent>> {
-          try {
-            return (await iterator.return?.()) ?? { done: true, value: undefined };
-          } finally {
-            finish();
-          }
-        },
-      };
-    },
-  };
 }
 
 async function handleBufferedAgentRun(

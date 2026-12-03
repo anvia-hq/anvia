@@ -67,7 +67,11 @@ describe("Studio feature route hardening", () => {
         return "done";
       },
     });
-    const studio = new Studio([pipeline], { ui: false });
+    const store = createInMemoryStudioStore();
+    const studio = new Studio([pipeline], {
+      ui: false,
+      stores: { pipelineLogs: store, pipelineRuns: store },
+    });
 
     const response = await studio.fetch(
       new Request("http://localhost:4021/pipelines/slow-pipe/runs", {
@@ -79,6 +83,9 @@ describe("Studio feature route hardening", () => {
     expect(response.status).toBe(200);
     await response.body?.cancel();
     await expect(studio.shutdown({ timeoutMs: 250 })).resolves.toBeUndefined();
+    const runs = await store.listPipelineRuns({ pipelineId: "slow-pipe", limit: 10 });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe("error");
   });
 
   it("preserves pipeline success status when post-run log persistence throws", async () => {

@@ -679,7 +679,7 @@ function validateViews(
           candidate.containerPort === source.containerPort && candidate.protocol === "tcp",
       );
 
-      if (port === undefined || !isLoopbackHost(port.host)) {
+      if (port === undefined || !isLoopbackHost(port.host) || !isPort(port.hostPort)) {
         throw new TypeError(`${prefix}.source must resolve to a loopback-published TCP port.`);
       }
     }
@@ -931,11 +931,21 @@ function normalizeSandboxPath(input: string, allowRoot: boolean): string {
 }
 
 function parseTailBytes(value: string | undefined): number {
-  if (value === undefined) return defaultProcessLogBytes;
+  if (value === undefined || value.trim().length === 0) return defaultProcessLogBytes;
 
-  const parsed = Number(value);
+  const trimmed = value.trim();
 
-  if (!Number.isInteger(parsed) || parsed < 0 || parsed > maxProcessLogBytes) {
+  if (!/^\d+$/.test(trimmed)) {
+    throw new SandboxRouteError(
+      400,
+      "bad_request",
+      `tailBytes must be an integer from 0 through ${maxProcessLogBytes}`,
+    );
+  }
+
+  const parsed = Number(trimmed);
+
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > maxProcessLogBytes) {
     throw new SandboxRouteError(
       400,
       "bad_request",
@@ -968,6 +978,10 @@ function sandboxErrorResponse(c: Context, error: unknown): Response {
 
   if (code === "invalid_state" || code === "sandbox_not_found") {
     return errorResponse(c, 409, "conflict", "Sandbox is no longer available");
+  }
+
+  if (code === "file_not_found" || code === "ENOENT" || code === "process_not_found") {
+    return errorResponse(c, 404, "not_found", errorMessage(error));
   }
 
   return errorResponse(

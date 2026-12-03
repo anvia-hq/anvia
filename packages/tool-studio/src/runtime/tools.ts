@@ -8,6 +8,7 @@ import type {
 import { serializeError } from "./errors";
 import { errorResponse } from "./http";
 import { toJsonValue } from "./json";
+import type { StudioRunLifecycle } from "./run-lifecycle";
 import { agentToolItems, approvalMetadata, mcpServerName } from "./tool-metadata";
 import { isJsonObject, isJsonValue } from "./type-guards";
 
@@ -15,6 +16,7 @@ export function registerToolRoutes(
   app: Hono,
   props: {
     agentMap: Map<string, StudioAgent>;
+    runLifecycle?: StudioRunLifecycle;
   },
 ): void {
   app.get("/agents/:agentId/tools", async (c) => {
@@ -50,11 +52,18 @@ export function registerToolRoutes(
       return body.error;
     }
 
+    const lease = props.runLifecycle?.start(c.req.raw.signal);
+
+    if (props.runLifecycle !== undefined && lease === undefined) {
+      return errorResponse(c, 503, "service_unavailable", "Anvia Studio is shutting down");
+    }
+
     const started = Date.now();
     const startedAt = new Date(started).toISOString();
     const events: unknown[] = [];
     try {
       const result = await agent.agent.callTool(toolName, JSON.stringify(body.args), {
+        abortSignal: lease?.abortSignal ?? c.req.raw.signal,
         emitStreamEvent(event) {
           events.push(event);
         },
@@ -85,6 +94,8 @@ export function registerToolRoutes(
         } satisfies StudioToolRunResponse,
         500,
       );
+    } finally {
+      lease?.finish();
     }
   });
 }

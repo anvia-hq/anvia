@@ -25,16 +25,44 @@ type ResolvedView = {
 
 export function registerSandboxViewRoutes(app: Hono, registry: StudioSandboxRegistry): () => void {
   const leases = new Map<string, StudioSandboxViewControlLease>();
-  const upstreamSockets = new Set<WebSocket>();
-  const upstreamStreams = new Set<StudioSandboxViewStream>();
+  const leaseLocks = new Map<string, Promise<void>>();
+  const activeClosers = new Set<() => void>();
+  let routesClosed = false;
+
+  const withLeaseLock = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const previous = leaseLocks.get(key) ?? Promise.resolve();
+    let releaseLock!: () => void;
+    const current = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const chained = previous.then(() => current);
+    leaseLocks.set(key, chained);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      releaseLock();
+
+      if (leaseLocks.get(key) === chained) {
+        leaseLocks.delete(key);
+      }
+    }
+  };
 
   app.get("/sandboxes/:sandboxRef/views/:viewId/control", async (c) => {
     const resolved = await authorizedView(c, registry);
 
     if (resolved instanceof Response) return resolved;
 
-    await pruneExpiredLease(leases, viewKey(resolved));
-    return c.json(await resolved.view.source.control.snapshot());
+    const key = viewKey(resolved);
+    return withLeaseLock(key, async () => {
+      await pruneExpiredLease(leases, key);
+      try {
+        return c.json(await resolved.view.source.control.snapshot());
+      } catch (error) {
+        return controlErrorResponse(c, error);
+      }
+    });
   });
 
   app.get("/sandboxes/:sandboxRef/views/:viewId/connection", async (c) => {
@@ -66,23 +94,35 @@ export function registerSandboxViewRoutes(app: Hono, registry: StudioSandboxRegi
     if (body instanceof Response) return body;
 
     const key = viewKey(resolved);
-    await pruneExpiredLease(leases, key);
+    return withLeaseLock(key, async () => {
+      if (routesClosed) {
+        return errorResponse(c, 503, "service_unavailable", "Anvia Studio is shutting down");
+      }
 
-    if (leases.has(key)) {
-      return errorResponse(c, 409, "conflict", "Browser view is already controlled");
-    }
+      await pruneExpiredLease(leases, key);
 
-    try {
-      const lease = await resolved.view.source.control.acquireHumanControl({
-        ownerId: body.ownerId,
-        leaseTimeoutMs: body.leaseTimeoutMs,
-        abortSignal: c.req.raw.signal,
-      });
-      leases.set(key, lease);
-      return c.json(leaseResponse(lease), 201);
-    } catch (error) {
-      return controlErrorResponse(c, error);
-    }
+      if (leases.has(key)) {
+        return errorResponse(c, 409, "conflict", "Browser view is already controlled");
+      }
+
+      try {
+        const lease = await resolved.view.source.control.acquireHumanControl({
+          ownerId: body.ownerId,
+          leaseTimeoutMs: body.leaseTimeoutMs,
+          abortSignal: c.req.raw.signal,
+        });
+
+        if (routesClosed) {
+          void Promise.resolve(lease.release()).catch(() => {});
+          return errorResponse(c, 503, "service_unavailable", "Anvia Studio is shutting down");
+        }
+
+        leases.set(key, lease);
+        return c.json(leaseResponse(lease), 201);
+      } catch (error) {
+        return controlErrorResponse(c, error);
+      }
+    });
   });
 
   app.post("/sandboxes/:sandboxRef/views/:viewId/control/renew", async (c) => {
@@ -95,20 +135,25 @@ export function registerSandboxViewRoutes(app: Hono, registry: StudioSandboxRegi
     if (body instanceof Response) return body;
 
     const key = viewKey(resolved);
-    await pruneExpiredLease(leases, key);
-    const lease = leases.get(key);
+    return withLeaseLock(key, async () => {
+      await pruneExpiredLease(leases, key);
+      const lease = leases.get(key);
 
-    if (lease === undefined || lease.id !== body.leaseId) {
-      return errorResponse(c, 409, "conflict", "Browser control lease is not active");
-    }
+      if (lease === undefined || lease.id !== body.leaseId) {
+        return errorResponse(c, 409, "conflict", "Browser control lease is not active");
+      }
 
-    try {
-      await lease.renew({ leaseTimeoutMs: body.leaseTimeoutMs });
-      return c.json(leaseResponse(lease));
-    } catch (error) {
-      leases.delete(key);
-      return controlErrorResponse(c, error);
-    }
+      try {
+        await lease.renew({ leaseTimeoutMs: body.leaseTimeoutMs });
+        return c.json(leaseResponse(lease));
+      } catch (error) {
+        if (leases.get(key) === lease) {
+          leases.delete(key);
+        }
+
+        return controlErrorResponse(c, error);
+      }
+    });
   });
 
   app.post("/sandboxes/:sandboxRef/views/:viewId/control/release", async (c) => {
@@ -121,19 +166,25 @@ export function registerSandboxViewRoutes(app: Hono, registry: StudioSandboxRegi
     if (body instanceof Response) return body;
 
     const key = viewKey(resolved);
-    const lease = leases.get(key);
+    return withLeaseLock(key, async () => {
+      const lease = leases.get(key);
 
-    if (lease === undefined || lease.id !== body.leaseId) {
-      return errorResponse(c, 409, "conflict", "Browser control lease is not active");
-    }
+      if (lease === undefined || lease.id !== body.leaseId) {
+        return errorResponse(c, 409, "conflict", "Browser control lease is not active");
+      }
 
-    try {
-      await lease.release();
-    } catch (error) {
-      return controlErrorResponse(c, error);
-    }
-    leases.delete(key);
-    return c.json({ released: true });
+      try {
+        await lease.release();
+      } catch (error) {
+        return controlErrorResponse(c, error);
+      }
+
+      if (leases.get(key) === lease) {
+        leases.delete(key);
+      }
+
+      return c.json({ released: true });
+    });
   });
 
   app.get("/sandboxes/:sandboxRef/views/:viewId/ws", async (c) => {
@@ -141,66 +192,111 @@ export function registerSandboxViewRoutes(app: Hono, registry: StudioSandboxRegi
 
     if (resolved instanceof Response) return resolved;
 
+    if (routesClosed) {
+      return errorResponse(c, 503, "service_unavailable", "Anvia Studio is shutting down");
+    }
+
+    if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+      return errorResponse(c, 400, "bad_request", "WebSocket upgrade required");
+    }
+
     const { source } = resolved.view;
+    const isClosed = () => routesClosed;
     const events =
       "connect" in source
-        ? createStreamEvents(source.connect, upstreamStreams)
-        : createProxyEvents(upstreamUrl(resolved), upstreamSockets);
+        ? createStreamEvents(source.connect, activeClosers, isClosed)
+        : createProxyEvents(upstreamUrl(resolved), activeClosers, isClosed);
     return upgradeWebSocket(c, events, { onError: () => undefined });
   });
 
   return () => {
+    routesClosed = true;
     for (const lease of leases.values()) void Promise.resolve(lease.release()).catch(() => {});
     leases.clear();
-    for (const socket of upstreamSockets) socket.close(1001, "Studio closed");
-    upstreamSockets.clear();
-    for (const stream of upstreamStreams) stream.close();
-    upstreamStreams.clear();
+    for (const closeConnection of activeClosers) closeConnection();
+    activeClosers.clear();
   };
 }
 
 /** Bridge the viewer's WebSocket to a connection the source opened itself, byte for byte. */
 function createStreamEvents(
   connect: (options: { abortSignal?: AbortSignal }) => Promise<StudioSandboxViewStream>,
-  streams: Set<StudioSandboxViewStream>,
+  activeClosers: Set<() => void>,
+  isRoutesClosed: () => boolean,
 ): WSEvents {
   const abort = new AbortController();
   let opening: Promise<StudioSandboxViewStream | undefined> = Promise.resolve(undefined);
   let closed = false;
   let pendingBytes = 0;
   let writes: Promise<void> = Promise.resolve();
+  let downstreamRef: WSContext | undefined;
+
+  const teardown = (closeCode?: number, closeReason?: string) => {
+    if (closed) return;
+
+    closed = true;
+    activeClosers.delete(closeForShutdown);
+    abort.abort();
+    void opening.then((stream) => {
+      stream?.close();
+    });
+
+    if (closeCode !== undefined && downstreamRef !== undefined) {
+      downstreamRef.close(closeCode, closeReason ?? "");
+    }
+  };
+
+  const closeForShutdown = () => {
+    teardown(1001, "Studio closed");
+  };
+
+  activeClosers.add(closeForShutdown);
+
   return {
     onOpen(_event: Event, downstream: WSContext) {
+      downstreamRef = downstream;
+
+      if (closed || isRoutesClosed()) {
+        teardown(1001, "Studio closed");
+        return;
+      }
+
       opening = connect({ abortSignal: abort.signal }).then(
         (stream) => {
-          if (closed) {
+          if (closed || isRoutesClosed()) {
             stream.close();
+            teardown(1001, "Studio closed");
             return undefined;
           }
 
-          streams.add(stream);
-          void stream.exit.then(() => {
-            streams.delete(stream);
-
-            if (!closed) downstream.close(1000, "Desktop connection ended");
-          });
+          const onExit = () => {
+            teardown(1000, "Desktop connection ended");
+          };
+          void stream.exit.then(onExit, onExit);
           void (async () => {
             try {
-              for await (const chunk of stream.output) downstream.send(chunk.slice());
+              for await (const chunk of stream.output) {
+                if (closed) break;
+
+                downstream.send(chunk.slice());
+              }
             } catch {}
           })();
           return stream;
         },
         () => {
-          if (!closed) downstream.close(1011, "noVNC upstream failed");
-
+          teardown(1011, "noVNC upstream failed");
           return undefined;
         },
       );
     },
     onMessage(event, downstream) {
+      if (closed) return;
+
       void normalizeWebSocketMessage(event.data)
         .then((message) => {
+          if (closed) return;
+
           if (typeof message === "string") {
             downstream.close(1003, "Unsupported noVNC message");
             return;
@@ -215,6 +311,8 @@ function createStreamEvents(
 
           writes = writes.then(async () => {
             try {
+              if (closed) return;
+
               await (await opening)?.write(message);
             } catch {
             } finally {
@@ -225,16 +323,10 @@ function createStreamEvents(
         .catch(() => downstream.close(1003, "Unsupported noVNC message"));
     },
     onClose() {
-      closed = true;
-      abort.abort();
-      void opening.then((stream) => {
-        stream?.close();
-
-        if (stream !== undefined) streams.delete(stream);
-      });
+      teardown();
     },
     onError() {
-      void opening.then((stream) => stream?.close());
+      teardown();
     },
   };
 }
@@ -244,41 +336,109 @@ function upstreamUrl(resolved: ResolvedView): string {
   return `ws://${hostForUrl(host)}:${port}/websockify`;
 }
 
-function createProxyEvents(upstreamUrl: string, sockets: Set<WebSocket>): WSEvents {
+function createProxyEvents(
+  upstreamUrl: string,
+  activeClosers: Set<() => void>,
+  isRoutesClosed: () => boolean,
+): WSEvents {
   let upstream: WebSocket | undefined;
+  let downstreamRef: WSContext | undefined;
+  let closed = false;
   let pendingBytes = 0;
   const pending: Array<string | Uint8Array> = [];
+
+  const closeUpstream = (code: number, reason: string) => {
+    const socket = upstream;
+    upstream = undefined;
+
+    if (socket === undefined) return;
+
+    if (socket.readyState === WebSocket.CONNECTING) {
+      socket.terminate();
+    } else if (socket.readyState === WebSocket.OPEN) {
+      socket.close(code, reason);
+    }
+  };
+
+  const teardown = (
+    upstreamCode: number,
+    upstreamReason: string,
+    downstreamCode?: number,
+    downstreamReason?: string,
+  ) => {
+    if (closed) return;
+
+    closed = true;
+    activeClosers.delete(closeForShutdown);
+    pending.length = 0;
+    pendingBytes = 0;
+    closeUpstream(upstreamCode, upstreamReason);
+
+    if (downstreamCode !== undefined && downstreamRef !== undefined) {
+      downstreamRef.close(downstreamCode, downstreamReason ?? "");
+    }
+  };
+
+  const closeForShutdown = () => {
+    teardown(1001, "Studio closed", 1001, "Studio closed");
+  };
+
+  activeClosers.add(closeForShutdown);
+
   return {
     onOpen(_event: Event, downstream: WSContext) {
+      downstreamRef = downstream;
+
+      if (closed || isRoutesClosed()) {
+        teardown(1001, "Studio closed", 1001, "Studio closed");
+        return;
+      }
+
       const protocols =
         downstream.protocol === null || downstream.protocol.length === 0
           ? undefined
           : [downstream.protocol];
-      upstream = new WebSocket(upstreamUrl, protocols, {
+      const socket = new WebSocket(upstreamUrl, protocols, {
         headers: { origin: "http://127.0.0.1" },
       });
-      sockets.add(upstream);
-      upstream.binaryType = "arraybuffer";
-      upstream.once("open", () => {
-        for (const message of pending) upstream?.send(message);
+      upstream = socket;
+      socket.binaryType = "arraybuffer";
+      socket.once("open", () => {
+        if (closed) {
+          closeUpstream(1001, "Studio closed");
+          return;
+        }
+
+        for (const message of pending) socket.send(message);
         pending.length = 0;
         pendingBytes = 0;
       });
-      upstream.on("message", (data, isBinary) => {
+      socket.on("message", (data, isBinary) => {
+        if (closed) return;
+
         const value = isBinary ? Uint8Array.from(Buffer.from(data as never)) : data.toString();
         downstream.send(value);
       });
-      upstream.once("close", (code, reason) => {
-        sockets.delete(upstream as WebSocket);
-        downstream.close(normalizeCloseCode(code), reason.toString("utf8").slice(0, 123));
+      socket.once("close", (code, reason) => {
+        teardown(1000, "", normalizeCloseCode(code), reason.toString("utf8").slice(0, 123));
       });
-      upstream.once("error", () => downstream.close(1011, "noVNC upstream failed"));
+      socket.on("error", () => {
+        teardown(1011, "noVNC upstream failed", 1011, "noVNC upstream failed");
+      });
     },
     onMessage(event, downstream) {
+      if (closed) return;
+
       void normalizeWebSocketMessage(event.data)
         .then((message) => {
+          if (closed) return;
+
           if (upstream?.readyState === WebSocket.OPEN) {
             upstream.send(message);
+            return;
+          }
+
+          if (upstream !== undefined && upstream.readyState !== WebSocket.CONNECTING) {
             return;
           }
 
@@ -295,12 +455,10 @@ function createProxyEvents(upstreamUrl: string, sockets: Set<WebSocket>): WSEven
         .catch(() => downstream.close(1003, "Unsupported noVNC message"));
     },
     onClose() {
-      upstream?.close(1000, "Viewer disconnected");
-
-      if (upstream !== undefined) sockets.delete(upstream);
+      teardown(1000, "Viewer disconnected");
     },
     onError() {
-      upstream?.close(1011, "Viewer connection failed");
+      teardown(1011, "Viewer connection failed");
     },
   };
 }
@@ -328,6 +486,9 @@ async function authorizedView(
     (port) =>
       port.containerPort === containerPort &&
       port.protocol === "tcp" &&
+      Number.isInteger(port.hostPort) &&
+      port.hostPort >= 1 &&
+      port.hostPort <= 65535 &&
       isLoopbackAddress(port.host),
   );
 
@@ -461,8 +622,11 @@ async function pruneExpiredLease(
   const lease = leases.get(key);
 
   if (lease !== undefined && Date.parse(lease.expiresAt) <= Date.now()) {
-    leases.delete(key);
     await Promise.resolve(lease.release()).catch(() => {});
+
+    if (leases.get(key) === lease) {
+      leases.delete(key);
+    }
   }
 }
 
@@ -478,13 +642,13 @@ function isLeaseTimeout(value: unknown): value is number {
   );
 }
 
+const LOOPBACK_IPV4_PATTERN = /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+
 function isLoopbackAddress(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  const mappedIpv4 = normalized.startsWith("::ffff:") ? normalized.slice(7) : normalized;
   return (
-    value === "localhost" ||
-    value === "127.0.0.1" ||
-    value === "::1" ||
-    value.startsWith("127.") ||
-    value.startsWith("::ffff:127.")
+    normalized === "localhost" || normalized === "::1" || LOOPBACK_IPV4_PATTERN.test(mappedIpv4)
   );
 }
 

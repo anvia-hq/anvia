@@ -227,20 +227,17 @@ export function resolveStudioModel(
     return { warnings: [] };
   }
 
-  ensureModelAllowed(registry, input.agent.id, selectedRef);
   const { providerId, modelId } = parseModelRef(selectedRef);
+  const canonicalRef = `${providerId}:${modelId}`;
+  ensureModelAllowed(registry, input.agent.id, canonicalRef);
   const provider = registry.providers.get(providerId);
 
   if (provider === undefined) {
     throw new ModelSelectionError(`Unknown model provider: ${providerId}`);
   }
 
-  let model = registry.modelCache.get(selectedRef);
-
-  if (model === undefined) {
-    model = provider.createCompletionModel({ modelId });
-    registry.modelCache.set(selectedRef, model);
-  }
+  const cachedModel = registry.modelCache.get(canonicalRef);
+  const model = cachedModel ?? provider.createCompletionModel({ modelId });
 
   try {
     assertCompletionControlsSupported(model, input.request.controls);
@@ -252,11 +249,13 @@ export function resolveStudioModel(
     throw error;
   }
 
+  cacheCompletionModel(registry, canonicalRef, model);
+
   const metadata = provider.staticModels.get(modelId);
   return {
-    ref: selectedRef,
+    ref: canonicalRef,
     model,
-    warnings: modelWarnings(selectedRef, metadata, input.request),
+    warnings: modelWarnings(canonicalRef, metadata, input.request),
   };
 }
 
@@ -452,6 +451,8 @@ async function providerCatalog(
   return catalog;
 }
 
+const MAX_CACHED_MODELS = 128;
+
 function modelSummary(
   registry: StudioModelRegistry,
   provider: RuntimeProvider,
@@ -459,9 +460,12 @@ function modelSummary(
   model: StudioModelDefinition,
 ): StudioModelSummary {
   const summary = staticModelSummary(provider, modelId, model);
-  const controls = completionModelFor(registry, provider, modelId).controls;
 
-  if (controls !== undefined) summary.controls = controls;
+  try {
+    const controls = completionModelFor(registry, provider, modelId).controls;
+
+    if (controls !== undefined) summary.controls = controls;
+  } catch {}
 
   return summary;
 }
@@ -483,19 +487,39 @@ function staticModelSummary(
   return summary;
 }
 
+function cacheCompletionModel(
+  registry: StudioModelRegistry,
+  ref: string,
+  model: CompletionModel,
+): void {
+  if (registry.modelCache.has(ref)) {
+    registry.modelCache.delete(ref);
+  } else if (registry.modelCache.size >= MAX_CACHED_MODELS) {
+    const oldest = registry.modelCache.keys().next();
+
+    if (oldest.done !== true) {
+      registry.modelCache.delete(oldest.value);
+    }
+  }
+
+  registry.modelCache.set(ref, model);
+}
+
 function completionModelFor(
   registry: StudioModelRegistry,
   provider: RuntimeProvider,
   modelId: string,
 ): CompletionModel {
   const ref = `${provider.id}:${modelId}`;
-  let model = registry.modelCache.get(ref);
+  const cached = registry.modelCache.get(ref);
 
-  if (model === undefined) {
-    model = provider.createCompletionModel({ modelId });
-    registry.modelCache.set(ref, model);
+  if (cached !== undefined) {
+    cacheCompletionModel(registry, ref, cached);
+    return cached;
   }
 
+  const model = provider.createCompletionModel({ modelId });
+  cacheCompletionModel(registry, ref, model);
   return model;
 }
 

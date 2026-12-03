@@ -1499,10 +1499,11 @@ describe("Chat primitives", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it("respects explicit disabled prop on initial Composer.Input mount", () => {
-    render(
+  it("respects explicit disabled prop on initial Composer.Input mount and blocks Enter submission", () => {
+    const submitMessage = vi.fn<ComposerSubmitMessage>(async () => {});
+    const { unmount } = render(
       <ChatProvider controller={createChatController({ status: "ready" })}>
-        <Composer.Root defaultInput="hello">
+        <Composer.Root defaultInput="hello" submitMessage={submitMessage}>
           <Composer.Input disabled={true} />
         </Composer.Root>
       </ChatProvider>,
@@ -1511,6 +1512,28 @@ describe("Chat primitives", () => {
     const editorWrapper = document.querySelector('[data-role="editor"]');
     expect(editorWrapper?.getAttribute("data-state")).toBe("disabled");
     expect(editorWrapper?.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("textbox", { name: "Message" }).getAttribute("contenteditable")).toBe(
+      "false",
+    );
+
+    fireEvent.keyDown(editorWrapper!, { key: "Enter" });
+    expect(submitMessage).not.toHaveBeenCalled();
+
+    unmount();
+
+    render(
+      <ChatProvider controller={createChatController({ status: "streaming" })}>
+        <Composer.Root defaultInput="queued" submitMessage={submitMessage}>
+          <Composer.Input disabled={false} />
+        </Composer.Root>
+      </ChatProvider>,
+    );
+
+    const streamingWrapper = document.querySelector('[data-role="editor"]');
+    expect(streamingWrapper?.getAttribute("data-state")).toBe("enabled");
+    expect(screen.getByRole("textbox", { name: "Message" }).getAttribute("contenteditable")).toBe(
+      "true",
+    );
   });
 
   it("respects prevented composer submit and supports stop", () => {

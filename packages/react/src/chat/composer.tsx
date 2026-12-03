@@ -521,7 +521,7 @@ const ComposerInput = forwardRef<HTMLDivElement, ComposerInputProps>(function Co
           "aria-multiline": "true",
           role: "textbox",
         },
-        handleKeyDown: (_view, event) => submitComposerFromEditorKeyDown(event, composerRef),
+        handleKeyDown: (view, event) => submitComposerFromEditorKeyDown(view, event, composerRef),
       },
       onUpdate: ({ editor: updatedEditor }) => {
         if (!editorReadyRef.current) {
@@ -556,6 +556,7 @@ const ComposerInput = forwardRef<HTMLDivElement, ComposerInputProps>(function Co
       onKeyDown?.(event);
 
       if (
+        composerDisabled ||
         event.defaultPrevented ||
         event.key !== "Enter" ||
         event.shiftKey ||
@@ -568,7 +569,7 @@ const ComposerInput = forwardRef<HTMLDivElement, ComposerInputProps>(function Co
       event.preventDefault();
       void composerRef.current.submit();
     },
-    [onKeyDown],
+    [composerDisabled, onKeyDown],
   );
 
   useEffect(() => {
@@ -869,8 +870,13 @@ function composerInputExtensions({
   ];
 }
 
-function submitComposerFromEditorKeyDown(event: KeyboardEvent, composerRef: ComposerRef): boolean {
+function submitComposerFromEditorKeyDown(
+  view: { editable: boolean },
+  event: KeyboardEvent,
+  composerRef: ComposerRef,
+): boolean {
   if (
+    !view.editable ||
     event.defaultPrevented ||
     event.key !== "Enter" ||
     event.shiftKey ||

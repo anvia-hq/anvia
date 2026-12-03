@@ -18,7 +18,7 @@ import {
   assertAgentInteractionResponse,
   parseAgentInteractionResponse,
 } from "@anvia/core/agent/interactions";
-import type { Usage } from "@anvia/core/completion";
+import type { JsonObject, Usage } from "@anvia/core/completion";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   contextBreakdownFromMessages,
@@ -474,24 +474,36 @@ function settleStoppedToolParts<Metadata extends ClientMetadata, Data extends Cl
     if (message.role !== "assistant") return message;
 
     let messageChanged = false;
-    const parts = message.parts.map((part) => {
+    const parts: UIMessage<Metadata, Data>["parts"][number][] = [];
+
+    for (const part of message.parts) {
       if (
         part.type !== "tool" ||
         (part.state !== "input-streaming" && part.state !== "input-available")
       ) {
-        return part;
+        parts.push(part);
+        continue;
       }
 
       messageChanged = true;
-      return {
+
+      if (part.state === "input-streaming" && part.toolName.trim().length === 0) {
+        continue;
+      }
+
+      const input =
+        part.state === "input-streaming" ? normalizeStoppedToolInput(part.input) : part.input;
+
+      parts.push({
         ...part,
+        input,
         state: "error" as const,
         error: {
           name: "AbortError",
           message: "Stopped",
         },
-      };
-    });
+      });
+    }
 
     if (!messageChanged) return message;
 
@@ -502,6 +514,20 @@ function settleStoppedToolParts<Metadata extends ClientMetadata, Data extends Cl
     };
   });
   return changed ? next : messages;
+}
+
+function normalizeStoppedToolInput(rawInput: string): Record<string, never> | JsonObject {
+  try {
+    const parsed: unknown = JSON.parse(rawInput);
+
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as JsonObject;
+    }
+  } catch {
+    return {};
+  }
+
+  return {};
 }
 
 function findLastUserIndex(messages: readonly UIMessage[]): number {

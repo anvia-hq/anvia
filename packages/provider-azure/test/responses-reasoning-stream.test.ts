@@ -36,7 +36,7 @@ describe.each(["azure", "openai"] as const)(
 
         expect(events.filter((event) => event.type === "error")).toEqual([]);
         expect(events.filter((event) => event.type === "text_delta")).toEqual([
-          { type: "text_delta", delta: "OK" },
+          { type: "text_delta", delta: "OK", id: "msg-1:0" },
         ]);
 
         const expectedReasoning: Record<string, unknown> = {

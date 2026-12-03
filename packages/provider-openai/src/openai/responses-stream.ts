@@ -32,7 +32,18 @@ export function fromOpenAIStreamEvent(event: unknown): CompletionModelStreamEven
   }
 
   if (event.type === "response.output_text.delta" || event.type === "response.refusal.delta") {
-    return typeof event.delta === "string" ? { type: "text_delta", delta: event.delta } : undefined;
+    if (typeof event.delta !== "string") {
+      return undefined;
+    }
+
+    const mapped: CompletionModelStreamEvent = { type: "text_delta", delta: event.delta };
+    const id = textDeltaIdFromEvent(event);
+
+    if (id !== undefined) {
+      mapped.id = id;
+    }
+
+    return mapped;
   }
 
   if (
@@ -362,4 +373,16 @@ function terminalArgumentsErrorWithUsage(
     toolCallId: error.toolCallId,
     usage,
   });
+}
+
+function textDeltaIdFromEvent(event: Record<string, unknown>): string | undefined {
+  const itemId = stringFrom(event.item_id);
+
+  if (itemId === undefined) return undefined;
+
+  if (typeof event.content_index === "number" && Number.isFinite(event.content_index)) {
+    return `${itemId}:${event.content_index}`;
+  }
+
+  return itemId;
 }

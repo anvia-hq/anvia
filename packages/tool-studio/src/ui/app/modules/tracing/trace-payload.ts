@@ -13,6 +13,8 @@ export type TracePayloadTool = {
   key: string;
   name: string;
   description?: string;
+  /** Set when the payload marks this part as a tool result rather than a call. */
+  result?: true;
   value: unknown;
 };
 
@@ -353,6 +355,8 @@ function parseTool(value: unknown, key: string): TracePayloadTool {
   const tool: TracePayloadTool = { key, name, value: parseJsonString(payload) };
 
   if (description !== undefined) tool.description = description;
+
+  if (typeof value.type === "string" && value.type.endsWith("result")) tool.result = true;
 
   return tool;
 }

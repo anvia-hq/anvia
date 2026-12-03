@@ -69,6 +69,31 @@ describe("trace payload information structure", () => {
     expect(new Set(toolKeys).size).toBe(toolKeys.length);
   });
 
+  it("labels tool results separately from tool calls", () => {
+    ({ container, root } = mount(
+      <TracePayloadSection
+        field="input"
+        title="Input"
+        value={[
+          {
+            role: "assistant",
+            content: [{ type: "tool-call", toolName: "get_ticket", input: { id: "T-1" } }],
+          },
+          {
+            role: "tool",
+            content: [{ type: "tool-result", toolName: "get_ticket", result: { status: "open" } }],
+          },
+        ]}
+      />,
+    ));
+
+    const labels = Array.from(container.querySelectorAll("summary")).map((summary) =>
+      summary.textContent?.trim(),
+    );
+    expect(labels).toContain("Tool call get_ticket");
+    expect(labels).toContain("Tool result get_ticket");
+  });
+
   it("offers readable, structured, and raw views per payload field", () => {
     ({ container, root } = mount(
       <TracePayloadSection

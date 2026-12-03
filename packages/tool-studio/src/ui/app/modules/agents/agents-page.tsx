@@ -1,19 +1,24 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { Chat } from "@mynaui/icons-react";
+import { useEffect, useState } from "react";
 import type { StudioAgentRuntimeSummary, StudioConfig } from "../../../../types";
-import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
 import {
   StudioEmptyState,
-  StudioHeaderMetric,
+  StudioFactList,
   StudioPageContent,
   StudioPageHeader,
   StudioPageShell,
 } from "../../components/ui/studio";
-import { cn } from "../../lib/utils";
 
-export function AgentsPage(props: { agents: StudioConfig["agents"]; selectedAgentId: string }) {
-  const [runtimeByAgentId, setRuntimeByAgentId] = useState<
-    Record<string, StudioAgentRuntimeSummary | undefined>
-  >({});
+type StudioAgent = StudioConfig["agents"][number];
+type RuntimeByAgentId = Record<string, StudioAgentRuntimeSummary | undefined>;
+
+export function AgentsPage(props: {
+  agents: StudioConfig["agents"];
+  onChatWithAgent?: ((agentId: string) => void) | undefined;
+}) {
+  const [runtimeByAgentId, setRuntimeByAgentId] = useState<RuntimeByAgentId>({});
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -36,6 +41,7 @@ export function AgentsPage(props: { agents: StudioConfig["agents"]; selectedAgen
 
       if (!cancelled) {
         setRuntimeByAgentId(Object.fromEntries(entries));
+        setLoaded(true);
       }
     }
     void loadRuntimeSummaries();
@@ -44,197 +50,119 @@ export function AgentsPage(props: { agents: StudioConfig["agents"]; selectedAgen
     };
   }, [props.agents]);
 
-  const totals = registryTotals(props.agents, runtimeByAgentId);
+  const count = props.agents.length;
 
   return (
     <StudioPageShell className="grid-rows-[auto_minmax(0,1fr)]" aria-label="Agents">
       <StudioPageHeader
         title="Agents"
-        description="Registered agents and the runtime capabilities exposed to Studio."
-        action={
-          <div className="flex min-w-0 flex-wrap justify-end gap-2 max-sm:justify-start">
-            <StudioHeaderMetric label="agents" value={props.agents.length} />
-            <StudioHeaderMetric label="tools" value={totals.tools} />
-            <StudioHeaderMetric label="context" value={totals.context} />
-            <StudioHeaderMetric label="prompts" value={totals.prompts} />
-          </div>
-        }
+        description={`${count} ${count === 1 ? "agent" : "agents"}`}
       />
 
       <StudioPageContent className="overflow-auto">
-        {props.agents.length === 0 ? (
-          <StudioEmptyState title="No agents" text="Studio has no registered agents to inspect." />
-        ) : (
-          <AgentRegistryTable
-            agents={props.agents}
-            runtimeByAgentId={runtimeByAgentId}
-            selectedAgentId={props.selectedAgentId}
+        {count === 0 ? (
+          <StudioEmptyState
+            size="hero"
+            title="No agents"
+            text="Register an agent with Studio to inspect its model, tools and context here."
           />
+        ) : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3">
+            {props.agents.map((agent) => (
+              <AgentCard
+                agent={agent}
+                key={agent.id}
+                loaded={loaded}
+                runtime={runtimeByAgentId[agent.id]}
+                onChat={props.onChatWithAgent}
+              />
+            ))}
+          </div>
         )}
       </StudioPageContent>
     </StudioPageShell>
   );
 }
 
-type RuntimeByAgentId = Record<string, StudioAgentRuntimeSummary | undefined>;
-
-function AgentRegistryTable(props: {
-  agents: StudioConfig["agents"];
-  runtimeByAgentId: RuntimeByAgentId;
-  selectedAgentId: string;
+function AgentCard(props: {
+  agent: StudioAgent;
+  runtime: StudioAgentRuntimeSummary | undefined;
+  loaded: boolean;
+  onChat?: ((agentId: string) => void) | undefined;
 }) {
+  const { agent, runtime } = props;
+  const name = agent.name ?? agent.id;
+
   return (
-    <div className="min-w-[980px]">
-      <table className="w-full border-separate border-spacing-0 text-left">
-        <thead className="sticky top-0 z-10 bg-header backdrop-blur">
-          <tr>
-            <TableHead>Agent</TableHead>
-            <TableHead>Model</TableHead>
-            <TableHead>Runtime</TableHead>
-            <TableHead>Capabilities</TableHead>
-          </tr>
-        </thead>
-        <tbody>
-          {props.agents.map((agent) => (
-            <AgentRegistryRow
-              agent={agent}
-              active={agent.id === props.selectedAgentId}
-              key={agent.id}
-              runtime={props.runtimeByAgentId[agent.id]}
-            />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <section aria-label={name} className="grid content-start gap-4 rounded-lg bg-card p-4">
+      <header className="flex min-w-0 items-start justify-between gap-3">
+        <div className="grid min-w-0 gap-0.5">
+          <h2 className="m-0 truncate text-sm font-medium text-foreground">{name}</h2>
+          {agent.name === undefined ? null : (
+            <span className="truncate font-mono text-xs text-muted-foreground">{agent.id}</span>
+          )}
+        </div>
+        {props.onChat === undefined ? null : (
+          <Button
+            look="mono"
+            size="sm"
+            variant="outline"
+            type="button"
+            onClick={() => props.onChat?.(agent.id)}
+          >
+            <Chat aria-hidden="true" />
+            Chat
+          </Button>
+        )}
+      </header>
+
+      {agent.description === undefined ? null : (
+        <p className="m-0 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+          {agent.description}
+        </p>
+      )}
+
+      {runtime === undefined ? (
+        <p className="m-0 text-sm text-muted-foreground">
+          {props.loaded ? "Runtime summary unavailable." : "Loading runtime summary…"}
+        </p>
+      ) : (
+        <StudioFactList facts={agentFacts(agent, runtime)} />
+      )}
+    </section>
   );
 }
 
-function AgentRegistryRow(props: {
-  agent: StudioConfig["agents"][number];
-  runtime: StudioAgentRuntimeSummary | undefined;
-  active: boolean;
-}) {
-  const runtime = props.runtime;
-  let modelLabel: string;
+function agentFacts(
+  agent: StudioAgent,
+  runtime: StudioAgentRuntimeSummary,
+): Array<[string, string | number]> {
+  const features = [
+    runtime.hasMemory ? "Memory" : undefined,
+    runtime.hasLifecycle ? "Lifecycle" : undefined,
+    runtime.hasOutputSchema ? "Output schema" : undefined,
+  ].filter((feature): feature is string => feature !== undefined);
+  const facts: Array<[string, string | number]> = [
+    ["Model", runtime.model === undefined ? "Not reported" : formatModelValue(runtime.model)],
+    ["Tools", runtime.toolCount],
+  ];
 
-  if (runtime === undefined) {
-    modelLabel = "Runtime unavailable";
-  } else if (runtime.model === undefined) {
-    modelLabel = "No model reported";
-  } else {
-    modelLabel = formatModelValue(runtime.model);
+  if (runtime.mcpToolCount > 0) {
+    facts.push(["MCP tools", runtime.mcpToolCount]);
   }
 
-  return (
-    <tr>
-      <TableCell>
-        <div className="grid min-w-0 gap-1.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 truncate text-sm font-semibold text-foreground">
-              {props.agent.name ?? props.agent.id}
-            </span>
-            {props.active ? <Badge className={selectedBadge}>selected</Badge> : null}
-          </div>
-          <span className="min-w-0 break-all text-xs font-medium leading-5 text-muted-foreground">
-            {props.agent.id}
-          </span>
-          <p className="m-0 max-w-[64ch] truncate text-sm leading-6 text-muted-foreground">
-            {props.agent.description ?? "No description"}
-          </p>
-        </div>
-      </TableCell>
-      <TableCell>
-        <span
-          className={cn(
-            "block max-w-[260px] truncate text-sm leading-6",
-            runtime === undefined ? "text-muted-foreground" : "text-foreground",
-          )}
-          title={modelLabel}
-        >
-          {modelLabel}
-        </span>
-      </TableCell>
-      <TableCell>
-        {runtime === undefined ? (
-          <span className="text-sm leading-6 text-muted-foreground">Waiting for summary</span>
-        ) : (
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <MetricPill label="tools" value={runtime.toolCount} />
-            <MetricPill label="mcp" value={runtime.mcpToolCount} />
-            <MetricPill
-              label="context"
-              value={runtime.staticContextCount + runtime.dynamicContextCount}
-            />
-            <MetricPill label="observers" value={runtime.observerCount} />
-            <MetricPill label="prompts" value={props.agent.quickPrompts.length} />
-          </div>
-        )}
-      </TableCell>
-      <TableCell>
-        {runtime === undefined ? (
-          <span className="text-sm leading-6 text-muted-foreground">Not loaded</span>
-        ) : (
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <CapabilityBadge enabled={runtime.hasMemory}>memory</CapabilityBadge>
-            <CapabilityBadge enabled={runtime.hasLifecycle}>lifecycle</CapabilityBadge>
-            <CapabilityBadge enabled={runtime.hasOutputSchema}>schema</CapabilityBadge>
-            {runtime.defaultMaxTurns === undefined ? null : (
-              <Badge className={neutralBadge}>{runtime.defaultMaxTurns} turns</Badge>
-            )}
-          </div>
-        )}
-      </TableCell>
-    </tr>
+  facts.push(
+    ["Context", runtime.staticContextCount + runtime.dynamicContextCount],
+    ["Observers", runtime.observerCount],
+    ["Quick prompts", agent.quickPrompts.length],
   );
-}
 
-function TableHead(props: { children: string }) {
-  return (
-    <th className="border-b border-hair py-2.5 pr-5 text-xs font-semibold uppercase tracking-label text-muted-foreground first:pl-0">
-      {props.children}
-    </th>
-  );
-}
+  if (runtime.defaultMaxTurns !== undefined) {
+    facts.push(["Max turns", runtime.defaultMaxTurns]);
+  }
 
-function TableCell(props: { children: ReactNode }) {
-  return (
-    <td className="border-b border-hair py-3.5 pr-5 align-top first:pl-0">{props.children}</td>
-  );
-}
-
-function MetricPill(props: { label: string; value: number }) {
-  return (
-    <span className="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-muted px-2.5 text-xs font-medium text-muted-foreground">
-      <span className="font-semibold tabular-nums text-foreground">{props.value}</span>
-      {props.label}
-    </span>
-  );
-}
-
-function CapabilityBadge(props: { enabled: boolean; children: string }) {
-  return <Badge className={props.enabled ? enabledBadge : disabledBadge}>{props.children}</Badge>;
-}
-
-const selectedBadge = "border-hair bg-row-selected text-foreground";
-const enabledBadge = "border-hair bg-muted text-foreground";
-const disabledBadge = "border-transparent bg-transparent text-dim";
-const neutralBadge = "border-hair bg-muted text-muted-foreground";
-
-function registryTotals(agents: StudioConfig["agents"], runtimeByAgentId: RuntimeByAgentId) {
-  return agents.reduce(
-    (totals, agent) => {
-      const runtime = runtimeByAgentId[agent.id];
-      totals.prompts += agent.quickPrompts.length;
-
-      if (runtime !== undefined) {
-        totals.tools += runtime.toolCount + runtime.mcpToolCount;
-        totals.context += runtime.staticContextCount + runtime.dynamicContextCount;
-      }
-
-      return totals;
-    },
-    { context: 0, prompts: 0, tools: 0 },
-  );
+  facts.push(["Features", features.length === 0 ? "None" : features.join(", ")]);
+  return facts;
 }
 
 function formatModelValue(value: unknown): string {

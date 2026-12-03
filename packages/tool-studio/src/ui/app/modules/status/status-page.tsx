@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { StudioStatusSummary } from "../../../../types";
 import {
   StudioEmptyState,
+  StudioFactList,
   StudioHeaderMetric,
   StudioPageContent,
   StudioPageHeader,
@@ -101,7 +102,7 @@ function StatusDashboard(props: { summary: StudioStatusSummary }) {
     <div className="mx-auto grid w-full max-w-[1400px] gap-3">
       <div className="grid gap-3 lg:grid-cols-3">
         <StatusCard title="Runtime">
-          <FactList
+          <StudioFactList
             facts={[
               ["ID", props.summary.runner.id],
               ["Name", props.summary.runner.name ?? "–"],
@@ -114,11 +115,13 @@ function StatusDashboard(props: { summary: StudioStatusSummary }) {
           {storage.length === 0 ? (
             <CardNote>No storage adapters reported.</CardNote>
           ) : (
-            <FactList facts={storage.map(([key, value]) => [humanizeKey(key), value ?? "–"])} />
+            <StudioFactList
+              facts={storage.map(([key, value]) => [humanizeKey(key), value ?? "–"])}
+            />
           )}
         </StatusCard>
         <StatusCard title="Records">
-          <FactList facts={counts.map(([key, value]) => [humanizeKey(key), value])} />
+          <StudioFactList facts={counts.map(([key, value]) => [humanizeKey(key), value])} />
         </StatusCard>
       </div>
       <StatusCard title="Capabilities" caption={`${enabled} of ${capabilities.length} enabled`}>
@@ -173,24 +176,6 @@ function StatusCard(props: { title: string; caption?: string; children: ReactNod
       </div>
       {props.children}
     </section>
-  );
-}
-
-function FactList(props: { facts: Array<[string, string | number]> }) {
-  return (
-    <dl className="m-0 grid gap-2">
-      {props.facts.map(([label, value]) => (
-        <div className="flex min-w-0 items-baseline justify-between gap-4" key={label}>
-          <dt className="shrink-0 text-sm text-muted-foreground">{label}</dt>
-          <dd
-            className="m-0 min-w-0 truncate text-right text-sm tabular-nums text-foreground"
-            title={String(value)}
-          >
-            {value}
-          </dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 

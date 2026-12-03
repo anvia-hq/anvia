@@ -268,6 +268,7 @@ export async function proposeHarnessPatch<ContextDocument = unknown>(
       text: prompt,
       instructions: COACH_SYSTEM_INSTRUCTIONS,
       outputSchema: proposalSchema,
+      abortSignal: context.abortSignal,
     });
     return {
       proposal: extraction.output,
@@ -283,7 +284,10 @@ export async function proposeHarnessPatch<ContextDocument = unknown>(
       outputSchema: proposalSchema,
       maxTurns: 1,
     });
-    const outcome = await coachAgent.generate({ prompt });
+    const outcome = await coachAgent.generate({
+      prompt,
+      abortSignal: context.abortSignal,
+    });
 
     if (outcome.type !== "response") {
       throw new RsiError(

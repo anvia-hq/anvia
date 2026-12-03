@@ -11,10 +11,12 @@ export {
 export { DEFAULT_RSI_SKILLS_TOOL_NAME } from "./harness/wrappers.js";
 export { DEFAULT_NEGATIVE_FEEDBACK_THRESHOLD, createRsi } from "./runtime/create-rsi.js";
 export {
+  DEFAULT_CACHED_INPUT_TOKEN_WEIGHT,
   DEFAULT_LOCK_TTL_MS,
   DEFAULT_MAX_REJECTED_HISTORY,
   DEFAULT_MAX_RUNS_PER_CYCLE,
   DEFAULT_MIN_FAILED_RUNS,
+  computeEffectiveCoachTokens,
   reconcileStaleEvaluatingRevisions,
   selectEvolutionEvidence,
 } from "./runtime/evolve.js";
@@ -54,6 +56,7 @@ export {
   type RsiLockErrorDetails,
 } from "./errors.js";
 export type {
+  CoachBudgetContext,
   CoachProposal,
   CoachProposeContext,
   CreateRsiOptions,
@@ -86,6 +89,7 @@ export type {
   RsiBudgetOptions,
   RsiCanaryOptions,
   RsiCoachOptions,
+  RsiCoachTokenBudgetMode,
   RsiCompactionConfig,
   RsiCustomCollectionPatch,
   RsiCustomSurfaceAgentContribution,

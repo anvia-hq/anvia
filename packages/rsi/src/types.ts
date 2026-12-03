@@ -738,6 +738,17 @@ export type CoachProposal = {
     | undefined;
 };
 
+/** Token accounting mode applied to `budgets.maxCoachTokensPerCycle`. */
+export type RsiCoachTokenBudgetMode = "billable" | "total";
+
+/** Coach token budget configuration passed into `CoachProposeContext` for in-loop enforcement. */
+export type CoachBudgetContext = {
+  readonly maxTokens?: number | undefined;
+  readonly tokenBudgetMode: RsiCoachTokenBudgetMode;
+  readonly cachedInputTokenWeight: number;
+  readonly computeEffectiveTokens: (usage: Usage) => number;
+};
+
 /** Context passed to a custom Coach proposer function. */
 export type CoachProposeContext = {
   readonly agentId: string;
@@ -748,6 +759,8 @@ export type CoachProposeContext = {
   readonly failingRuns: readonly RsiRunRecord[];
   readonly signalsByRunId: ReadonlyMap<string, readonly RsiSignalRecord[]>;
   readonly rejectedHistory: readonly HarnessRevision[];
+  readonly budget?: CoachBudgetContext | undefined;
+  readonly abortSignal?: AbortSignal | undefined;
 };
 
 /** Optional Coach configuration. */
@@ -776,6 +789,16 @@ export type RsiPromotionPolicy = {
   readonly minQualityDelta?: number | undefined;
   readonly maxRegressions?: number | undefined;
   readonly maxCostRatio?: number | undefined;
+  /**
+   * Minimum baseline target tokens required before enforcing `maxCostRatio`. Prevents noisy
+   * ratio rejections on tiny static regression suites where a small prompt addition skews ratio.
+   */
+  readonly minBaselineTokensForCostGate?: number | undefined;
+  /**
+   * Maximum absolute target token increase (`candidateTokens - baselineTokens`) always permitted
+   * without failing `maxCostRatio`.
+   */
+  readonly maxTokenDeltaAllowance?: number | undefined;
   readonly maxLatencyRatio?: number | undefined;
   readonly scoreTolerance?: number | undefined;
   readonly includeOptionalMetrics?: boolean | undefined;
@@ -839,6 +862,14 @@ export type RsiBudgetOptions = {
   readonly cooldownAfterPromotionMs?: number | undefined;
   readonly cooldownAfterRollbackMs?: number | undefined;
   readonly maxCoachTokensPerCycle?: number | undefined;
+  /**
+   * Controls how `maxCoachTokensPerCycle` accounts for prompt-cached input tokens:
+   * - `"billable"` (default): discounts `cachedInputTokens` by `cachedInputTokenWeight` (default `0.1`).
+   * - `"total"`: compares raw `usage.totalTokens` directly against `maxCoachTokensPerCycle`.
+   */
+  readonly coachTokenBudgetMode?: RsiCoachTokenBudgetMode | undefined;
+  /** Weight in `[0, 1]` applied to `cachedInputTokens` in `"billable"` mode. Defaults to `0.1`. */
+  readonly cachedInputTokenWeight?: number | undefined;
   readonly lockTtlMs?: number | undefined;
 };
 
@@ -994,6 +1025,8 @@ export type RsiEvolveOptions = {
    * instead of returning a `"skipped"` cycle record when another worker holds the evolve lease.
    */
   readonly throwOnLockConflict?: boolean | undefined;
+  /** Optional abort signal propagated to the Coach and evaluation suites. */
+  readonly abortSignal?: AbortSignal | undefined;
 };
 
 /** Options accepted by `reconcileStaleEvaluations()`. */

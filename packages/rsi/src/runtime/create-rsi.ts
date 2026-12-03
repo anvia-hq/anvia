@@ -143,6 +143,53 @@ function assertValidObserverBounds(coach: {
   }
 }
 
+function assertValidBudgetAndGateOptions(options: {
+  readonly budgets?: { readonly cachedInputTokenWeight?: number | undefined } | undefined;
+  readonly gate?:
+    | {
+        readonly minBaselineTokensForCostGate?: number | undefined;
+        readonly maxTokenDeltaAllowance?: number | undefined;
+      }
+    | undefined;
+  readonly replayGate?:
+    | {
+        readonly minBaselineTokensForCostGate?: number | undefined;
+        readonly maxTokenDeltaAllowance?: number | undefined;
+      }
+    | undefined;
+}): void {
+  const issues: string[] = [];
+  const weight = options.budgets?.cachedInputTokenWeight;
+
+  if (weight !== undefined && (!Number.isFinite(weight) || weight < 0 || weight > 1)) {
+    issues.push(`budgets.cachedInputTokenWeight must be a finite number in [0, 1].`);
+  }
+
+  for (const [label, policy] of [
+    ["evals.gate", options.gate],
+    ["evals.replay.gate", options.replayGate],
+  ] as const) {
+    if (
+      policy?.minBaselineTokensForCostGate !== undefined &&
+      (!Number.isFinite(policy.minBaselineTokensForCostGate) ||
+        policy.minBaselineTokensForCostGate < 0)
+    ) {
+      issues.push(`${label}.minBaselineTokensForCostGate must be a non-negative finite number.`);
+    }
+
+    if (
+      policy?.maxTokenDeltaAllowance !== undefined &&
+      (!Number.isFinite(policy.maxTokenDeltaAllowance) || policy.maxTokenDeltaAllowance < 0)
+    ) {
+      issues.push(`${label}.maxTokenDeltaAllowance must be a non-negative finite number.`);
+    }
+  }
+
+  if (issues.length > 0) {
+    throw new RsiBoundsError("Invalid budget or promotion gate configuration.", issues);
+  }
+}
+
 /**
  * Creates a production RSI runtime and control handle backed by an `RsiStore`,
  * connecting live agent execution, signal capture, offline Coach + eval/replay gating,
@@ -174,6 +221,11 @@ export function createRsi<
 ): RsiRuntime<Output, Models, ContextDocument> {
   assertValidCanaryStages(options.rollout?.canary?.stages);
   assertValidObserverBounds(options.coach);
+  assertValidBudgetAndGateOptions({
+    budgets: options.budgets,
+    gate: options.evals.gate,
+    replayGate: options.evals.replay?.gate,
+  });
 
   const { harness, coach, evals } = options;
   const store: RsiStore = options.store ?? createInMemoryRsiStore();
@@ -506,6 +558,7 @@ export function createRsi<
         scopeKey: evolveOptions?.scopeKey,
         onProgress: evolveOptions?.onProgress,
         throwOnLockConflict: evolveOptions?.throwOnLockConflict,
+        abortSignal: evolveOptions?.abortSignal,
         harness,
         store,
         coach,

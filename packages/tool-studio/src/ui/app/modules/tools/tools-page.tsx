@@ -7,6 +7,7 @@ import type {
   StudioToolRunResponse,
 } from "../../../../types";
 import { StudioIcon } from "../../components/ui/icon";
+import { cn } from "../../lib/utils";
 import { Input } from "../../components/ui/input";
 import {
   Select,
@@ -19,6 +20,7 @@ import {
   StudioEmptyState,
   StudioPageHeader,
   StudioPageShell,
+  studioSelectableRowClass,
   StudioSurface,
 } from "../../components/ui/studio";
 import { formatJson, parseStudioToolRunResponse, ToolRunner } from "./tool-runner";
@@ -346,10 +348,10 @@ function ToolListRail(props: {
                     type="button"
                     aria-current={active ? "true" : undefined}
                     onClick={() => props.onSelectTool(tool.name)}
-                    className={[
-                      "grid w-full min-w-0 cursor-pointer gap-0.5 rounded-md px-2.5 py-2 text-left transition-colors",
-                      active ? "bg-muted" : "hover:bg-muted/50",
-                    ].join(" ")}
+                    className={cn(
+                      "grid w-full min-w-0 cursor-pointer gap-0.5 px-2.5 py-2 text-left",
+                      studioSelectableRowClass(active),
+                    )}
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="min-w-0 truncate font-mono text-xs font-medium text-foreground">

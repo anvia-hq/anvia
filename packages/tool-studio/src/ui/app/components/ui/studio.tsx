@@ -279,3 +279,14 @@ export function StudioFactList(props: {
     </dl>
   );
 }
+
+/**
+ * Classes for a selectable list row: a soft fill on hover and a steady fill when selected,
+ * so the selection never disappears under the pointer.
+ */
+export function studioSelectableRowClass(active: boolean): string {
+  return cn(
+    "rounded-md transition-colors",
+    active ? "bg-muted text-foreground" : "hover:bg-muted/50 hover:text-foreground",
+  );
+}

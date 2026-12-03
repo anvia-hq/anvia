@@ -31,7 +31,7 @@ import { Card } from "../../components/ui/card";
 import { StudioIcon } from "../../components/ui/icon";
 import { Input } from "../../components/ui/input";
 import { ScrollArea } from "../../components/ui/scroll-area";
-import { StudioEmptyState } from "../../components/ui/studio";
+import { StudioEmptyState, studioSelectableRowClass } from "../../components/ui/studio";
 import { cn } from "../../lib/utils";
 import {
   emptyFallback,
@@ -542,8 +542,8 @@ function TraceTreeRow(props: {
   return (
     <div
       className={cn(
-        "group flex min-w-0 items-stretch rounded-md text-muted-foreground transition-colors",
-        props.active ? "bg-muted text-foreground" : "hover:bg-muted/50 hover:text-foreground",
+        "group flex min-w-0 items-stretch text-muted-foreground",
+        studioSelectableRowClass(props.active),
       )}
     >
       <button

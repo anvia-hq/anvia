@@ -27,7 +27,7 @@ import { parseToolArgs } from "../../tool";
 import type { AgentMiddleware } from "../../agent/middleware";
 import { isQuestionTool } from "../../tool/question-tool";
 import { isSkillTool } from "../../tool/skill-tool-marker";
-import { abortError, throwIfAborted } from "../abort";
+import { raceWithAbort, throwIfAborted } from "../abort";
 import { mapWithConcurrency } from "../concurrency";
 import type { ToolApprovalRequest } from "./approval-request";
 import {
@@ -465,6 +465,7 @@ export class ToolCallExecutor {
     observation: ToolExecutionObservation | undefined,
     onStreamEvent?: (event: AgentToolEventPayload) => void,
   ): Promise<AgentToolExecutionResult> {
+    throwIfAborted(this.abortSignal);
     const step = observation?.turn ?? 0;
     const lifecycleEvent = {
       runId: this.runContext.runId,
@@ -520,6 +521,7 @@ export class ToolCallExecutor {
     observation: ToolExecutionObservation | undefined;
     onResult?: ((result: ToolResultEventPayload) => void) | undefined;
   }): Promise<ToolResultPart> {
+    throwIfAborted(this.abortSignal);
     const turn = args.observation?.turn ?? 0;
     let output = args.output;
     let result = toolOutputToText(output);
@@ -543,6 +545,8 @@ export class ToolCallExecutor {
       }
     }
 
+    throwIfAborted(this.abortSignal);
+
     const resultAction = await this.activeHook?.onToolResult?.({
       ...args.hookArgs,
       args: args.effectiveArgs,
@@ -550,6 +554,8 @@ export class ToolCallExecutor {
       structuredResult,
       run: runControl,
     });
+
+    throwIfAborted(this.abortSignal);
 
     if (!args.failed) {
       await args.toolObservation.end({
@@ -568,8 +574,6 @@ export class ToolCallExecutor {
     if (resultAction?.type === "terminate") {
       throw this.cancel(resultAction.reason);
     }
-
-    throwIfAborted(this.abortSignal);
 
     const resultPayload: ToolResultEventPayload = {
       type: "tool_result",
@@ -652,10 +656,13 @@ export class ToolCallExecutor {
     context: Pick<ToolCallContext, "operationId"> | undefined,
   ): Promise<AgentToolExecutionResult> {
     try {
+      throwIfAborted(this.abortSignal);
       const toolContext: ToolCallContext = {
         ...context,
         abortSignal: this.abortSignal,
         emitStreamEvent: async (event) => {
+          if (this.abortSignal.aborted) return;
+
           let streamEventArgs: AgentToolStreamEventArgs = {
             turn: observation?.turn ?? 0,
             toolCall,
@@ -670,6 +677,9 @@ export class ToolCallExecutor {
           }
 
           await toolObservation.streamEvent(streamEventArgs);
+
+          if (this.abortSignal.aborted) return;
+
           const payload = agentToolEventPayload(toolCall, hookArgs.internalCallId, event);
 
           if (payload !== undefined) {
@@ -684,9 +694,7 @@ export class ToolCallExecutor {
         failed: false,
       };
     } catch (error) {
-      if (this.abortSignal.aborted) {
-        throw error;
-      }
+      throwIfAborted(this.abortSignal);
 
       return this.handleToolError(
         toolCall,
@@ -829,31 +837,4 @@ function createApprovalContext(
   }
 
   return context;
-}
-
-function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return promise;
-
-  if (signal.aborted) {
-    promise.catch(() => undefined);
-    return Promise.reject(abortError(signal.reason));
-  }
-
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      promise.catch(() => undefined);
-      reject(abortError(signal.reason));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
 }

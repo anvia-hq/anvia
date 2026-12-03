@@ -30,6 +30,8 @@ export class ToolObserverScope {
   constructor(private readonly observers: ActiveToolObservers | undefined) {}
 
   streamEvent(args: AgentToolStreamEventArgs): Promise<void> | undefined {
+    if (this.terminal) return undefined;
+
     return this.observers?.streamEvent(args);
   }
 

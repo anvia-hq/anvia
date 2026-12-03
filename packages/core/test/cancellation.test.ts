@@ -363,10 +363,33 @@ describe("model call cancellation", () => {
         };
       },
     };
+    const observerEvents: string[] = [];
     const agent = new Agent({
       id: "finalize-abort-agent",
       model,
       tools: [tool],
+      observability: {
+        observers: {
+          test: {
+            startRun() {
+              return {
+                end() {},
+                error() {},
+                startTool() {
+                  return {
+                    end() {
+                      observerEvents.push("tool_end");
+                    },
+                    error() {
+                      observerEvents.push("tool_error");
+                    },
+                  };
+                },
+              };
+            },
+          },
+        },
+      },
       middlewares: [
         createMiddleware({
           onToolOutput() {
@@ -379,10 +402,108 @@ describe("model call cancellation", () => {
 
     const events = await collect(agent.stream({ prompt: "go", abortSignal: controller.signal }));
     expect(events.map((event) => event.type)).not.toContain("tool_result");
+    expect(observerEvents).toEqual(["tool_error"]);
     expect(events.at(-1)).toMatchObject({
       type: "error",
       error: expect.any(AgentRunCancelledError),
     });
+  });
+
+  it("does not invoke tool execution when aborted before tool start", async () => {
+    const controller = new AbortController();
+    let executed = false;
+    const tool = createTool({
+      name: "side_effect",
+      description: "Should not run after abort.",
+      inputSchema: z.object({}),
+      async execute() {
+        executed = true;
+        return "ran";
+      },
+    });
+    const model = new CompletionQueueModel([
+      responseWithContent([AssistantContent.toolCall("call_1", "side_effect", {})]),
+    ]);
+    const agent = new Agent({
+      id: "pre-abort-tool-agent",
+      model,
+      tools: [tool],
+      middlewares: [
+        createMiddleware({
+          onToolInput() {
+            controller.abort("caller stopped");
+            return undefined;
+          },
+        }),
+      ],
+    });
+
+    await expect(
+      agent.generate({ prompt: "go", abortSignal: controller.signal }),
+    ).rejects.toBeInstanceOf(AgentRunCancelledError);
+    expect(executed).toBe(false);
+  });
+
+  it("ignores late stream events emitted by a lingering tool after abort", async () => {
+    const controller = new AbortController();
+    let emitLate!: () => Promise<void>;
+    let ready!: () => void;
+    const started = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const observerStreamEvents: unknown[] = [];
+    const lingeringTool = createTool({
+      name: "linger",
+      description: "Emits after abort.",
+      inputSchema: z.object({}),
+      async execute(_input, context) {
+        emitLate = async () => {
+          await context.emitStreamEvent?.({
+            agentId: "child",
+            event: { type: "text_delta", turn: 1, delta: "late" },
+          });
+        };
+        ready();
+        return await new Promise<string>(() => undefined);
+      },
+    });
+    const model = new CompletionQueueModel([
+      responseWithContent([AssistantContent.toolCall("call_1", "linger", {})]),
+    ]);
+    const agent = new Agent({
+      id: "lingering-tool-agent",
+      model,
+      tools: [lingeringTool],
+      observability: {
+        observers: {
+          test: {
+            startRun() {
+              return {
+                end() {},
+                error() {},
+                startTool() {
+                  return {
+                    end() {},
+                    error() {},
+                    streamEvent(args) {
+                      observerStreamEvents.push(args.event);
+                    },
+                  };
+                },
+              };
+            },
+          },
+        },
+      },
+    });
+
+    const pending = agent.generate({ prompt: "go", abortSignal: controller.signal });
+    await started;
+    controller.abort("caller stopped");
+    await expect(pending).rejects.toBeInstanceOf(AgentRunCancelledError);
+
+    await emitLate();
+    expect(observerStreamEvents).toEqual([]);
   });
 });
 

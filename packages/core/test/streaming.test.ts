@@ -1682,6 +1682,38 @@ describe("Agent streaming", () => {
     expect(events.at(-1)).toMatchObject({ type: "response", output: "parent done" });
   });
 
+  it("prefers toolCallId over callId on agent_tool_event payloads", async () => {
+    const parentCall = AssistantContent.toolCall("fc_item_1", "ask_child", {
+      prompt: "inspect",
+    });
+    const parentCallWithCallId = { ...parentCall, callId: "call_provider_1" };
+    const parentModel = new StreamingQueueModel([
+      [
+        {
+          type: "tool_call",
+          toolCall: parentCallWithCallId,
+        },
+        streamFinal([parentCallWithCallId], "tool-calls"),
+      ],
+      successfulTextStream("parent done"),
+    ]);
+    const childModel = new StreamingQueueModel([successfulTextStream("child done")]);
+    const childAgent = new Agent({ id: "child", model: childModel, name: "Child Agent" });
+    const parentAgent = new Agent({
+      id: "parent",
+      model: parentModel,
+      tools: [childAgent.asTool({ name: "ask_child", stream: true, suspension: "reject" })],
+    });
+
+    const events = await collect(parentAgent.stream({ prompt: "delegate" }));
+    const childEvents = events.filter((event) => event.type === "agent_tool_event");
+
+    expect(childEvents.length).toBeGreaterThan(0);
+    for (const event of childEvents) {
+      expect(event.toolCallId).toBe("fc_item_1");
+    }
+  });
+
   it("forwards child tool call deltas automatically", async () => {
     const parentCall = AssistantContent.toolCall("call_child", "ask_child", { prompt: "add" });
     const parentModel = new StreamingQueueModel([

@@ -22,6 +22,7 @@ export async function* streamSessionRunLogs(props: {
   session: StudioSession;
   runId: string;
   startedAt: number;
+  abortSignal?: AbortSignal;
 }): AsyncIterable<AgentRunStreamEvent> {
   yield* emitLog(props.store, runStartedLog(props.session, props.runId));
   yield* emitLog(props.store, memoryLoadedLog(props.session, props.runId));
@@ -39,10 +40,13 @@ export async function* streamSessionRunLogs(props: {
       yield event;
     }
   } catch (error) {
-    yield* emitLog(
-      props.store,
-      runFailedLog(props.session.id, props.runId, error, props.startedAt),
-    );
+    if (props.abortSignal?.aborted !== true) {
+      yield* emitLog(
+        props.store,
+        runFailedLog(props.session.id, props.runId, error, props.startedAt),
+      );
+    }
+
     throw error;
   }
 }

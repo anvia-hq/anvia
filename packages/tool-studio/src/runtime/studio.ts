@@ -601,6 +601,9 @@ function createStudioApp(options: StudioRuntimeOptions): StudioApp {
     const sessionOptions: Parameters<typeof registerSessionRoutes>[1] = {
       agentMap,
       sessionStore: stores.sessions,
+      onDeleteSession: (sessionId) => {
+        continuationRegistry.deleteBySession(sessionId);
+      },
     };
 
     if (stores.traces !== undefined) sessionOptions.traceStore = stores.traces;
@@ -623,6 +626,7 @@ function createStudioApp(options: StudioRuntimeOptions): StudioApp {
 
     closing = true;
     continuationRegistry.clear();
+    observabilityHub.close();
     closeSandboxViews();
     runLifecycle.close();
   };

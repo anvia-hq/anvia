@@ -33,6 +33,7 @@ export { triageFailingRuns } from "./engine/coach.js";
 export { DEFAULT_PROMOTION_POLICY, evaluateCandidateRevision } from "./gate/evaluator.js";
 export {
   canonicalizeToolArgs,
+  createOfflineToolTransform,
   createRecordedToolStubController,
   type RecordedToolStubController,
 } from "./replay/stub-tools.js";
@@ -98,6 +99,7 @@ export type {
   RsiCycleRecord,
   RsiEffectiveLayer,
   RsiEvalGateOptions,
+  RsiEvalIsolationOptions,
   RsiEvalReceipt,
   RsiEvalReplaySummary,
   RsiEvolveOptions,
@@ -108,6 +110,7 @@ export type {
   RsiFeedbackInput,
   RsiGenerateOutcome,
   RsiLockLease,
+  RsiOfflineToolOptions,
   RsiPromotionPolicy,
   RsiReconcileEvaluationsOptions,
   RsiReconcileEvaluationsResult,

@@ -804,6 +804,36 @@ export type RsiPromotionPolicy = {
   readonly includeOptionalMetrics?: boolean | undefined;
 };
 
+/** Options controlling fail-closed offline tool wrapping for workers and static evals. */
+export type RsiOfflineToolOptions = {
+  readonly allowLiveTools?: readonly string[] | undefined;
+  readonly allowProviderTools?: boolean | undefined;
+  readonly bypassApproval?: boolean | undefined;
+  readonly onBlocked?:
+    | ((context: {
+        readonly toolName: string;
+        readonly args: unknown;
+        readonly rawArgs: string;
+      }) => unknown | Promise<unknown>)
+    | undefined;
+};
+
+/** Optional side-effect isolation applied when building agents for static evaluation gates. */
+export type RsiEvalIsolationOptions = {
+  readonly disableMcpServers?: boolean | undefined;
+  readonly disableMemory?: boolean | undefined;
+  /**
+   * When `true`, wraps all tools with `createOfflineToolTransform()` so non-allowlisted tools
+   * can never execute live side effects during static eval runs.
+   */
+  readonly disableLiveTools?: boolean | undefined;
+  readonly allowLiveTools?: readonly string[] | undefined;
+  readonly allowProviderTools?: boolean | undefined;
+  readonly bypassApproval?: boolean | undefined;
+  readonly onBlockedTool?: RsiOfflineToolOptions["onBlocked"];
+  readonly transformTools?: HarnessBuildAgentOverrides["transformTools"];
+};
+
 /** Evaluation gate configuration reusing `@anvia/core/evals`. */
 export type RsiEvalGateOptions<
   Output = string,
@@ -827,6 +857,7 @@ export type RsiEvalGateOptions<
   ) => EvalTarget<EvalInput, EvalActual, EvalExpected>;
   readonly suiteFingerprint?: string | undefined;
   readonly gate?: RsiPromotionPolicy | undefined;
+  readonly isolation?: RsiEvalIsolationOptions | undefined;
   readonly replay?: RsiTraceReplayGateOptions | undefined;
 };
 

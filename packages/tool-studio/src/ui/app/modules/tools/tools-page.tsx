@@ -371,6 +371,7 @@ function ToolListRail(props: {
                           icon={ShieldWarning}
                           size={13}
                           className="shrink-0 text-status-pending-ink"
+                          role="img"
                           aria-label="Approval required"
                         />
                       ) : null}

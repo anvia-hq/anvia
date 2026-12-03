@@ -22,8 +22,8 @@ import {
   DialogTrigger,
 } from "../../components/ui/dialog";
 import { cn } from "../../lib/utils";
+import { shortcutLabel } from "../shared/platform";
 import type { ActivePage, KnowledgeTab } from "../shared/types";
-import { commandPaletteShortcutLabel } from "./command-palette";
 import { NavButton } from "./nav-button";
 import {
   activePageLabel,
@@ -94,7 +94,7 @@ function SearchTrigger(props: { onClick: () => void }) {
       <Search aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 text-left">Search</span>
       <kbd className="font-mono text-[11px] tracking-wide text-muted-foreground/80">
-        {commandPaletteShortcutLabel()}
+        {shortcutLabel("K")}
       </kbd>
     </button>
   );

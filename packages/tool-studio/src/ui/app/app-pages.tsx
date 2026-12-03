@@ -6,6 +6,12 @@ export const AgentsPage = lazy(() =>
   })),
 );
 
+export const HomePage = lazy(() =>
+  import("./modules/home/home-page").then((module) => ({
+    default: module.HomePage,
+  })),
+);
+
 export const KnowledgePage = lazy(() =>
   import("./modules/knowledge/knowledge-page").then((module) => ({
     default: module.KnowledgePage,

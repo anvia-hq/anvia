@@ -1,14 +1,18 @@
-import { Outlet, useParams } from "@tanstack/react-router";
-import { Suspense } from "react";
+import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { Suspense, useEffect, useState } from "react";
 import { DeleteSessionDialog } from "../../app-pages";
 import { Button } from "../../components/ui/button";
 import { useStudioConsole } from "../../studio-console-context";
-import { StudioHeader, StudioSidebar } from "./studio-shell";
+import { buildCommandItems, CommandPalette } from "./command-palette";
+import { navigationGroups, navigationLeaves } from "./navigation-model";
+import { StudioHeader, StudioSidebar, type StudioNavigationProps } from "./studio-shell";
 
 export function StudioConsoleLayout() {
   const studio = useStudioConsole();
+  const navigate = useNavigate();
   const { teamId } = useParams({ strict: false });
-  const navigation = {
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const navigation: StudioNavigationProps = {
     activePage: studio.activePage,
     graphsEnabled: studio.graphsEnabled,
     hasAgents: studio.hasAgents,
@@ -25,24 +29,57 @@ export function StudioConsoleLayout() {
     knowledgeTab: studio.knowledgeTab,
     onNavigate: studio.navigatePage,
     onNavigateKnowledgeTab: studio.navigateKnowledgeTab,
+    onOpenCommandPalette: () => setPaletteOpen(true),
   };
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   let selectedAgentLabel: string;
 
   if (teamId) {
     selectedAgentLabel = teamId;
-  } else if (studio.activePage === "sandboxes") {
-    selectedAgentLabel = "Sandboxes";
   } else {
     selectedAgentLabel = studio.selectedAgent?.name ?? studio.selectedAgent?.id ?? "Agent";
   }
+
+  const commandItems = paletteOpen
+    ? buildCommandItems({
+        leaves: navigationLeaves(navigationGroups(navigation)),
+        agents: studio.agents,
+        teams: studio.teams,
+        sessions: studio.sessions.allSessions,
+        theme: studio.theme,
+        onNavigateLeaf: (leaf) => {
+          if (leaf.knowledgeTab === undefined) studio.navigatePage(leaf.page);
+          else studio.navigateKnowledgeTab(leaf.knowledgeTab);
+        },
+        onChatWithAgent: (agentId) => {
+          if (agentId === studio.selectedAgentId) studio.navigatePage("playground");
+          else studio.selectPlaygroundAgent(agentId);
+        },
+        onOpenTeam: (id) =>
+          void navigate({ to: "/playground/teams/$teamId", params: { teamId: id } }),
+        onOpenSession: (sessionId) => void studio.sessions.loadSession(sessionId),
+        onToggleTheme: studio.toggleTheme,
+      })
+    : [];
 
   return (
     <div className="flex h-[100dvh] min-h-0 overflow-hidden bg-[var(--ops-bg)] text-foreground">
       <StudioSidebar {...navigation} />
 
       <div className="flex min-h-0 min-w-0 flex-1 p-2 lg:pl-0">
-        <main className="grid h-full min-h-0 w-full min-w-0 grid-cols-1 grid-rows-[56px_minmax(0,1fr)] overflow-hidden rounded-2xl border border-border/70 bg-background">
+        <main className="grid h-full min-h-0 w-full min-w-0 grid-cols-1 grid-rows-[48px_minmax(0,1fr)] overflow-hidden rounded-xl border border-border/70 bg-background">
           <StudioHeader
             activePage={studio.activePage}
             knowledgeTab={studio.knowledgeTab}
@@ -50,6 +87,7 @@ export function StudioConsoleLayout() {
             selectedAgentLabel={selectedAgentLabel}
             showNewSession={!teamId}
             sessionsEnabled={studio.sessionsEnabled}
+            studioName={studio.studioName}
             theme={studio.theme}
             onNewSession={() => studio.startNewChat()}
             onToggleTheme={studio.toggleTheme}
@@ -78,6 +116,8 @@ export function StudioConsoleLayout() {
           </div>
         </main>
       </div>
+
+      <CommandPalette items={commandItems} open={paletteOpen} onOpenChange={setPaletteOpen} />
 
       <Suspense fallback={null}>
         <DeleteSessionDialog

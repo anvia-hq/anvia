@@ -40,6 +40,8 @@ export type StudioConsoleContextValue = {
   pipelines: StudioConfig["pipelines"];
   pipelinesEnabled: boolean;
   prompt: string;
+  /** Navigation-leaf keys visited most recently, newest first. */
+  recentPages: string[];
   runState: RunState;
   resolvedTheme: ResolvedStudioTheme;
   sandboxesEnabled: boolean;
@@ -54,6 +56,7 @@ export type StudioConsoleContextValue = {
   sessionsEnabled: boolean;
   status: string;
   statusEnabled: boolean;
+  studioName: string | undefined;
   theme: StudioTheme;
   toolsEnabled: boolean;
   traces: StudioTracesController;

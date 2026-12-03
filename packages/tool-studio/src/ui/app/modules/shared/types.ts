@@ -27,6 +27,7 @@ export type RunState = "idle" | "running" | "suspended";
 export type SessionLoadState = "idle" | "loading";
 export type TraceLoadState = "idle" | "loading";
 export type ActivePage =
+  | "home"
   | "playground"
   | "tracing"
   | "sessions"

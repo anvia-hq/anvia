@@ -1,12 +1,14 @@
 import {
   BookOpen,
-  ChevronRight,
+  ChevronDown,
   ExternalLink,
   Github,
   type Icon,
   Menu,
   Moon,
   Plus,
+  Search,
+  Servers,
   Sun,
 } from "@mynaui/icons-react";
 import { type ReactNode, useState } from "react";
@@ -20,87 +22,32 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../../components/ui/dialog";
-import { knowledgeTabs } from "../knowledge/knowledge-model";
-import { pageTitle } from "../shared/format";
-import { navigationSection } from "../shared/navigation";
+import { cn } from "../../lib/utils";
 import type { ActivePage, KnowledgeTab } from "../shared/types";
-import { type IconName, NavButton } from "./nav-button";
+import { NavButton } from "./nav-button";
+import {
+  activePageLabel,
+  leafIsActive,
+  type NavigationEntry,
+  type NavigationFeatures,
+  type NavigationGroup,
+  type NavigationLeaf,
+  navigationGroups,
+} from "./navigation-model";
 
-const knowledgeNavIcons = {
-  "static-context": "book-open-text",
-  "dynamic-context": "database-lightning",
-  "dynamic-tools": "tools",
-  "retrieval-log": "search-list",
-} as const;
+export const docsUrl = "https://docs.anvia.dev";
+const githubUrl = "https://github.com/anvia-hq/anvia";
 
-export type StudioNavigationProps = {
+export type StudioNavigationProps = NavigationFeatures & {
   activePage: ActivePage;
-  graphsEnabled: boolean;
-  hasAgents: boolean;
-  knowledgeEnabled: boolean;
-  mcpsEnabled: boolean;
-  memoryEnabled: boolean;
-  pipelinesEnabled: boolean;
-  sandboxesEnabled: boolean;
-  sessionsEnabled: boolean;
   status: string;
-  statusEnabled: boolean;
-  toolsEnabled: boolean;
-  tracesEnabled: boolean;
   knowledgeTab: KnowledgeTab;
   onNavigate: (page: ActivePage) => void;
   onNavigateKnowledgeTab: (tab: KnowledgeTab) => void;
+  onOpenCommandPalette?: () => void;
 };
 
-type NavigationItem = {
-  label: string;
-  icon: IconName;
-  page: ActivePage;
-  knowledgeTab?: KnowledgeTab;
-};
-
-function navigationItems(): NavigationItem[] {
-  return [
-    {
-      page: "playground",
-      label: "Chat",
-      icon: "message",
-    },
-    {
-      page: "pipelines",
-      label: "Pipelines",
-      icon: "workflow",
-    },
-    { page: "sessions", label: "Sessions", icon: "list" },
-    { page: "tracing", label: "Traces", icon: "activity" },
-    { page: "agents", label: "Studio", icon: "bot" },
-    { page: "tools", label: "Tools", icon: "wrench" },
-    {
-      page: "sandboxes",
-      label: "Sandboxes",
-      icon: "container",
-    },
-    { page: "mcps", label: "MCPs", icon: "plug" },
-    { page: "graphs", label: "Graphs", icon: "graph" },
-    ...knowledgeTabs.map((tab) => ({
-      page: "knowledge" as const,
-      label: tab.label,
-      icon: knowledgeNavIcons[tab.id],
-      knowledgeTab: tab.id,
-    })),
-    { page: "memory", label: "Memory", icon: "database" },
-    { page: "status", label: "Status", icon: "gauge" },
-  ];
-}
-
-function itemIsActive(item: NavigationItem, props: StudioNavigationProps): boolean {
-  return (
-    item.page === props.activePage &&
-    (item.knowledgeTab === undefined || item.knowledgeTab === props.knowledgeTab)
-  );
-}
-
-function navigateToItem(item: NavigationItem, props: StudioNavigationProps): void {
+function navigateToLeaf(item: NavigationLeaf, props: StudioNavigationProps): void {
   if (item.knowledgeTab === undefined) {
     props.onNavigate(item.page);
   } else {
@@ -109,59 +56,146 @@ function navigateToItem(item: NavigationItem, props: StudioNavigationProps): voi
 }
 
 export function StudioSidebar(props: StudioNavigationProps) {
-  const items = navigationItems();
-  const workspaceItems = items.filter((item) => navigationSection(item.page) === "workspace");
-  const inspectItems = items.filter((item) => navigationSection(item.page) === "inspect");
-
   return (
-    <aside className="hidden h-full w-64 min-h-0 shrink-0 flex-col overflow-hidden text-sidebar-foreground lg:flex">
-      <div className="flex h-14 shrink-0 items-center px-3 pt-2">
+    <aside className="hidden h-full w-60 min-h-0 shrink-0 flex-col overflow-hidden text-sidebar-foreground lg:flex">
+      <div className="grid shrink-0 gap-3 px-3 pb-2 pt-3">
         <button
-          className="flex w-full items-center gap-2.5 rounded-lg px-1 py-1 text-left outline-none transition-colors hover:text-foreground focus-visible:bg-sidebar-accent [&>span:first-child]:size-7 [&>span:first-child]:rounded-md [&_svg]:h-3.5"
+          className="flex h-9 w-full items-center gap-2.5 rounded-lg px-1 text-left outline-none transition-colors hover:text-foreground focus-visible:bg-sidebar-accent [&>span:first-child]:size-7 [&>span:first-child]:rounded-md [&_svg]:h-3.5"
           type="button"
-          aria-label="Open Chat"
+          aria-label="Open Home"
           title="Anvia Studio"
-          onClick={() => props.onNavigate("playground")}
+          onClick={() => props.onNavigate("home")}
         >
           <AnviaLensLogo />
-          <span className="whitespace-nowrap text-base font-semibold tracking-tight text-foreground">
+          <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-foreground">
             Anvia Studio
           </span>
         </button>
+        {props.onOpenCommandPalette ? <SearchTrigger onClick={props.onOpenCommandPalette} /> : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
-        <SidebarSection label="Workspace">
-          {workspaceItems.map((item) => (
-            <NavButton
-              active={itemIsActive(item, props)}
-              icon={item.icon}
-              key={`${item.page}-${item.knowledgeTab ?? "page"}`}
-              label={item.label}
-              onClick={() => navigateToItem(item, props)}
-            />
-          ))}
-        </SidebarSection>
-        <SidebarSection className="mt-5" label="Inspect">
-          {inspectItems.map((item) => (
-            <NavButton
-              active={itemIsActive(item, props)}
-              icon={item.icon}
-              key={`${item.page}-${item.knowledgeTab ?? "page"}`}
-              label={item.label}
-              onClick={() => navigateToItem(item, props)}
-            />
-          ))}
-        </SidebarSection>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-2">
+        <SidebarNavigation {...props} />
       </div>
-      <div className="shrink-0 border-t border-sidebar-border p-2">
-        <SidebarLink
-          href="https://github.com/anvia-hq/anvia"
-          icon={Github}
-          label="Star on GitHub"
-        />
-        <SidebarLink href="https://docs.anvia.dev" icon={BookOpen} label="Documentation" />
+      <div className="grid shrink-0 gap-0.5 border-t border-sidebar-border px-3 py-2">
+        <SidebarLink href={docsUrl} icon={BookOpen} label="Documentation" />
+        <SidebarLink href={githubUrl} icon={Github} label="Star on GitHub" />
       </div>
     </aside>
+  );
+}
+
+function SearchTrigger(props: { onClick: () => void }) {
+  return (
+    <button
+      className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-background/40 px-2.5 text-sm text-muted-foreground outline-none transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:border-ring"
+      type="button"
+      aria-keyshortcuts="Meta+K Control+K"
+      onClick={props.onClick}
+    >
+      <Search aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1 text-left">Search</span>
+      <kbd className="font-mono text-[11px] tracking-wide text-muted-foreground/80">⌘K</kbd>
+    </button>
+  );
+}
+
+/** Shared by the desktop sidebar and the mobile navigation dialog. */
+function SidebarNavigation(props: StudioNavigationProps & { onAfterNavigate?: () => void }) {
+  const groups = navigationGroups(props);
+  const navigate = (item: NavigationLeaf) => {
+    navigateToLeaf(item, props);
+    props.onAfterNavigate?.();
+  };
+
+  return (
+    <div className="grid gap-5">
+      {groups.map((group) => (
+        <SidebarGroup group={group} key={group.key}>
+          {group.entries.map((entry) => (
+            <SidebarEntry entry={entry} key={entry.key} navigation={props} onNavigate={navigate} />
+          ))}
+        </SidebarGroup>
+      ))}
+    </div>
+  );
+}
+
+function SidebarGroup(props: { group: NavigationGroup; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+
+  if (props.group.label === undefined) {
+    return (
+      <nav aria-label="Main" className="grid gap-0.5">
+        {props.children}
+      </nav>
+    );
+  }
+
+  return (
+    <nav aria-label={props.group.label} className="grid gap-1">
+      <button
+        className="flex h-7 w-full cursor-pointer items-center justify-between rounded-md px-2.5 text-left text-sm text-foreground/85 outline-none transition-colors hover:text-foreground focus-visible:bg-sidebar-accent"
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {props.group.label}
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 text-muted-foreground transition-transform",
+            open ? "rotate-180" : "rotate-0",
+          )}
+        />
+      </button>
+      {open ? <div className="grid gap-0.5">{props.children}</div> : null}
+    </nav>
+  );
+}
+
+function SidebarEntry(props: {
+  entry: NavigationEntry;
+  navigation: StudioNavigationProps;
+  onNavigate: (item: NavigationLeaf) => void;
+}) {
+  const { entry, navigation } = props;
+  const branchActive = entry.kind === "branch" && entry.page === navigation.activePage;
+  const [expanded, setExpanded] = useState(branchActive);
+
+  if (entry.kind === "page") {
+    return (
+      <NavButton
+        active={leafIsActive(entry, navigation.activePage, navigation.knowledgeTab)}
+        icon={entry.icon}
+        label={entry.label}
+        onClick={() => props.onNavigate(entry)}
+      />
+    );
+  }
+
+  const open = expanded || branchActive;
+  return (
+    <>
+      <NavButton
+        active={branchActive && !open}
+        expanded={open}
+        icon={entry.icon}
+        label={entry.label}
+        onClick={() => setExpanded(!open)}
+      />
+      {open
+        ? entry.children.map((child) => (
+            <NavButton
+              active={leafIsActive(child, navigation.activePage, navigation.knowledgeTab)}
+              icon={child.icon}
+              key={child.key}
+              label={child.label}
+              nested
+              onClick={() => props.onNavigate(child)}
+            />
+          ))
+        : null}
+    </>
   );
 }
 
@@ -172,43 +206,39 @@ export function StudioHeader(props: {
   navigation: StudioNavigationProps;
   selectedAgentLabel: string;
   sessionsEnabled: boolean;
+  studioName?: string | undefined;
   theme: StudioTheme;
   onNewSession: () => void;
   onToggleTheme: () => void;
 }) {
-  const section = navigationSection(props.activePage);
-  let pageLabel: string;
-
-  if (props.activePage === "playground") {
-    pageLabel = "Chat";
-  } else if (props.activePage === "knowledge") {
-    pageLabel = knowledgeTabs.find((tab) => tab.id === props.knowledgeTab)?.label ?? "Knowledge";
-  } else {
-    pageLabel = pageTitle(props.activePage, undefined);
-  }
-
+  const pageLabel = activePageLabel(props.activePage, props.knowledgeTab);
   const nextTheme = props.theme === "light" ? "dark" : "light";
   const themeLabel = `Theme: ${props.theme}. Switch to ${nextTheme} theme`;
   const ThemeIcon = props.theme === "light" ? Sun : Moon;
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-background px-3 sm:px-4">
       <StudioMobileNavigation {...props.navigation} />
-      <nav className="flex min-w-0 flex-1 items-center gap-1.5" aria-label="Breadcrumb">
-        <span className="hidden text-sm text-muted-foreground sm:inline">
-          {section === "workspace" ? "Workspace" : "Inspect"}
-        </span>
-        <ChevronRight
-          aria-hidden="true"
-          className="hidden size-3.5 shrink-0 text-muted-foreground/60 sm:block"
-        />
-        <h1 className="truncate text-sm font-semibold tracking-tight">{pageLabel}</h1>
+      <nav className="flex min-w-0 flex-1 items-center gap-2" aria-label="Breadcrumb">
+        <button
+          className="hidden min-w-0 shrink items-center gap-2 rounded-md px-1 py-1 text-sm text-foreground outline-none transition-colors hover:text-foreground focus-visible:bg-accent sm:flex"
+          type="button"
+          onClick={() => props.navigation.onNavigate("home")}
+        >
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground">
+            <Servers aria-hidden="true" className="size-3.5" />
+          </span>
+          <span className="truncate">{props.studioName ?? "Anvia Studio"}</span>
+        </button>
+        {props.activePage === "home" ? null : (
+          <>
+            <BreadcrumbSeparator className="hidden sm:block" />
+            <h1 className="m-0 truncate text-sm font-medium tracking-tight">{pageLabel}</h1>
+          </>
+        )}
         {props.activePage === "playground" ? (
           <>
-            <ChevronRight
-              aria-hidden="true"
-              className="size-3.5 shrink-0 text-muted-foreground/60"
-            />
+            <BreadcrumbSeparator />
             <span className="truncate text-sm text-muted-foreground">
               {props.selectedAgentLabel}
             </span>
@@ -216,6 +246,12 @@ export function StudioHeader(props: {
         ) : null}
       </nav>
       <div className="flex shrink-0 items-center gap-1.5">
+        <Button asChild className="max-sm:hidden" look="mono" size="sm" variant="outline">
+          <a href={docsUrl} rel="noreferrer" target="_blank">
+            <BookOpen aria-hidden="true" />
+            Docs
+          </a>
+        </Button>
         <Button
           aria-label={themeLabel}
           title={themeLabel}
@@ -226,26 +262,33 @@ export function StudioHeader(props: {
         >
           <ThemeIcon aria-hidden="true" className="size-4" />
         </Button>
-        {props.showNewSession !== false && (
-          <Button type="button" disabled={!props.sessionsEnabled} onClick={props.onNewSession}>
-            <Plus aria-hidden="true" className="size-4" />
+        {props.showNewSession !== false && props.activePage === "playground" ? (
+          <Button
+            type="button"
+            look="mono"
+            size="sm"
+            disabled={!props.sessionsEnabled}
+            onClick={props.onNewSession}
+          >
+            <Plus aria-hidden="true" />
             New session
           </Button>
-        )}
+        ) : null}
       </div>
     </header>
   );
 }
 
+function BreadcrumbSeparator(props: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cn("shrink-0 text-muted-foreground/50", props.className)}>
+      /
+    </span>
+  );
+}
+
 function StudioMobileNavigation(props: StudioNavigationProps) {
   const [open, setOpen] = useState(false);
-  const items = navigationItems();
-  const workspaceItems = items.filter((item) => navigationSection(item.page) === "workspace");
-  const inspectItems = items.filter((item) => navigationSection(item.page) === "inspect");
-  const navigate = (item: NavigationItem) => {
-    navigateToItem(item, props);
-    setOpen(false);
-  };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -260,54 +303,21 @@ function StudioMobileNavigation(props: StudioNavigationProps) {
           <Menu aria-hidden="true" className="size-4" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-32px)] gap-0 overflow-y-auto p-0 lg:hidden">
+      <DialogContent className="max-h-[calc(100dvh-32px)] gap-0 overflow-y-auto p-3 lg:hidden">
         <DialogTitle className="sr-only">Studio navigation</DialogTitle>
         <DialogDescription className="sr-only">
           Navigate between Studio workspace and inspection pages.
         </DialogDescription>
-        <nav className="grid gap-1 p-2" aria-label="Workspace">
-          {workspaceItems.map((item) => (
-            <NavButton
-              active={itemIsActive(item, props)}
-              icon={item.icon}
-              key={`${item.page}-${item.knowledgeTab ?? "page"}`}
-              label={item.label}
-              onClick={() => navigate(item)}
-            />
-          ))}
-        </nav>
-        <hr className="border-sidebar-border" />
-        <nav className="grid gap-1 p-2" aria-label="Inspect">
-          {inspectItems.map((item) => (
-            <NavButton
-              active={itemIsActive(item, props)}
-              icon={item.icon}
-              key={`${item.page}-${item.knowledgeTab ?? "page"}`}
-              label={item.label}
-              onClick={() => navigate(item)}
-            />
-          ))}
-        </nav>
+        <SidebarNavigation {...props} onAfterNavigate={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
-  );
-}
-
-function SidebarSection(props: { label: string; className?: string; children: ReactNode }) {
-  return (
-    <nav className={props.className} aria-label={props.label}>
-      <p className="mb-1.5 px-2.5 text-xs font-medium uppercase tracking-wider text-muted-foreground/70">
-        {props.label}
-      </p>
-      <div className="grid gap-0.5">{props.children}</div>
-    </nav>
   );
 }
 
 function SidebarLink(props: { href: string; label: string; icon: Icon }) {
   return (
     <a
-      className="group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-base text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+      className="group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
       href={props.href}
       target="_blank"
       rel="noreferrer"

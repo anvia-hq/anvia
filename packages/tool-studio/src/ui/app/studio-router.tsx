@@ -2,6 +2,7 @@ import { TeamPlaygroundRoute } from "./routes/team-playground-route";
 import { createRootRoute, createRoute, createRouter, Navigate } from "@tanstack/react-router";
 import { StudioConsoleLayout } from "./modules/shell/studio-console-layout";
 import { AgentsRoute } from "./routes/agents-route";
+import { HomeRoute } from "./routes/home-route";
 import { KnowledgeRoute } from "./routes/knowledge-route";
 import { GraphsRoute } from "./routes/graphs-route";
 import { McpsRoute } from "./routes/mcps-route";
@@ -22,6 +23,12 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   component: () => <Navigate to="/playground" replace />,
+});
+
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "home",
+  component: HomeRoute,
 });
 
 const playgroundRoute = createRoute({
@@ -134,6 +141,7 @@ const statusRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  homeRoute,
   playgroundRoute,
   playgroundSessionRoute,
   teamPlaygroundRoute,

@@ -62,6 +62,7 @@ export function registerStudioUi(app: Hono, options: ResolvedStudioUiOptions): v
   };
 
   app.get(options.path, (c) => redirectWithQuery(c, studioUiEntryPath(options)));
+  app.get(`${options.path}/home`, (c) => redirectWithQuery(c, "/home"));
   app.get(`${options.path}/playground`, (c) => redirectWithQuery(c, "/playground"));
   app.get(`${options.path}/playground/:sessionId`, (c) =>
     redirectWithQuery(c, `/playground/${encodeURIComponent(c.req.param("sessionId"))}`),
@@ -94,6 +95,7 @@ export function registerStudioUi(app: Hono, options: ResolvedStudioUiOptions): v
   );
 
   if (options.rootRoutes) {
+    app.get("/home", shellWhenHtml(renderShell));
     app.get("/playground", async (c) => c.html(await renderShell()));
     app.get("/playground/:sessionId", async (c) => c.html(await renderShell()));
     app.get("/playground/teams/:teamId", async (c) => c.html(await renderShell()));

@@ -32,6 +32,7 @@ import {
 import { usePlaygroundRun } from "./modules/playground/use-playground-run";
 import { usePlaygroundTranscript } from "./modules/playground/use-playground-transcript";
 import { useStudioSessions } from "./modules/sessions/use-studio-sessions";
+import { useRecentPages } from "./modules/shell/recent-pages";
 import { errorMessage } from "./modules/shared/format";
 import { requestJson } from "./modules/shared/request";
 import {
@@ -55,6 +56,8 @@ export function StudioConsole() {
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const [activePage, setActivePage] = useState<ActivePage>("playground");
+  /** False until a route mounts; the initial `activePage` is a placeholder, not a visit. */
+  const [routeActivated, setRouteActivated] = useState(false);
   const { theme, resolvedTheme, toggleTheme } = useStudioTheme();
   const [knowledgeTab, setKnowledgeTab] = useState<KnowledgeTab>("static-context");
   const [deleteCandidate, setDeleteCandidate] = useState<StudioSessionSummary | undefined>();
@@ -145,6 +148,13 @@ export function StudioConsole() {
   const pipelines = config?.pipelines ?? [];
   const graphs = config?.graphs ?? [];
   const hasAgents = agents.length > 0;
+  let recentPageKey: string | undefined;
+
+  if (routeActivated) {
+    recentPageKey = activePage === "knowledge" ? `knowledge:${knowledgeTab}` : activePage;
+  }
+
+  const recentPages = useRecentPages(recentPageKey);
   useEffect(() => {
     if (!sandboxesEnabled) {
       setSandboxes([]);
@@ -461,6 +471,7 @@ export function StudioConsole() {
   const activateRoute = useCallback(
     (page: ActivePage) => {
       setActivePage(page);
+      setRouteActivated(true);
 
       if (page !== "tracing") {
         traces.clearTraceSelection({ cancelPending: true });
@@ -493,6 +504,7 @@ export function StudioConsole() {
     pipelines,
     pipelinesEnabled,
     prompt,
+    recentPages,
     runState,
     resolvedTheme,
     sandboxesEnabled,
@@ -507,6 +519,7 @@ export function StudioConsole() {
     sessionsEnabled,
     status,
     statusEnabled,
+    studioName: config?.name,
     theme,
     toolsEnabled,
     traces,

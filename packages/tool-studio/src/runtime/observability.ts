@@ -21,8 +21,13 @@ const observedStoreTargets = new WeakMap<object, object>();
 
 export class StudioObservabilityHub {
   private readonly subscriptions = new Set<ObservabilitySubscription>();
+  private closed = false;
 
   emit(event: StudioObservabilityEvent): void {
+    if (this.closed) {
+      return;
+    }
+
     for (const subscription of this.subscriptions) {
       subscription.push(event);
     }
@@ -32,6 +37,12 @@ export class StudioObservabilityHub {
     options: { types?: Set<StudioObservabilityEventType> } = {},
   ): ObservabilitySubscription {
     const subscription = createSubscription(options.types);
+
+    if (this.closed) {
+      subscription.close();
+      return subscription;
+    }
+
     this.subscriptions.add(subscription);
     return {
       close: () => {
@@ -41,6 +52,18 @@ export class StudioObservabilityHub {
       next: subscription.next,
       push: subscription.push,
     };
+  }
+
+  close(): void {
+    if (this.closed) {
+      return;
+    }
+
+    this.closed = true;
+    for (const subscription of this.subscriptions) {
+      subscription.close();
+    }
+    this.subscriptions.clear();
   }
 }
 
@@ -74,25 +97,50 @@ export function registerObservabilityRoutes(app: Hono, hub: StudioObservabilityH
       );
     }
 
-    return streamStudioJsonl(observabilityEvents(hub, types));
+    return streamStudioJsonl(observabilityEvents(hub, types, c.req.raw.signal));
   });
 }
 
 function observabilityEvents(
   hub: StudioObservabilityHub,
   types: Set<StudioObservabilityEventType> | undefined,
+  signal?: AbortSignal,
 ): AsyncIterable<StudioObservabilityEvent> {
   const options: { types?: Set<StudioObservabilityEventType> } = {};
 
   if (types !== undefined) options.types = types;
 
   const subscription = hub.subscribe(options);
+  const cleanupAbort = () => {
+    signal?.removeEventListener("abort", onAbort);
+  };
+  const onAbort = () => {
+    cleanupAbort();
+    subscription.close();
+  };
+
+  if (signal !== undefined) {
+    if (signal.aborted) {
+      subscription.close();
+    } else {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  }
 
   return {
     [Symbol.asyncIterator]() {
       return {
-        next: () => subscription.next(),
+        next: async () => {
+          const result = await subscription.next();
+
+          if (result.done === true) {
+            cleanupAbort();
+          }
+
+          return result;
+        },
         async return() {
+          cleanupAbort();
           subscription.close();
           return { done: true, value: undefined };
         },
@@ -111,6 +159,7 @@ function createSubscription(
   return {
     close() {
       closed = true;
+      values.length = 0;
       for (const resolve of resolvers.splice(0)) {
         resolve({ done: true, value: undefined });
       }
@@ -224,9 +273,9 @@ export function rawObservedStore<T extends object>(store: T): T {
 function boundProperty<T extends object>(
   target: T,
   property: string | symbol,
-  receiver: unknown,
+  _receiver: unknown,
 ): unknown {
-  const value = Reflect.get(target, property, receiver);
+  const value = Reflect.get(target, property, target);
   return typeof value === "function" ? value.bind(target) : value;
 }
 

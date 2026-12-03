@@ -1,10 +1,10 @@
 import type { JsonObject } from "@anvia/core/completion";
 import type { Context, Hono } from "hono";
 import type { StudioAgent, StudioSessionStore, StudioTraceStore } from "../types";
-import { errorResponse, unsupportedCapability } from "./http";
+import { errorResponse, parseJsonBody, unsupportedCapability } from "./http";
 import { optionalQueryString, parseAfter, parseLimit } from "./query";
 import { appendSessionLog, sessionCreatedLog } from "./session-logs";
-import { isJsonObject, isObject } from "./type-guards";
+import { isJsonObject } from "./type-guards";
 
 export function registerSessionRoutes(
   app: Hono,
@@ -12,6 +12,7 @@ export function registerSessionRoutes(
     agentMap: Map<string, StudioAgent>;
     sessionStore: StudioSessionStore;
     traceStore?: StudioTraceStore;
+    onDeleteSession?: (sessionId: string) => void;
   },
 ): void {
   app.get("/sessions", async (c) => {
@@ -127,12 +128,14 @@ export function registerSessionRoutes(
       );
     }
 
-    const deleted = await props.sessionStore.deleteSession(c.req.param("sessionId"));
+    const sessionId = c.req.param("sessionId");
+    const deleted = await props.sessionStore.deleteSession(sessionId);
 
     if (!deleted) {
       return errorResponse(c, 404, "not_found", "Session not found");
     }
 
+    props.onDeleteSession?.(sessionId);
     return c.body(null, 204);
   });
 
@@ -167,44 +170,37 @@ async function parseCreateSessionRequest(c: Context): Promise<
     }
   | { error: Response }
 > {
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return { error: errorResponse(c, 400, "bad_request", "Request body must be JSON") };
-  }
+  return parseJsonBody(c, (body) => {
+    const record = body as Record<string, unknown>;
 
-  if (!isObject(body)) {
-    return { error: errorResponse(c, 400, "bad_request", "Request body must be an object") };
-  }
-
-  if (typeof body.agentId !== "string" || body.agentId.trim().length === 0) {
-    return { error: errorResponse(c, 400, "bad_request", "agentId must be a string") };
-  }
-
-  const request: { agentId: string; title?: string; metadata?: JsonObject } = {
-    agentId: body.agentId.trim(),
-  };
-
-  if ("title" in body) {
-    if (typeof body.title !== "string") {
-      return { error: errorResponse(c, 400, "bad_request", "title must be a string") };
+    if (typeof record.agentId !== "string" || record.agentId.trim().length === 0) {
+      return { error: errorResponse(c, 400, "bad_request", "agentId must be a string") };
     }
 
-    const title = body.title.trim();
+    const request: { agentId: string; title?: string; metadata?: JsonObject } = {
+      agentId: record.agentId.trim(),
+    };
 
-    if (title.length > 0) {
-      request.title = title;
+    if ("title" in record) {
+      if (typeof record.title !== "string") {
+        return { error: errorResponse(c, 400, "bad_request", "title must be a string") };
+      }
+
+      const title = record.title.trim();
+
+      if (title.length > 0) {
+        request.title = title;
+      }
     }
-  }
 
-  if ("metadata" in body) {
-    if (!isJsonObject(body.metadata)) {
-      return { error: errorResponse(c, 400, "bad_request", "metadata must be an object") };
+    if ("metadata" in record) {
+      if (!isJsonObject(record.metadata)) {
+        return { error: errorResponse(c, 400, "bad_request", "metadata must be an object") };
+      }
+
+      request.metadata = record.metadata;
     }
 
-    request.metadata = body.metadata;
-  }
-
-  return request;
+    return request;
+  });
 }

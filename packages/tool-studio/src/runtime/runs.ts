@@ -67,10 +67,8 @@ export class AsyncEventQueue<T> {
   }
 
   next(): Promise<IteratorResult<T>> {
-    const value = this.values.shift();
-
-    if (value !== undefined) {
-      return Promise.resolve({ done: false, value });
+    if (this.values.length > 0) {
+      return Promise.resolve({ done: false, value: this.values.shift() as T });
     }
 
     if (this.closed) {
@@ -84,11 +82,15 @@ export class AsyncEventQueue<T> {
 export function streamAgentRunEvents(
   _c: Context,
   events: AsyncIterable<AgentRunStreamEvent>,
-  options: { runId: string; onCancel?: () => void | Promise<void> },
+  options: {
+    runId: string;
+    onAbort?: () => void;
+    onCancel?: () => void | Promise<void>;
+  },
 ): Response {
   return streamStudioClient({
     events: customAgentEventsToClientStream<AgentRunStreamEvent>({
-      events: withAgentRunCancellation(events, options.onCancel),
+      events: withAgentRunCancellation(events, options.onAbort, options.onCancel),
       runId: options.runId,
       mapCustomEvent: studioEventToClientEvent,
     }),
@@ -133,6 +135,7 @@ function studioEventToClientEvent(
 
 function withAgentRunCancellation(
   events: AsyncIterable<AgentRunStreamEvent>,
+  onAbort: (() => void) | undefined,
   onCancel: (() => void | Promise<void>) | undefined,
 ): AsyncIterable<AgentRunStreamEvent> {
   const iterator = events[Symbol.asyncIterator]();
@@ -187,6 +190,11 @@ function withAgentRunCancellation(
           }
 
           done = true;
+
+          if (!terminal) {
+            onAbort?.();
+          }
+
           let closeError: unknown;
           const closePromise = iterator.return?.().catch((error: unknown) => {
             closeError = error;
@@ -241,11 +249,21 @@ export function createPersistedStreamingSessionTranscript(props: {
   startedAt: number;
   persistGeneratedMessages?: boolean;
   generatedMessagesStartIndex?: 0 | 1;
+  memoryMetadata?: JsonObject;
+  abortSignal?: AbortSignal;
+  onAbortedCancel?: () => Promise<void>;
+  isResumed?: boolean;
+  sourceRunId?: string;
+  sourceTranscript?: StudioTranscriptEntry[];
 }): {
   events: AsyncIterable<AgentRunStreamEvent>;
-  cancel: () => Promise<void>;
+  cancel: () => Promise<boolean>;
+  transcriptSnapshot: () => StudioTranscriptEntry[];
 } {
-  const transcript: StudioTranscriptEntry[] = [messageToTranscriptEntry(props.message, 0)];
+  const transcript: StudioTranscriptEntry[] =
+    props.isResumed === true ? [] : [messageToTranscriptEntry(props.message, 0)];
+  const sourceTranscript =
+    props.sourceTranscript !== undefined ? structuredClone(props.sourceTranscript) : undefined;
   const title = optionalTitle(props.message);
   let status: "running" | "success" | "suspended" | "error" | "cancelled" = "running";
   let saveTail: Promise<void> = Promise.resolve();
@@ -254,8 +272,9 @@ export function createPersistedStreamingSessionTranscript(props: {
   const saveTranscript = (
     input: Parameters<typeof props.store.saveSessionRunTranscript>[0],
   ): Promise<void> => {
+    const snapshotInput = { ...input, transcript: structuredClone(input.transcript) };
     const operation = saveTail.then(async () => {
-      const nextSession = await props.store.saveSessionRunTranscript(input);
+      const nextSession = await props.store.saveSessionRunTranscript(snapshotInput);
 
       if (nextSession === undefined) {
         throw new Error("Session not found");
@@ -263,6 +282,24 @@ export function createPersistedStreamingSessionTranscript(props: {
     });
     saveTail = operation.catch(() => undefined);
     return operation;
+  };
+
+  const cancel = async (): Promise<boolean> => {
+    if (status !== "running") {
+      return false;
+    }
+
+    status = "cancelled";
+    cancelPendingTranscriptInputs(transcript, new Date().toISOString());
+    assignTranscriptRunDuration(transcript, Date.now() - props.startedAt);
+    await saveTranscript({
+      id: props.session.id,
+      runId: props.runId,
+      ...title,
+      transcript,
+      status: "cancelled",
+    });
+    return true;
   };
 
   const events = (async function* (): AsyncIterable<AgentRunStreamEvent> {
@@ -284,7 +321,18 @@ export function createPersistedStreamingSessionTranscript(props: {
           return;
         }
 
-        acceptTranscriptStreamEvent(transcript, event);
+        const updatedSource = acceptResumedSourceEvent(sourceTranscript, transcript, event);
+
+        if (updatedSource && sourceTranscript !== undefined && props.sourceRunId !== undefined) {
+          await saveTranscript({
+            id: props.session.id,
+            runId: props.sourceRunId,
+            transcript: sourceTranscript,
+            status: "success",
+          });
+        } else {
+          acceptTranscriptStreamEvent(transcript, event);
+        }
 
         if (isTerminalAgentEvent(event)) {
           assignTranscriptRunDuration(transcript, Date.now() - props.startedAt);
@@ -298,6 +346,10 @@ export function createPersistedStreamingSessionTranscript(props: {
           eventStatus = "success";
         } else if (event.type === "error") {
           eventStatus = "error";
+        }
+
+        if (eventStatus !== "running") {
+          status = eventStatus;
         }
 
         const saveInput: Parameters<typeof props.store.saveSessionRunTranscript>[0] = {
@@ -317,8 +369,12 @@ export function createPersistedStreamingSessionTranscript(props: {
             : [];
 
         if (props.persistGeneratedMessages === true && generatedMessages.length > 0) {
+          const scope =
+            props.memoryMetadata !== undefined
+              ? { sessionId: props.session.id, metadata: props.memoryMetadata }
+              : { sessionId: props.session.id };
           await props.store.append({
-            scope: { sessionId: props.session.id },
+            scope,
             runId: props.runId,
             turn: 1,
             messages: generatedMessages,
@@ -329,11 +385,19 @@ export function createPersistedStreamingSessionTranscript(props: {
           return;
         }
 
-        status = eventStatus;
-
         yield event;
       }
     } catch (error) {
+      if (props.abortSignal?.aborted === true) {
+        const transitioned = await cancel();
+
+        if (transitioned) {
+          await props.onAbortedCancel?.();
+        }
+
+        throw error;
+      }
+
       if (status !== "running") {
         throw error;
       }
@@ -355,23 +419,56 @@ export function createPersistedStreamingSessionTranscript(props: {
 
   return {
     events,
-    async cancel() {
-      if (status !== "running") {
-        return;
-      }
-
-      status = "cancelled";
-      cancelPendingTranscriptInputs(transcript, new Date().toISOString());
-      assignTranscriptRunDuration(transcript, Date.now() - props.startedAt);
-      await saveTranscript({
-        id: props.session.id,
-        runId: props.runId,
-        ...title,
-        transcript,
-        status: "cancelled",
-      });
-    },
+    cancel,
+    transcriptSnapshot: () => structuredClone(transcript),
   };
+}
+
+function acceptResumedSourceEvent(
+  sourceTranscript: StudioTranscriptEntry[] | undefined,
+  currentTranscript: StudioTranscriptEntry[],
+  event: AgentRunStreamEvent,
+): boolean {
+  if (sourceTranscript === undefined) {
+    return false;
+  }
+
+  if (event.type === "interaction_response") {
+    const response = event.response;
+    const callId = response.callId ?? response.toolCallId;
+
+    if (findTranscriptToolEntry(currentTranscript, response.toolName, callId) !== undefined) {
+      return false;
+    }
+
+    const matched = findTranscriptToolEntry(sourceTranscript, response.toolName, callId);
+
+    if (matched === undefined) {
+      return false;
+    }
+
+    acceptTranscriptStreamEvent(sourceTranscript, event);
+    return true;
+  }
+
+  if (event.type === "tool_result") {
+    const callId = event.callId ?? event.toolCallId;
+
+    if (findTranscriptToolEntry(currentTranscript, event.toolName, callId) !== undefined) {
+      return false;
+    }
+
+    const matched = findTranscriptToolEntry(sourceTranscript, event.toolName, callId);
+
+    if (matched === undefined) {
+      return false;
+    }
+
+    acceptTranscriptStreamEvent(sourceTranscript, event);
+    return true;
+  }
+
+  return false;
 }
 
 export function assignTranscriptRunDuration(
@@ -451,7 +548,8 @@ function acceptTranscriptStreamEvent(
   }
 
   if (event.type === "tool_result") {
-    const matched = findTranscriptToolEntry(transcript, event.toolName, event.toolCallId);
+    const callId = event.callId ?? event.toolCallId;
+    const matched = findTranscriptToolEntry(transcript, event.toolName, callId);
 
     if (matched === undefined) {
       const entry: Extract<StudioTranscriptEntry, { kind: "tool" }> = {
@@ -460,7 +558,7 @@ function acceptTranscriptStreamEvent(
         toolName: event.toolName,
       };
 
-      if (event.toolCallId !== undefined) entry.callId = event.toolCallId;
+      if (callId !== undefined) entry.callId = callId;
 
       if (event.args !== undefined) entry.args = event.args;
 
@@ -628,6 +726,10 @@ function appendChildAgentTranscriptEvent(
       if (childEvent.result !== undefined) {
         matched.result = childEvent.result;
       }
+
+      if (childEvent.structuredResult !== undefined) {
+        matched.structuredResult = childEvent.structuredResult;
+      }
     }
   }
 
@@ -688,7 +790,9 @@ function childAgentTranscriptEvent(
 
     if (event.agentName !== undefined) entry.agentName = event.agentName;
 
-    if (child.toolCallId !== undefined) entry.callId = child.toolCallId;
+    const childCallId = child.callId ?? child.toolCallId;
+
+    if (childCallId !== undefined) entry.callId = childCallId;
 
     if (child.args !== undefined) entry.args = child.args;
 

@@ -34,7 +34,7 @@ import {
 } from "./models";
 import { rawObservedStore } from "./observability";
 import type { ResolvedStores } from "./options";
-import type { StudioRunLease, StudioRunLifecycle } from "./run-lifecycle";
+import type { StudioRunLifecycle } from "./run-lifecycle";
 import {
   assignTranscriptRunDuration,
   createPersistedStreamingSessionTranscript,
@@ -63,6 +63,7 @@ type AgentRunRouteProps = {
   modelRegistry: ReturnType<typeof createStudioModelRegistry>;
   continuationRegistry: StudioContinuationRegistry<PreparedAgentRun>;
   runLifecycle: StudioRunLifecycle;
+  activeSessionRuns?: Set<string>;
 };
 
 type SelectedModel = ReturnType<typeof resolveStudioModel>;
@@ -88,46 +89,73 @@ export type PreparedAgentRun = {
   session: StudioSession | undefined;
   sessionStore: StudioSessionStore | undefined;
   shouldPersistSessionMessages: boolean;
+  isResumed?: boolean;
+  sourceRunId?: string;
+  getSuspendedTranscript?: () => import("../types").StudioTranscriptEntry[] | undefined;
 };
 
 export function registerAgentRunRoute(app: Hono, props: AgentRunRouteProps): void {
-  app.post("/agents/:agentId/runs", (c) => handleAgentRun(c, props));
+  const activeSessionRuns = props.activeSessionRuns ?? new Set<string>();
+  const routeProps = { ...props, activeSessionRuns };
+  app.post("/agents/:agentId/runs", (c) => handleAgentRun(c, routeProps));
 }
 
-async function handleAgentRun(c: Context, props: AgentRunRouteProps): Promise<Response> {
+async function handleAgentRun(
+  c: Context,
+  props: AgentRunRouteProps & { activeSessionRuns: Set<string> },
+): Promise<Response> {
   const lease = props.runLifecycle.start(c.req.raw.signal);
 
   if (lease === undefined) {
     return errorResponse(c, 503, "service_unavailable", "Anvia Studio is shutting down");
   }
 
+  let lockedSessionId: string | undefined;
+  const releaseResources = () => {
+    if (lockedSessionId !== undefined) {
+      props.activeSessionRuns.delete(lockedSessionId);
+      lockedSessionId = undefined;
+    }
+
+    lease.finish();
+  };
+
   try {
-    const prepared = await prepareAgentRun(c, props, lease.abortSignal);
+    const prepared = await prepareAgentRun(c, props, lease.abortSignal, (sessionId) => {
+      if (props.activeSessionRuns.has(sessionId)) {
+        return false;
+      }
+
+      props.activeSessionRuns.add(sessionId);
+      lockedSessionId = sessionId;
+      return true;
+    });
 
     if (prepared instanceof Response) {
-      lease.finish();
+      releaseResources();
       return prepared;
     }
 
     if (prepared.body.stream === true) {
-      return handleStreamingAgentRun(c, prepared, props, lease);
+      return handleStreamingAgentRun(c, prepared, props, releaseResources);
     }
 
     try {
       return await handleBufferedAgentRun(c, prepared, props);
     } finally {
-      lease.finish();
+      releaseResources();
     }
   } catch (error) {
-    lease.finish();
+    releaseResources();
     throw error;
   }
 }
 
 async function prepareAgentRun(
   c: Context,
-  props: AgentRunRouteProps,
+  props: AgentRunRouteProps & { activeSessionRuns: Set<string> },
   abortSignal: AbortSignal,
+  acquireSessionLock: (sessionId: string) => boolean,
 ): Promise<PreparedAgentRun | Response> {
   const agentId = c.req.param("agentId") as string;
   const agent = props.agentMap.get(agentId);
@@ -143,6 +171,34 @@ async function prepareAgentRun(
   }
 
   if (body.type === "interaction_response") {
+    const peeked = props.continuationRegistry.peek(body.interactionId, agentId);
+
+    if (peeked.status === "missing") {
+      return errorResponse(c, 404, "not_found", "Interaction continuation is unavailable");
+    }
+
+    if (peeked.status === "claimed") {
+      return errorResponse(c, 409, "conflict", "Interaction response was already claimed");
+    }
+
+    const peekedSession = peeked.registration.context.session;
+    const peekedStore = peeked.registration.context.sessionStore;
+
+    if (peekedSession !== undefined) {
+      if (peekedStore !== undefined) {
+        const currentSession = await peekedStore.getSession(peekedSession.id);
+
+        if (currentSession === undefined) {
+          props.continuationRegistry.deleteBySession(peekedSession.id);
+          return errorResponse(c, 404, "not_found", "Session not found");
+        }
+      }
+
+      if (!acquireSessionLock(peekedSession.id)) {
+        return errorResponse(c, 409, "conflict", "Session already has an active run");
+      }
+    }
+
     const registration = props.continuationRegistry.take(
       body.interactionId,
       agentId,
@@ -189,7 +245,7 @@ async function prepareAgentRun(
           ...options,
         }),
     };
-    return {
+    const resumedRun: PreparedAgentRun = {
       ...source,
       body: resumedBody,
       execution,
@@ -200,7 +256,19 @@ async function prepareAgentRun(
       runStartedAt: Date.now(),
       generatedMessagesStartIndex: 0,
       shouldPersistSessionMessages: source.shouldPersistSessionMessages,
+      isResumed: true,
+      sourceRunId: source.runId,
     };
+
+    if (source.getSuspendedTranscript !== undefined) {
+      resumedRun.getSuspendedTranscript = source.getSuspendedTranscript;
+    }
+
+    return resumedRun;
+  }
+
+  if (body.sessionId !== undefined && !acquireSessionLock(body.sessionId)) {
+    return errorResponse(c, 409, "conflict", "Session already has an active run");
   }
 
   const session = await resolveRunSession(c, body, agentId, props.stores);
@@ -530,69 +598,133 @@ function handleStreamingAgentRun(
   c: Context,
   run: PreparedAgentRun,
   props: AgentRunRouteProps,
-  lease: StudioRunLease,
+  onFinish: () => void,
 ): Response {
-  const streamOptions = withInternalAgentRunOptions({ ...run.options }, { runId: run.runId });
+  const streamAbort = new AbortController();
+  const combinedAbortSignal =
+    run.options.abortSignal !== undefined
+      ? AbortSignal.any([run.options.abortSignal, streamAbort.signal])
+      : streamAbort.signal;
+  const streamOptions = withInternalAgentRunOptions(
+    { ...run.options, abortSignal: combinedAbortSignal },
+    { runId: run.runId },
+  );
+  const agentStream = run.execution.stream(streamOptions);
+  let persistedRun: ReturnType<typeof createPersistedStreamingSessionTranscript> | undefined;
   const runStream = registerStreamingContinuation(
-    run.execution.stream(streamOptions),
+    agentStream,
     props.continuationRegistry,
     run,
+    () => persistedRun?.transcriptSnapshot(),
   );
   let stream: AsyncIterable<AgentRunStreamEvent> = runStream;
-  let persistedRun: ReturnType<typeof createPersistedStreamingSessionTranscript> | undefined;
 
   if (run.session !== undefined && run.sessionStore !== undefined) {
-    persistedRun = createPersistedStreamingSessionTranscript({
+    const session = run.session;
+    const sessionStore = run.sessionStore;
+    const persistedProps: Parameters<typeof createPersistedStreamingSessionTranscript>[0] = {
       stream: streamSessionRunLogs({
         stream: runStream,
-        store: run.sessionStore,
-        session: run.session,
+        store: sessionStore,
+        session,
         runId: run.runId,
         startedAt: run.runStartedAt,
+        abortSignal: combinedAbortSignal,
       }),
-      store: run.sessionStore,
-      session: run.session,
+      store: sessionStore,
+      session,
       message: run.body.messages.at(-1) as UserMessage,
       runId: run.runId,
       startedAt: run.runStartedAt,
       persistGeneratedMessages: run.shouldPersistSessionMessages,
       generatedMessagesStartIndex: run.generatedMessagesStartIndex,
-    });
+      memoryMetadata: run.memoryMetadata,
+      abortSignal: combinedAbortSignal,
+      onAbortedCancel: async () => {
+        await appendSessionLog(
+          sessionStore,
+          runCancelledLog(session.id, run.runId, run.runStartedAt),
+        );
+      },
+    };
+
+    if (run.isResumed === true) persistedProps.isResumed = true;
+
+    if (run.sourceRunId !== undefined) persistedProps.sourceRunId = run.sourceRunId;
+
+    const sourceTranscript = run.getSuspendedTranscript?.();
+
+    if (sourceTranscript !== undefined) {
+      persistedProps.sourceTranscript = sourceTranscript;
+    }
+
+    persistedRun = createPersistedStreamingSessionTranscript(persistedProps);
     stream = persistedRun.events;
   }
 
-  return streamAgentRunEvents(c, finishRunLease(stream, lease), {
+  return streamAgentRunEvents(c, finishRunLease(stream, onFinish), {
     runId: run.runId,
+    onAbort: () => {
+      streamAbort.abort("Agent run cancelled in Anvia Studio.");
+      agentStream.cancel("Agent run cancelled in Anvia Studio.");
+    },
     onCancel: async () => {
-      const persistence: Promise<unknown>[] = [];
+      let shouldLogCancel = persistedRun === undefined;
 
       if (persistedRun !== undefined) {
-        persistence.push(persistedRun.cancel());
+        shouldLogCancel = await persistedRun.cancel();
       }
 
-      if (run.session !== undefined && run.sessionStore !== undefined) {
-        persistence.push(
-          appendSessionLog(
-            run.sessionStore,
-            runCancelledLog(run.session.id, run.runId, run.runStartedAt),
-          ),
+      if (shouldLogCancel && run.session !== undefined && run.sessionStore !== undefined) {
+        await appendSessionLog(
+          run.sessionStore,
+          runCancelledLog(run.session.id, run.runId, run.runStartedAt),
         );
       }
-
-      await Promise.all(persistence);
     },
   });
 }
 
-async function* finishRunLease(
+function finishRunLease(
   events: AsyncIterable<AgentRunStreamEvent>,
-  lease: StudioRunLease,
+  onFinish: () => void,
 ): AsyncIterable<AgentRunStreamEvent> {
-  try {
-    yield* events;
-  } finally {
-    lease.finish();
-  }
+  const iterator = events[Symbol.asyncIterator]();
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+
+    finished = true;
+    onFinish();
+  };
+
+  return {
+    [Symbol.asyncIterator](): AsyncIterator<AgentRunStreamEvent> {
+      return {
+        async next(): Promise<IteratorResult<AgentRunStreamEvent>> {
+          try {
+            const result = await iterator.next();
+
+            if (result.done === true) {
+              finish();
+            }
+
+            return result;
+          } catch (error) {
+            finish();
+            throw error;
+          }
+        },
+        async return(): Promise<IteratorResult<AgentRunStreamEvent>> {
+          try {
+            return (await iterator.return?.()) ?? { done: true, value: undefined };
+          } finally {
+            finish();
+          }
+        },
+      };
+    },
+  };
 }
 
 async function handleBufferedAgentRun(
@@ -605,7 +737,16 @@ async function handleBufferedAgentRun(
     const result = await run.execution.generate(runtimeOptions);
 
     if (result.type === "interaction") {
-      props.continuationRegistry.register({ continuation: result.continuation, context: run });
+      const baseRegistration = {
+        agentId: run.agentId,
+        continuation: result.continuation,
+        context: run,
+      };
+      props.continuationRegistry.register(
+        run.session !== undefined
+          ? { ...baseRegistration, sessionId: run.session.id }
+          : baseRegistration,
+      );
     }
 
     await completeBufferedSessionRun(run, result);
@@ -659,10 +800,24 @@ async function* registerStreamingContinuation(
   stream: AgentStream,
   registry: StudioContinuationRegistry<PreparedAgentRun>,
   run: PreparedAgentRun,
+  transcriptSnapshot: () => import("../types").StudioTranscriptEntry[] | undefined,
 ): AsyncIterable<AgentRunStreamEvent> {
   for await (const event of stream) {
     if (event.type === "interaction") {
-      registry.register({ continuation: event.continuation, context: run });
+      const suspendedRun: PreparedAgentRun = {
+        ...run,
+        getSuspendedTranscript: transcriptSnapshot,
+      };
+      const baseRegistration = {
+        agentId: run.agentId,
+        continuation: event.continuation,
+        context: suspendedRun,
+      };
+      registry.register(
+        run.session !== undefined
+          ? { ...baseRegistration, sessionId: run.session.id }
+          : baseRegistration,
+      );
     }
 
     yield event;

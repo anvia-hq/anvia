@@ -94,6 +94,16 @@ describe("Studio UI routes", () => {
       headers: { accept: "text/html" },
     });
     expect(graphShell.status).toBe(200);
+
+    const homeRedirect = await app.request("http://studio.test/studio/home");
+    expect(homeRedirect.status).toBe(302);
+    expect(homeRedirect.headers.get("location")).toBe("/home");
+
+    const homeShell = await app.request("http://studio.test/home", {
+      headers: { accept: "text/html" },
+    });
+    expect(homeShell.status).toBe(200);
+    expect(await homeShell.text()).toContain('data-ui-path=""');
   });
 
   it("serves direct team links and preserves encoded IDs and queries in compatibility redirects", async () => {

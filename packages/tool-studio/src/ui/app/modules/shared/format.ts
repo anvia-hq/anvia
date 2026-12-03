@@ -89,6 +89,8 @@ export function formatUsage(usage: StudioTrace["usage"]): string {
 
 export function pageTitle(page: ActivePage, agentName: string | undefined): string {
   switch (page) {
+    case "home":
+      return "Home";
     case "agents":
       return "Agents";
     case "sessions":

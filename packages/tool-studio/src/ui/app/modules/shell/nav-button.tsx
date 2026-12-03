@@ -6,8 +6,10 @@ import {
   Chat,
   ChartLine,
   ChartNetwork,
+  ChevronDown,
   Database,
   GitBranch,
+  Home,
   LayoutDashboard,
   List,
   Search,
@@ -15,38 +17,58 @@ import {
   Wrench,
 } from "@mynaui/icons-react";
 import type { ComponentType } from "react";
-import { McpIcon } from "./mcp-icon";
-import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
+import { McpIcon } from "./mcp-icon";
 
+/**
+ * Sidebar destination. The active item is the one place the brand green appears in the
+ * shell, on the icon only, so the current location reads at a glance without tinting text.
+ */
 export function NavButton(props: {
   active: boolean;
   icon: IconName;
   label: string;
   onClick: () => void;
+  /** Sub-page of a branch: indented, no icon tile. */
+  nested?: boolean;
+  /** Branch toggle state; renders a trailing chevron when defined. */
+  expanded?: boolean;
 }) {
   const Icon = navIcons[props.icon];
   return (
-    <Button
+    <button
       className={cn(
-        "group h-8 min-h-8 w-full justify-start gap-2.5 rounded-md bg-transparent px-2.5 text-base font-normal text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-        props.active &&
-          "bg-sidebar-accent font-medium text-sidebar-accent-foreground hover:bg-sidebar-accent",
+        "group flex h-8 min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-muted-foreground outline-none transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:bg-sidebar-accent focus-visible:text-sidebar-accent-foreground",
+        props.nested && "pl-[2.125rem]",
+        props.active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
       )}
       aria-current={props.active ? "page" : undefined}
-      variant="ghost"
+      aria-expanded={props.expanded}
       type="button"
       onClick={props.onClick}
     >
-      <Icon
-        aria-hidden="true"
-        className={cn(
-          "size-4 shrink-0 transition-colors",
-          props.active ? "text-foreground" : "text-muted-foreground group-hover:text-foreground",
-        )}
-      />
-      <span className="truncate">{props.label}</span>
-    </Button>
+      {props.nested ? null : (
+        <Icon
+          aria-hidden="true"
+          className={cn(
+            "size-4 shrink-0 transition-colors",
+            props.active
+              ? "text-[var(--sb-action)]"
+              : "text-muted-foreground group-hover:text-foreground",
+          )}
+        />
+      )}
+      <span className="min-w-0 flex-1 truncate">{props.label}</span>
+      {props.expanded === undefined ? null : (
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform",
+            props.expanded ? "rotate-0" : "-rotate-90",
+          )}
+        />
+      )}
+    </button>
   );
 }
 
@@ -61,6 +83,7 @@ export type IconName =
   | "database-lightning"
   | "gauge"
   | "graph"
+  | "home"
   | "list"
   | "message"
   | "plug"
@@ -78,6 +101,7 @@ export const navIcons: Record<IconName, NavIconComponent> = {
   "database-lightning": Database,
   gauge: ChartLine,
   graph: ChartNetwork,
+  home: Home,
   list: List,
   message: Chat,
   plug: McpIcon,

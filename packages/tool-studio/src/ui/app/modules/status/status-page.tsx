@@ -9,7 +9,7 @@ import {
   StudioPageShell,
   StudioRefreshButton,
 } from "../../components/ui/studio";
-import { formatRelativeTime } from "../shared/format";
+import { formatTimeAgo } from "../shared/format";
 import { JsonSyntax } from "../shared/renderers";
 
 export function StatusPage(props: { enabled: boolean }) {
@@ -107,7 +107,7 @@ function StatusDashboard(props: { summary: StudioStatusSummary }) {
               ["ID", props.summary.runner.id],
               ["Name", props.summary.runner.name ?? "–"],
               ["Version", props.summary.runner.version ?? "–"],
-              ["Generated", generatedLabel(props.summary.generatedAt)],
+              ["Generated", formatTimeAgo(props.summary.generatedAt)],
             ]}
           />
         </StatusCard>
@@ -181,11 +181,6 @@ function StatusCard(props: { title: string; caption?: string; children: ReactNod
 
 function CardNote(props: { children: ReactNode }) {
   return <p className="m-0 text-sm text-muted-foreground">{props.children}</p>;
-}
-
-function generatedLabel(value: string): string {
-  const relative = formatRelativeTime(value);
-  return relative === "now" ? "Just now" : `${relative} ago`;
 }
 
 function humanizeKey(value: string): string {

@@ -1,3 +1,4 @@
+import { ChevronRight } from "@mynaui/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   StudioConfig,
@@ -9,7 +10,6 @@ import type {
   StudioMemorySourcesPage,
   StudioMemorySourceUsersPage,
 } from "../../../../types";
-import { Badge } from "../../components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -26,8 +26,9 @@ import {
   StudioRefreshButton,
   studioSelectableRowClass,
 } from "../../components/ui/studio";
-import { formatRelativeTime } from "../shared/format";
+import { formatRelativeTime, formatTimeAgo } from "../shared/format";
 import { JsonSyntax } from "../shared/renderers";
+import { TracePayloadSection } from "../tracing/trace-payload-section";
 import { MemoryGenerationLedger } from "./memory-generation-ledger";
 
 export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boolean }) {
@@ -547,51 +548,50 @@ function ConversationDetail(props: {
     );
   }
 
+  const conversation = props.conversation;
+  const meta = [
+    sourceAgentLabel(props.agents, props.source, conversation.agentIds),
+    `User ${conversation.userId}`,
+    `${conversation.messageCount} ${conversation.messageCount === 1 ? "message" : "messages"}`,
+    `updated ${formatTimeAgo(conversation.updatedAt)}`,
+  ];
+
   return (
     <section className="min-h-0 overflow-auto py-4 pl-5 max-xl:col-span-2 max-xl:pl-0 max-md:col-span-1">
-      <div className="grid min-w-0 gap-5">
-        <header className="grid gap-4 border-b border-hair pb-5">
-          <div className="flex min-w-0 items-start justify-between gap-4 max-md:grid">
-            <div className="grid min-w-0 gap-2">
-              <div className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-                Persisted conversation
-              </div>
-              <h2 className="m-0 min-w-0 truncate text-2xl font-semibold leading-none text-foreground">
-                {props.conversation.title ?? props.conversation.sessionId}
-              </h2>
-              <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">
-                {props.conversation.ref}
-              </span>
-            </div>
-            <div className="flex flex-wrap justify-end gap-2 max-md:justify-start">
-              <Badge className="border-hair bg-muted text-foreground">
-                {props.source.storeKind ?? props.source.kind}
-              </Badge>
-              <Badge className="border-hair bg-muted text-foreground">
-                {sourceAgentLabel(props.agents, props.source, props.conversation.agentIds)}
-              </Badge>
-            </div>
-          </div>
-          <div className="grid sm:grid-cols-4">
-            <Fact label="user" value={props.conversation.userId} />
-            <Fact label="messages" value={props.conversation.messageCount} />
-            <Fact label="created" value={formatRelativeTime(props.conversation.createdAt)} />
-            <Fact label="updated" value={formatRelativeTime(props.conversation.updatedAt)} />
-          </div>
+      <div className="grid min-w-0 gap-8">
+        <header className="grid min-w-0 gap-1.5">
+          <h2 className="m-0 min-w-0 truncate text-lg font-semibold text-foreground">
+            {conversation.title ?? conversation.sessionId}
+          </h2>
+          <p className="m-0 min-w-0 truncate text-xs text-muted-foreground">{meta.join(" · ")}</p>
+          <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">
+            {conversation.ref}
+          </span>
         </header>
 
         {props.detailLoading ? (
           <StudioEmptyState title="Loading detail" text="Reading persisted messages." />
         ) : (
-          <div className="grid gap-4">
-            {props.conversation.metadata === undefined ? null : (
-              <JsonPanel title="metadata" value={props.conversation.metadata} />
-            )}
+          <>
+            <TracePayloadSection
+              field="input"
+              title="Conversation"
+              value={props.messages?.messages ?? []}
+            />
             <MemoryGenerationLedger records={props.messages?.records ?? []} />
-            <JsonPanel title="messages" value={props.messages?.messages ?? []} />
-            <JsonPanel title="message records" value={props.messages?.records ?? []} />
-            <JsonPanel title="derived transcript" value={props.steps?.steps ?? []} />
-          </div>
+            {conversation.metadata === undefined ? null : (
+              <TracePayloadSection
+                field="metadata"
+                title="Metadata"
+                value={conversation.metadata}
+              />
+            )}
+            <section className="grid gap-3">
+              <h3 className="m-0 text-sm font-medium text-foreground">Raw data</h3>
+              <JsonPanel title="Message records" value={props.messages?.records ?? []} />
+              <JsonPanel title="Derived transcript" value={props.steps?.steps ?? []} />
+            </section>
+          </>
         )}
       </div>
     </section>
@@ -611,14 +611,16 @@ function UnavailableSource(props: { source: StudioMemorySourceSummary }) {
 function JsonPanel(props: { title: string; value: unknown }) {
   const count = Array.isArray(props.value) ? props.value.length : undefined;
   return (
-    <details className="group grid min-w-0 overflow-hidden" open>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-label text-muted-foreground marker:hidden">
+    <details className="group grid min-w-0">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-3.5 transition-transform group-open:rotate-90"
+        />
         <span>{props.title}</span>
-        <span className="font-medium normal-case tracking-normal">
-          {count === undefined ? "JSON" : `${count} items`}
-        </span>
+        {count === undefined ? null : <span className="tabular-nums">{count}</span>}
       </summary>
-      <div className="min-w-0 overflow-x-auto border-t border-hair">
+      <div className="mt-2 min-w-0 overflow-x-auto rounded-lg bg-card">
         <pre className="m-0 max-h-96 min-w-max p-4 text-xs leading-5 text-foreground">
           <code>
             <JsonSyntax text={formatJson(props.value)} />
@@ -636,19 +638,6 @@ function SectionLabel(props: { label: string; value: number }) {
         {props.label}
       </h2>
       <span className="text-xs font-semibold tabular-nums text-muted-foreground">
-        {props.value}
-      </span>
-    </div>
-  );
-}
-
-function Fact(props: { label: string; value: string | number }) {
-  return (
-    <div className="grid min-w-0 gap-1 px-3 py-3 first:pl-0 last:pr-0">
-      <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-        {props.label}
-      </span>
-      <span className="min-w-0 truncate text-sm text-foreground" title={String(props.value)}>
         {props.value}
       </span>
     </div>

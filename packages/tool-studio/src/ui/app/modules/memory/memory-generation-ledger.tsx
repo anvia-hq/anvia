@@ -1,7 +1,6 @@
 import { getAssistantGenerationMetadata, type Message } from "@anvia/core/completion";
 import type { StudioMemoryMessageRecord } from "../../../../types";
-import { Badge } from "../../components/ui/badge";
-import { formatRelativeTime } from "../shared/format";
+import { formatTimeAgo } from "../shared/format";
 
 type AssistantMessage = Extract<Message, { role: "assistant" }>;
 
@@ -36,73 +35,60 @@ export function memoryGenerationRows(records: StudioMemoryMessageRecord[]): Memo
 export function MemoryGenerationLedger(props: { records: StudioMemoryMessageRecord[] }) {
   const rows = memoryGenerationRows(props.records);
   return (
-    <section className="grid min-w-0 overflow-hidden">
-      <header className="flex min-h-11 items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-label text-muted-foreground">
-        <span>Assistant responses</span>
-        <span className="font-medium normal-case tracking-normal">{rows.length} responses</span>
-      </header>
+    <section className="grid min-w-0 gap-3">
+      <div className="flex min-w-0 items-baseline justify-between gap-3">
+        <h3 className="m-0 text-sm font-medium text-foreground">Model responses</h3>
+        <span className="text-xs tabular-nums text-muted-foreground">{rows.length}</span>
+      </div>
       {rows.length === 0 ? (
-        <div className="border-t border-hair px-4 py-8 text-center text-sm text-muted-foreground">
-          No persisted assistant responses.
-        </div>
+        <p className="m-0 text-sm text-muted-foreground">No persisted assistant responses.</p>
       ) : (
-        <div className="grid divide-y divide-hair border-t border-hair">
-          {rows.map((row) => (
-            <GenerationRow row={row} key={`${row.position}:${row.runId}`} />
+        <ol className="m-0 grid list-none gap-1 p-0">
+          {rows.map((row, index) => (
+            <GenerationRow index={index} row={row} key={`${row.position}:${row.runId}`} />
           ))}
-        </div>
+        </ol>
       )}
     </section>
   );
 }
 
-function GenerationRow(props: { row: MemoryGenerationRow }) {
+function GenerationRow(props: { index: number; row: MemoryGenerationRow }) {
   const generation = props.row.generation;
+  const usage = generation?.usage;
   return (
-    <article className="grid min-w-0 gap-3 px-3 py-4">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Badge className="border-hair bg-muted text-foreground">Turn {props.row.turn}</Badge>
-          {generation === undefined ? (
-            <Badge className="border-hair bg-background text-muted-foreground">
-              Usage unavailable
-            </Badge>
-          ) : (
-            <>
-              <Badge className="border-hair bg-muted text-foreground">{generation.provider}</Badge>
-              <Badge className="max-w-full truncate border-hair bg-muted text-foreground">
-                {generation.modelId}
-              </Badge>
-            </>
-          )}
-        </div>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {formatRelativeTime(props.row.createdAt)}
-        </span>
+    <li className="grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-baseline gap-3 rounded-md bg-card px-3 py-2.5">
+      <span className="text-xs tabular-nums text-muted-foreground">{props.index + 1}</span>
+      <div className="grid min-w-0 gap-0.5">
+        <p className="m-0 truncate text-sm text-foreground" title={props.row.preview}>
+          {props.row.preview}
+        </p>
+        <p className="m-0 truncate text-xs text-muted-foreground">
+          {generation === undefined
+            ? "Usage unavailable"
+            : `${generation.provider} / ${generation.modelId}`}
+        </p>
       </div>
-      <p className="m-0 whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
-        {props.row.preview}
-      </p>
-      {generation === undefined ? null : (
-        <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <UsageMetric label="total" value={generation.usage.totalTokens} suffix=" tokens" />
-          <UsageMetric label="input" value={generation.usage.inputTokens} />
-          <UsageMetric label="output" value={generation.usage.outputTokens} />
-          <UsageMetric label="cached" value={generation.usage.cachedInputTokens} />
-          <UsageMetric label="cache create" value={generation.usage.cacheCreationInputTokens} />
-        </div>
-      )}
-    </article>
+      <div className="grid justify-items-end gap-0.5 text-xs tabular-nums text-muted-foreground">
+        {usage === undefined ? null : (
+          <span
+            className="text-foreground"
+            title={usageTitle(usage)}
+          >{`${usage.totalTokens.toLocaleString()} tokens`}</span>
+        )}
+        <span>{formatTimeAgo(props.row.createdAt)}</span>
+      </div>
+    </li>
   );
 }
 
-function UsageMetric(props: { label: string; value: number; suffix?: string | undefined }) {
-  return (
-    <span>
-      {props.label} {props.value.toLocaleString()}
-      {props.suffix}
-    </span>
-  );
+function usageTitle(usage: NonNullable<MemoryGenerationRow["generation"]>["usage"]): string {
+  return [
+    `${usage.inputTokens.toLocaleString()} input`,
+    `${usage.outputTokens.toLocaleString()} output`,
+    `${usage.cachedInputTokens.toLocaleString()} cached`,
+    `${usage.cacheCreationInputTokens.toLocaleString()} cache write`,
+  ].join(" · ");
 }
 
 function assistantPreview(message: AssistantMessage): string {

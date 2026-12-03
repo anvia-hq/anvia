@@ -124,6 +124,43 @@ describe("stream smoothing state", () => {
     expect(state.displayedItems).not.toBe(state.targetItems);
     expect(getStreamSmoothingSnapshot(state, adapter).isDraining).toBe(true);
   });
+
+  it("preserves already-displayed items when an earlier item is inserted by key", () => {
+    const initial: Item[] = [
+      { id: "intro", kind: "text", text: "Hello" },
+      { id: "body", kind: "text", text: "Already shown" },
+    ];
+    let state = createStreamSmoothingState(initial, { isStreaming: true, nowMs: 0 }, adapter);
+    const inserted: Item[] = [
+      { id: "intro", kind: "text", text: "Hello" },
+      { id: "tool_1", kind: "tool", status: "done" },
+      { id: "body", kind: "text", text: "Already shown and growing" },
+    ];
+
+    state = updateStreamSmoothingTarget(state, inserted, { isStreaming: true, nowMs: 50 }, adapter);
+
+    expect(state.displayedItems).toEqual([
+      { id: "intro", kind: "text", text: "Hello" },
+      { id: "tool_1", kind: "tool", status: "done" },
+      { id: "body", kind: "text", text: "Already shown" },
+    ]);
+  });
+
+  it("stops reconciliation at a partially revealed text item when it grows", () => {
+    const initial: Item[] = [
+      { id: "first", kind: "text", text: "Hello" },
+      { id: "second", kind: "text", text: "World" },
+    ];
+    let state = createStreamSmoothingState(initial, { isStreaming: true, nowMs: 0 }, adapter);
+    const updated: Item[] = [
+      { id: "first", kind: "text", text: "Hello there" },
+      { id: "second", kind: "text", text: "World" },
+    ];
+
+    state = updateStreamSmoothingTarget(state, updated, { isStreaming: true, nowMs: 50 }, adapter);
+
+    expect(state.displayedItems).toEqual([{ id: "first", kind: "text", text: "Hello" }]);
+  });
 });
 
 function advanceForFrameRate(target: Item[], framesPerSecond: number): number {

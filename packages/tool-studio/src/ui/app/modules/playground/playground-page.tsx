@@ -2,7 +2,9 @@ import {
   Archive,
   ArrowUp,
   Browser as BrowserIcon,
+  ClockCounterClockwise,
   Paperclip,
+  Plus,
   Stop,
   X,
 } from "@phosphor-icons/react";
@@ -59,6 +61,8 @@ export function PlaygroundPage(props: {
   decidingApprovals: Set<string>;
   hasMessages: boolean;
   sessionMissing?: boolean;
+  /** When false, New session is disabled because the runtime has no session store. */
+  sessionsEnabled?: boolean;
   onStartNewChat?: () => void;
   isStreaming: boolean;
   transcriptResetKey: string | number;
@@ -100,6 +104,7 @@ export function PlaygroundPage(props: {
   onTranscriptScroll: () => void;
 }) {
   const [browserPanelWidth, setBrowserPanelWidth] = useState(720);
+  const [sessionsPanelOpen, setSessionsPanelOpen] = useState(true);
   const stickToBottomRef = useRef(true);
   const activeBrowserWorkspace = props.browserWorkspaceOpen ? props.browserWorkspace : undefined;
 
@@ -143,14 +148,52 @@ export function PlaygroundPage(props: {
   return (
     <StudioPageShell
       className={cn(
-        activeBrowserWorkspace === undefined
-          ? "grid-cols-[minmax(0,1fr)_minmax(0,460px)] max-xl:grid-cols-1"
+        activeBrowserWorkspace === undefined && sessionsPanelOpen
+          ? "grid-cols-[minmax(0,1fr)_minmax(0,300px)] max-xl:grid-cols-1"
           : undefined,
       )}
       style={browserPanelStyle}
     >
       <div className="grid min-h-0 min-w-0">
-        <div className="grid h-full min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto]">
+        <div className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto]">
+          <PlaygroundToolbar
+            agentSelector={
+              props.targetSelector ??
+              (props.agents.length > 1 ? (
+                <Select
+                  value={props.selectedAgent?.id ?? props.selectedAgentId}
+                  onValueChange={props.onSelectAgent}
+                  disabled={props.runState !== "idle"}
+                >
+                  <SelectTrigger aria-label="Select agent" className={toolbarSelectClassName}>
+                    <SelectValue placeholder="Agent" />
+                  </SelectTrigger>
+                  <SelectContent align="start">
+                    {props.agents.map((agent) => (
+                      <SelectItem value={agent.id} key={agent.id}>
+                        {agent.name ?? agent.id}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <span className="truncate px-1 text-sm font-medium text-foreground">
+                  {props.selectedAgent?.name ?? props.selectedAgent?.id ?? "Agent"}
+                </span>
+              ))
+            }
+            newSessionDisabled={props.sessionsEnabled === false || props.runState !== "idle"}
+            sessionTitle={
+              props.selectedSessionId.length === 0
+                ? undefined
+                : (props.allSessions.find((session) => session.id === props.selectedSessionId)
+                    ?.title ?? "Untitled chat")
+            }
+            sessionsPanelOpen={activeBrowserWorkspace === undefined && sessionsPanelOpen}
+            showSessionsToggle={activeBrowserWorkspace === undefined}
+            onNewSession={props.onStartNewChat}
+            onToggleSessionsPanel={() => setSessionsPanelOpen((open) => !open)}
+          />
           <section
             className="min-h-0 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-10 [overflow-anchor:none] [scrollbar-gutter:stable]"
             ref={props.transcriptScrollerRef}
@@ -186,7 +229,6 @@ export function PlaygroundPage(props: {
                     </div>
                   ) : (
                     <div className="grid max-w-xl gap-4 text-center">
-                      <div className="mx-auto h-px w-28 bg-muted" />
                       <h1 className="m-0 font-heading text-2xl font-medium tracking-tight text-foreground text-balance">
                         What should this agent work on?
                       </h1>
@@ -374,32 +416,11 @@ export function PlaygroundPage(props: {
                       </SelectContent>
                     </Select>
                   )}
-                  {props.targetSelector ??
-                    (props.agents.length > 1 ? (
-                      <Select
-                        value={props.selectedAgent?.id ?? props.selectedAgentId}
-                        onValueChange={props.onSelectAgent}
-                        disabled={props.runState !== "idle"}
-                      >
-                        <SelectTrigger
-                          aria-label="Select agent"
-                          className="flex h-8 min-h-8 w-auto min-w-0 max-w-64 gap-1.5 border-0 bg-transparent px-2 py-1 text-xs font-medium text-muted-foreground shadow-none hover:bg-muted hover:text-foreground [&_svg]:shrink-0"
-                        >
-                          <SelectValue className="min-w-0 truncate text-left" placeholder="Agent" />
-                        </SelectTrigger>
-                        <SelectContent align="end">
-                          {props.agents.map((agent) => (
-                            <SelectItem value={agent.id} key={agent.id}>
-                              {agent.name ?? agent.id}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : null)}
                   <Button
                     aria-label={submitButtonLabel(props.isStreaming, props.runState)}
                     className="size-9 min-h-9 shrink-0 rounded-lg"
                     size="icon"
+                    variant={props.isStreaming ? "default" : "primary"}
                     type={props.isStreaming ? "button" : "submit"}
                     disabled={
                       !props.isStreaming &&
@@ -419,7 +440,7 @@ export function PlaygroundPage(props: {
           </form>
         </div>
       </div>
-      {activeBrowserWorkspace === undefined ? (
+      {activeBrowserWorkspace === undefined && sessionsPanelOpen ? (
         <PlaygroundSessionsPanel
           sessions={props.allSessions}
           selectedSessionId={props.selectedSessionId}
@@ -427,7 +448,8 @@ export function PlaygroundPage(props: {
           onDeleteSession={props.onDeleteSession}
           onLoadSession={props.onLoadSession}
         />
-      ) : (
+      ) : null}
+      {activeBrowserWorkspace === undefined ? null : (
         <PlaygroundBrowserPanel
           workspace={activeBrowserWorkspace}
           width={browserPanelWidth}
@@ -437,6 +459,69 @@ export function PlaygroundPage(props: {
         />
       )}
     </StudioPageShell>
+  );
+}
+
+export const toolbarSelectClassName =
+  "flex h-8 min-h-8 w-auto min-w-0 max-w-64 gap-1.5 border-0 bg-transparent px-2 py-1 text-sm font-medium text-foreground shadow-none hover:bg-accent [&_svg]:shrink-0";
+
+/**
+ * Chat sub-header: what you are talking to and which session, plus session actions.
+ * Lives inside the page so the global header stays page-agnostic.
+ */
+function PlaygroundToolbar(props: {
+  agentSelector: ReactNode;
+  sessionTitle: string | undefined;
+  newSessionDisabled: boolean;
+  sessionsPanelOpen: boolean;
+  showSessionsToggle: boolean;
+  onNewSession: (() => void) | undefined;
+  onToggleSessionsPanel: () => void;
+}) {
+  return (
+    <div className="flex min-h-12 min-w-0 items-center justify-between gap-3 border-b border-hair px-3 sm:px-4">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {props.agentSelector}
+        {props.sessionTitle === undefined ? null : (
+          <>
+            <span aria-hidden="true" className="shrink-0 text-muted-foreground/50">
+              /
+            </span>
+            <span className="min-w-0 truncate text-sm text-muted-foreground">
+              {props.sessionTitle}
+            </span>
+          </>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {props.showSessionsToggle ? (
+          <Button
+            aria-pressed={props.sessionsPanelOpen}
+            className={cn("max-xl:hidden", props.sessionsPanelOpen && "bg-accent")}
+            look="mono"
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={props.onToggleSessionsPanel}
+          >
+            <StudioIcon icon={ClockCounterClockwise} aria-hidden="true" />
+            Sessions
+          </Button>
+        ) : null}
+        {props.onNewSession === undefined ? null : (
+          <Button
+            disabled={props.newSessionDisabled}
+            look="mono"
+            size="sm"
+            type="button"
+            onClick={props.onNewSession}
+          >
+            <StudioIcon icon={Plus} aria-hidden="true" />
+            New session
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -514,13 +599,22 @@ function PlaygroundSessionsPanel(props: {
 }) {
   return (
     <aside
-      className="grid h-full min-h-0 min-w-0 max-h-full overflow-hidden border-l border-sidebar-border bg-sidebar text-sidebar-foreground max-xl:hidden"
+      className="grid h-full min-h-0 min-w-0 max-h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden border-l border-hair bg-background text-sidebar-foreground max-xl:hidden"
       aria-label="Sessions"
     >
+      <div className="flex min-h-12 items-center justify-between gap-3 border-b border-hair px-4">
+        <h2 className="m-0 text-sm font-medium text-foreground">Sessions</h2>
+        <span className="text-xs tabular-nums text-muted-foreground">{props.sessions.length}</span>
+      </div>
       <nav
-        className="grid min-h-0 content-start gap-0.5 overflow-auto px-3 py-3"
-        aria-label="Sessions"
+        className="grid min-h-0 content-start gap-0.5 overflow-auto px-2 py-2"
+        aria-label="Session history"
       >
+        {props.sessions.length === 0 ? (
+          <p className="m-0 px-2.5 py-6 text-sm leading-6 text-muted-foreground">
+            Conversations you start here are saved as sessions.
+          </p>
+        ) : null}
         {props.sessions.map((session) => (
           <PlaygroundSessionRow
             session={session}
@@ -548,9 +642,8 @@ function PlaygroundSessionRow(props: {
     <div className="group relative min-w-0">
       <Button
         className={cn(
-          "h-9 min-h-9 w-full justify-start rounded-lg bg-transparent px-2.5 py-0.5 pr-9 text-base font-normal text-muted-foreground shadow-none transition duration-200 hover:bg-transparent hover:text-sidebar-accent-foreground active:translate-y-px",
-          props.active &&
-            "bg-sidebar-accent font-semibold text-sidebar-accent-foreground hover:bg-sidebar-accent",
+          "h-9 min-h-9 w-full justify-start rounded-md bg-transparent px-2.5 py-0.5 pr-9 text-sm font-normal text-muted-foreground shadow-none transition duration-200 hover:bg-transparent hover:text-sidebar-accent-foreground active:translate-y-px",
+          props.active && "bg-accent font-medium text-foreground hover:bg-accent",
         )}
         type="button"
         variant="ghost"

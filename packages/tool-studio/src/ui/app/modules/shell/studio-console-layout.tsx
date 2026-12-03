@@ -1,4 +1,4 @@
-import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { Outlet, useNavigate } from "@tanstack/react-router";
 import { Suspense, useEffect, useState } from "react";
 import { DeleteSessionDialog } from "../../app-pages";
 import { Button } from "../../components/ui/button";
@@ -10,7 +10,6 @@ import { StudioHeader, StudioSidebar, type StudioNavigationProps } from "./studi
 export function StudioConsoleLayout() {
   const studio = useStudioConsole();
   const navigate = useNavigate();
-  const { teamId } = useParams({ strict: false });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const navigation: StudioNavigationProps = {
     activePage: studio.activePage,
@@ -44,14 +43,6 @@ export function StudioConsoleLayout() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  let selectedAgentLabel: string;
-
-  if (teamId) {
-    selectedAgentLabel = teamId;
-  } else {
-    selectedAgentLabel = studio.selectedAgent?.name ?? studio.selectedAgent?.id ?? "Agent";
-  }
-
   const commandItems = paletteOpen
     ? buildCommandItems({
         leaves: navigationLeaves(navigationGroups(navigation)),
@@ -84,12 +75,8 @@ export function StudioConsoleLayout() {
             activePage={studio.activePage}
             knowledgeTab={studio.knowledgeTab}
             navigation={navigation}
-            selectedAgentLabel={selectedAgentLabel}
-            showNewSession={!teamId}
-            sessionsEnabled={studio.sessionsEnabled}
             studioName={studio.studioName}
             theme={studio.theme}
-            onNewSession={() => studio.startNewChat()}
             onToggleTheme={studio.toggleTheme}
           />
           <div className="relative flex min-h-0 min-w-0 flex-col overflow-hidden">

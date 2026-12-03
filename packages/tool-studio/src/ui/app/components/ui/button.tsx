@@ -9,7 +9,10 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-foreground text-background hover:bg-foreground/90",
+        primary: "bg-primary text-primary-foreground hover:bg-[var(--sb-action-hover)]",
         ghost: "text-muted-foreground hover:bg-transparent hover:text-foreground",
+        outline:
+          "border-border bg-transparent text-foreground hover:border-foreground/40 hover:bg-accent",
         destructive:
           "bg-status-danger-fill text-status-danger-ink hover:border-status-danger-ink hover:bg-status-danger-fill",
         secondary:
@@ -20,10 +23,16 @@ const buttonVariants = cva(
         icon: "size-8 p-0",
         sm: "h-7 gap-1 px-2.5 text-sm",
       },
+      /** `mono` is the console action style: uppercase Geist Mono labels for page-level actions. */
+      look: {
+        default: "",
+        mono: "font-mono text-xs font-medium uppercase tracking-[0.08em] [&_svg]:size-3.5",
+      },
     },
     defaultVariants: {
       variant: "default",
       size: "default",
+      look: "default",
     },
   },
 );
@@ -33,9 +42,9 @@ export type ButtonProps = React.ComponentProps<"button"> &
     asChild?: boolean;
   };
 
-export function Button({ className, variant, size, asChild = false, ...props }: ButtonProps) {
+export function Button({ className, variant, size, look, asChild = false, ...props }: ButtonProps) {
   const Comp = asChild ? Slot : "button";
-  return <Comp className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+  return <Comp className={cn(buttonVariants({ variant, size, look, className }))} {...props} />;
 }
 
 export { buttonVariants };

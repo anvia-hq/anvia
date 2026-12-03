@@ -86,9 +86,9 @@
   --zinc-900: #18181b;
   --zinc-950: #09090b;
 
-  --ops-bg: var(--zinc-100);
-  --ops-sheet: var(--zinc-50);
-  --ops-card: var(--zinc-100);
+  --ops-bg: #f1f1f2;
+  --ops-sheet: var(--white);
+  --ops-card: #f7f7f8;
   --ops-ink: var(--zinc-900);
   --ops-muted: var(--zinc-600);
   --ops-dim: var(--zinc-400);
@@ -176,7 +176,7 @@
   --chart-3: var(--ops-viz-red);
   --chart-4: var(--ops-status-success);
   --chart-5: var(--ops-brand-bright);
-  --radius: 0.375rem;
+  --radius: 0.5rem;
   --sidebar: var(--sb-bg);
   --sidebar-foreground: var(--sb-ink);
   --sidebar-primary: var(--sb-action);
@@ -190,18 +190,18 @@
 .dark,
 [data-theme="dark"] {
   color-scheme: dark;
-  --ops-bg: #0e1013;
-  --ops-sheet: #1b1f22;
-  --ops-card: #202529;
-  --ops-ink: #e4e4e7;
-  --ops-muted: #8a8a95;
-  --ops-dim: #52525b;
-  --ops-line: #2a2f34;
-  --ops-hair: var(--ops-line);
+  --ops-bg: #111112;
+  --ops-sheet: #18181a;
+  --ops-card: #1d1d20;
+  --ops-ink: #ececee;
+  --ops-muted: #909098;
+  --ops-dim: #55555c;
+  --ops-line: #2a2a2e;
+  --ops-hair: #232326;
   --ops-strong: var(--white);
   --ops-strong-text: var(--zinc-950);
-  --ops-control-active: #252a2e;
-  --ops-row-selected: #252a2e;
+  --ops-control-active: #232326;
+  --ops-row-selected: #232326;
   --sb-status-success-ink: #86efac;
   --sb-status-success-fill: #14532d;
   --sb-status-danger-ink: #fca5a5;

@@ -1,5 +1,25 @@
 # @anvia/studio
 
+## 1.7.0
+
+### Minor Changes
+
+- 2ab9225: Expose `Pipeline.inputSchema` (kept through every derived stage) and let Studio render typed input fields for a pipeline from its JSON Schema instead of a raw JSON box. Pipeline run `stage_started` and `stage_completed` events now carry the stage `input` and `output`, and Studio persists a record per stage for each pipeline run.
+
+  Studio's run streams now report the underlying error name and message to the Studio UI instead of a generic failure message, so provider and tool errors are visible while debugging.
+
+- b770725: Redesign the Studio console: a neutral, monochrome theme with fewer separators; a grouped, collapsible sidebar that only lists features the runtime serves; a Cmd/Ctrl+K command palette for pages, agents, teams and sessions; a new Home page (`/home`, now the default landing route) with recents, snapshot sparklines for sessions, runs and tokens, runs by agent, and recent runs and sessions; a Chat toolbar holding the agent selector, Sessions toggle and New session; compact page toolbars; and hero empty states for Sessions and Traces.
+- cbb5c87: Refresh the Studio UI: redesigned sidebar and header with Mynaui icons, assistant replies grouped into one turn with tool calls inside, richer response metrics (usage, cache and context detail), a not-found state for sessions that no longer exist, a cooler dark theme, a new favicon, and a type scale without arbitrary font sizes.
+
+### Patch Changes
+
+- be0c53f: Show separate assistant text parts as separate transcript entries instead of running them together.
+- Updated dependencies [4a18c2e]
+  - @anvia/client@1.10.1
+  - @anvia/react@1.4.1
+  - @anvia/server@1.5.1
+  - @anvia/graph@1.3.0
+
 ## 1.6.1
 
 ### Patch Changes

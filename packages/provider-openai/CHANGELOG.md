@@ -1,5 +1,11 @@
 # @anvia/openai
 
+## 1.4.2
+
+### Patch Changes
+
+- f01fc0d: Tag Responses API `text_delta` events with their output item and content index, so text from separate messages in one response stays in separate parts.
+
 ## 1.4.1
 
 ### Patch Changes

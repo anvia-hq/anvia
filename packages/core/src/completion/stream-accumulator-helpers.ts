@@ -341,7 +341,7 @@ export function nonToolPartsMatchFinal(
   if (!isJsonValue(accumulated) || !isJsonValue(final)) return false;
 
   const unmatched = [...final];
-  for (const part of accumulated) {
+  for (const part of mergeAdjacentPlainText(accumulated)) {
     let index = unmatched.findIndex((candidate) => jsonValuesEqual(part, candidate));
 
     if (index < 0 && part.type === "reasoning") {
@@ -386,6 +386,26 @@ function isFinalOnlyReasoning(part: AssistantContentPart): boolean {
           ((detail.type === "text" || detail.type === "summary") && detail.text === ""),
       ))
   );
+}
+
+/**
+ * Joins consecutive plain text parts. Streamed text may be split by delta ids that the terminal
+ * response does not keep, so `[A, B]` streamed must still match a terminal `[AB]`.
+ */
+function mergeAdjacentPlainText(parts: readonly AssistantContentPart[]): AssistantContentPart[] {
+  const merged: AssistantContentPart[] = [];
+
+  for (const part of parts) {
+    const last = merged.at(-1);
+
+    if (last !== undefined && isPlainTextPart(last) && isPlainTextPart(part)) {
+      merged[merged.length - 1] = { type: "text", text: `${last.text}${part.text}` };
+    } else {
+      merged.push(part);
+    }
+  }
+
+  return merged;
 }
 
 function isPlainTextPart(

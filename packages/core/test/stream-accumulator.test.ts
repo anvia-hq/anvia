@@ -280,6 +280,24 @@ describe("CompletionStreamAccumulator", () => {
     ]);
   });
 
+  it("accepts a single terminal text part for text streamed under several ids", () => {
+    const accumulator = new CompletionStreamAccumulator();
+    accumulator.accept({ type: "text_delta", id: "msg_1:0", delta: "Checking policy." });
+    accumulator.accept({ type: "text_delta", id: "msg_2:0", delta: "### Summary" });
+    accumulator.accept({
+      type: "final",
+      response: {
+        choice: [AssistantContent.text("Checking policy.### Summary")],
+        usage: Usage.empty(),
+        rawResponse: {},
+      },
+    });
+
+    expect(accumulator.response().choice).toEqual([
+      AssistantContent.text("Checking policy.### Summary"),
+    ]);
+  });
+
   it("accepts split terminal text parts separated by final-only encrypted reasoning", () => {
     const accumulator = new CompletionStreamAccumulator();
     accumulator.accept({ type: "text_delta", delta: "Checking policy." });

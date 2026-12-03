@@ -875,6 +875,7 @@ export type StudioTraceStore = {
   listTraces?(
     options: StudioTraceListOptions,
   ): StudioTraceSummary[] | Promise<StudioTraceSummary[]>;
+  listTracesDetail?(options: StudioTraceListOptions): StudioTrace[] | Promise<StudioTrace[]>;
   listSessionTraces(
     options: StudioSessionTraceListOptions,
   ): StudioTraceSummary[] | Promise<StudioTraceSummary[]>;

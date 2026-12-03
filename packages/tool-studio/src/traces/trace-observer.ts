@@ -122,18 +122,18 @@ class StudioRunTraceObserver implements AgentRunObserver {
         this.observations.push(...childTrace.observations(parentObservation.id));
       },
       suspend: (suspendArgs: AgentToolSuspendedArgs) => {
-        this.observations.push(
-          traceObservation({
-            kind: "tool",
-            name: args.toolName,
-            status: "suspended",
-            turn: args.turn,
-            startedAt,
-            input: parseOrString(args.args),
-            output: toJsonValue({ interaction: suspendArgs.interaction }),
-            metadata: toolMetadata(args, false),
-          }),
-        );
+        const parentObservation = traceObservation({
+          kind: "tool",
+          name: args.toolName,
+          status: "suspended",
+          turn: args.turn,
+          startedAt,
+          input: parseOrString(args.args),
+          output: toJsonValue({ interaction: suspendArgs.interaction }),
+          metadata: toolMetadata(args, false),
+        });
+        this.observations.push(parentObservation);
+        this.observations.push(...childTrace.observations(parentObservation.id));
       },
       error: (errorArgs: AgentToolErrorArgs) => {
         const parentObservation = traceObservation({
@@ -224,7 +224,7 @@ class StudioRunTraceObserver implements AgentRunObserver {
         history: this.props.args.history,
       }),
       metadata,
-      observations: this.observations,
+      observations: [...this.observations],
       observationCount: this.observations.length,
     };
 
@@ -259,7 +259,6 @@ type ChildToolStart = ChildAgentStart & {
   childTurn: number;
   toolName: string;
   toolCallId?: string;
-  internalCallId?: string;
   input?: JsonValue;
   completed: boolean;
 };

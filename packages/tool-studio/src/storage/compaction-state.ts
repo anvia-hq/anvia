@@ -74,10 +74,3 @@ export function activeStudioCompactionMessages(
 
   return rows.slice(boundaryIndex + 1);
 }
-
-export function studioCompactionRevision(
-  rows: StudioCompactionMessageRow[],
-  state: StoredStudioCompactionState | undefined,
-): string {
-  return JSON.stringify([state?.generation ?? 0, rows]);
-}

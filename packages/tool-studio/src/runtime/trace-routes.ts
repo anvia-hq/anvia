@@ -24,7 +24,12 @@ export function registerTraceRoutes(app: Hono, traceStore: StudioTraceStore): vo
     const status = parseTraceStatus(c.req.query("status"));
 
     if (status === false) {
-      return errorResponse(c, 400, "bad_request", "status must be running, success, or error");
+      return errorResponse(
+        c,
+        400,
+        "bad_request",
+        "status must be running, success, suspended, cancelled, or error",
+      );
     }
 
     const agentId = optionalQueryString(c.req.query("agentId"));
@@ -37,15 +42,19 @@ export function registerTraceRoutes(app: Hono, traceStore: StudioTraceStore): vo
 
     if (status !== undefined) input.status = status;
 
-    const traces = await traceStore.listTraces(input);
-
     if (c.req.query("include") === "detail") {
+      if (traceStore.listTracesDetail !== undefined) {
+        return c.json({ traces: await traceStore.listTracesDetail(input) });
+      }
+
+      const traces = await traceStore.listTraces(input);
       const detailed = await Promise.all(
         traces.map((trace) => Promise.resolve(traceStore.getTrace(trace.id))),
       );
       return c.json({ traces: detailed.filter((trace) => trace !== undefined) });
     }
 
+    const traces = await traceStore.listTraces(input);
     return c.json({ traces });
   });
 

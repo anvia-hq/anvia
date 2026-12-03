@@ -201,6 +201,8 @@ export type StudioPipelineConfig = {
 
 export type StudioPipelineDetail = StudioPipelineConfig & {
   graph: PipelineGraph;
+  /** JSON Schema for the pipeline input, when it can be derived from its Zod schema. */
+  inputSchema?: JsonObject;
 };
 
 export type StudioGraphRegistration = {
@@ -1268,6 +1270,19 @@ export type StudioPipelineFinalEvent = {
 
 export type StudioPipelineRunStatus = "running" | "success" | "error";
 
+export type StudioPipelineStageRunStatus = "running" | "completed" | "failed";
+
+export type StudioPipelineStageRunRecord = {
+  path: string[];
+  status: StudioPipelineStageRunStatus;
+  input?: JsonValue;
+  output?: JsonValue;
+  error?: JsonValue;
+  durationMs?: number;
+  startedAt?: string;
+  endedAt?: string;
+};
+
 export type StudioPipelineRunRecord = {
   runId: string;
   pipelineId: string;
@@ -1275,6 +1290,7 @@ export type StudioPipelineRunRecord = {
   input: JsonValue;
   output?: JsonValue;
   error?: JsonValue;
+  stages?: StudioPipelineStageRunRecord[];
   metadata?: JsonObject;
   startedAt: string;
   endedAt?: string;
@@ -1288,6 +1304,7 @@ export type StudioPipelineRunSaveInput = {
   input: JsonValue;
   output?: JsonValue;
   error?: JsonValue;
+  stages?: StudioPipelineStageRunRecord[];
   metadata?: JsonObject;
   startedAt: string;
   endedAt?: string;

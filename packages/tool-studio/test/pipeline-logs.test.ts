@@ -36,4 +36,35 @@ describe("pipeline stage logs", () => {
     ).toBe("parallel");
     expect(startedLog(node({ kind: "branch", branchKey: "legacy" })).category).toBe("parallel");
   });
+
+  it("keeps stage lifecycle logs metadata-only without leaking stage payloads", () => {
+    const stageNode: PipelineGraphNode = {
+      id: "normalize",
+      path: ["normalize"],
+      kind: "step",
+      label: "Normalize",
+    };
+
+    const started = pipelineStageLog({
+      type: "stage_started",
+      runId: "run_1",
+      pipelineId: "orders",
+      path: stageNode.path,
+      node: stageNode,
+      input: "secret-input",
+    });
+    const completed = pipelineStageLog({
+      type: "stage_completed",
+      runId: "run_1",
+      pipelineId: "orders",
+      path: stageNode.path,
+      node: stageNode,
+      durationMs: 3,
+      output: { secret: "secret-output" },
+    });
+
+    expect(started.metadata).not.toHaveProperty("input");
+    expect(completed.metadata).not.toHaveProperty("output");
+    expect(completed.metadata).toMatchObject({ durationMs: 3 });
+  });
 });

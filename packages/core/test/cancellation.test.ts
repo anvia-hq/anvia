@@ -8,6 +8,7 @@ import {
   type CompletionModelCapabilities,
   type CompletionRequest,
   type CompletionResponse,
+  createMiddleware,
   createTool,
   generateCompletion,
   generateImage,
@@ -244,6 +245,144 @@ describe("model call cancellation", () => {
 
     await expect(pending).rejects.toBeInstanceOf(AgentRunCancelledError);
     expect(toolSignal?.aborted).toBe(true);
+  });
+
+  it("aborts promptly when a tool ignores abortSignal without swallowing the abort as a tool error", async () => {
+    const controller = new AbortController();
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let onToolFinishCalled = false;
+    let onToolOutputCalled = false;
+    const hangingTool = createTool({
+      name: "hang",
+      description: "Never settles on its own.",
+      inputSchema: z.object({}),
+      async execute() {
+        started();
+        return await new Promise<string>(() => undefined);
+      },
+    });
+    const model = new CompletionQueueModel([
+      responseWithContent([AssistantContent.toolCall("call_1", "hang", {})]),
+      response("should never run"),
+    ]);
+    const agent = new Agent({
+      id: "hanging-tool-agent",
+      model,
+      tools: [hangingTool],
+      lifecycle: {
+        onToolFinish() {
+          onToolFinishCalled = true;
+        },
+      },
+      middlewares: [
+        createMiddleware({
+          onToolOutput() {
+            onToolOutputCalled = true;
+            return undefined;
+          },
+        }),
+      ],
+    });
+
+    const pending = agent.generate({ prompt: "hang", abortSignal: controller.signal });
+    await ready;
+    controller.abort("caller stopped");
+
+    await expect(pending).rejects.toBeInstanceOf(AgentRunCancelledError);
+    expect(onToolFinishCalled).toBe(false);
+    expect(onToolOutputCalled).toBe(false);
+  });
+
+  it("propagates abort when a tool rejects after abort instead of returning an error tool result", async () => {
+    const controller = new AbortController();
+    let onToolFinishCalled = false;
+    let onToolOutputCalled = false;
+    const tool = createTool({
+      name: "fail_on_abort",
+      description: "Rejects once aborted.",
+      inputSchema: z.object({}),
+      async execute() {
+        controller.abort("caller stopped");
+        throw new Error("socket closed");
+      },
+    });
+    const model = new CompletionQueueModel([
+      responseWithContent([AssistantContent.toolCall("call_1", "fail_on_abort", {})]),
+      response("should never run"),
+    ]);
+    const agent = new Agent({
+      id: "abort-tool-agent",
+      model,
+      tools: [tool],
+      lifecycle: {
+        onToolFinish() {
+          onToolFinishCalled = true;
+        },
+      },
+      middlewares: [
+        createMiddleware({
+          onToolOutput() {
+            onToolOutputCalled = true;
+            return undefined;
+          },
+        }),
+      ],
+    });
+
+    await expect(
+      agent.generate({ prompt: "go", abortSignal: controller.signal }),
+    ).rejects.toBeInstanceOf(AgentRunCancelledError);
+    expect(onToolFinishCalled).toBe(false);
+    expect(onToolOutputCalled).toBe(false);
+  });
+
+  it("does not emit tool_result when aborted during tool output finalization", async () => {
+    const controller = new AbortController();
+    const tool = createTool({
+      name: "quick",
+      description: "Returns quickly.",
+      inputSchema: z.object({}),
+      async execute() {
+        return "ok";
+      },
+    });
+    const model: StreamingCompletionModel = {
+      provider: "test",
+      modelId: "test",
+      capabilities,
+      async completion() {
+        return response("unused");
+      },
+      async *streamCompletion() {
+        yield {
+          type: "final",
+          response: responseWithContent([AssistantContent.toolCall("call_1", "quick", {})]),
+        };
+      },
+    };
+    const agent = new Agent({
+      id: "finalize-abort-agent",
+      model,
+      tools: [tool],
+      middlewares: [
+        createMiddleware({
+          onToolOutput() {
+            controller.abort("caller stopped");
+            return undefined;
+          },
+        }),
+      ],
+    });
+
+    const events = await collect(agent.stream({ prompt: "go", abortSignal: controller.signal }));
+    expect(events.map((event) => event.type)).not.toContain("tool_result");
+    expect(events.at(-1)).toMatchObject({
+      type: "error",
+      error: expect.any(AgentRunCancelledError),
+    });
   });
 });
 

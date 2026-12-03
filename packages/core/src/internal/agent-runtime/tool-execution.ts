@@ -27,7 +27,7 @@ import { parseToolArgs } from "../../tool";
 import type { AgentMiddleware } from "../../agent/middleware";
 import { isQuestionTool } from "../../tool/question-tool";
 import { isSkillTool } from "../../tool/skill-tool-marker";
-import { throwIfAborted } from "../abort";
+import { abortError, throwIfAborted } from "../abort";
 import { mapWithConcurrency } from "../concurrency";
 import type { ToolApprovalRequest } from "./approval-request";
 import {
@@ -569,6 +569,8 @@ export class ToolCallExecutor {
       throw this.cancel(resultAction.reason);
     }
 
+    throwIfAborted(this.abortSignal);
+
     const resultPayload: ToolResultEventPayload = {
       type: "tool_result",
       toolName: args.toolCall.toolName,
@@ -675,11 +677,17 @@ export class ToolCallExecutor {
           }
         },
       };
+      const output = await raceWithAbort(prepared.call(toolContext), this.abortSignal);
+      throwIfAborted(this.abortSignal);
       return {
-        output: await prepared.call(toolContext),
+        output,
         failed: false,
       };
     } catch (error) {
+      if (this.abortSignal.aborted) {
+        throw error;
+      }
+
       return this.handleToolError(
         toolCall,
         hookArgs,
@@ -821,4 +829,31 @@ function createApprovalContext(
   }
 
   return context;
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return promise;
+
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.reject(abortError(signal.reason));
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      promise.catch(() => undefined);
+      reject(abortError(signal.reason));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }

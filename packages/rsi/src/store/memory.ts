@@ -202,6 +202,12 @@ export class InMemoryRsiStore implements RsiStore {
   }
 
   async putSignal(signal: RsiSignalRecord): Promise<void> {
+    const existing = this.signals.findIndex((item) => item.id === signal.id);
+
+    if (existing >= 0) {
+      this.signals.splice(existing, 1);
+    }
+
     this.signals.push(structuredClone(signal));
   }
 

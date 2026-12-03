@@ -1257,4 +1257,72 @@ describe("createRsi production lifecycle", () => {
     const rolloutAfter = await rsiPostCommit.getRollout();
     expect(rolloutAfter.championId).toBe(promotedCycle.candidateRevisionId);
   });
+
+  it("upserts explicit feedback per runId so changing negative feedback to positive clears triage", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "simple-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(): Promise<CompletionResponse> {
+        return {
+          choice: [{ type: "text", text: "answer" }],
+          usage: makeUsage(10, 5),
+          rawResponse: undefined,
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "feedback-upsert-agent",
+      models: { default: model },
+      defaultModel: "default",
+      evolvable: { instructions: { initial: "Be helpful.", maxLength: 500 } },
+    });
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        async propose() {
+          throw new Error("Coach should not be called after feedback is changed to positive.");
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0.5 },
+      },
+      rollout: { mode: "manual" },
+    });
+
+    const run = await rsi.generate({ prompt: "hello" });
+    const first = await rsi.recordFeedback(run.rsi.runId, { score: 0, label: "thumbs_down" });
+    const second = await rsi.recordFeedback(run.rsi.runId, { score: 1, label: "thumbs_up" });
+
+    expect(first.id).toBe(`feedback:${run.rsi.runId}`);
+    expect(second.id).toBe(`feedback:${run.rsi.runId}`);
+
+    const storedSignals = await store.listSignals({
+      agentId: harness.id,
+      runIds: [run.rsi.runId],
+    });
+    expect(storedSignals).toHaveLength(1);
+    expect(storedSignals[0]?.score).toBe(1);
+
+    const cycle = await rsi.evolve();
+    expect(cycle.status).toBe("skipped");
+    expect(cycle.reason).toContain("0/1 failing runs");
+  });
 });

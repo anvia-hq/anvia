@@ -407,7 +407,7 @@ export function createRsi<
       }
 
       const signal: RsiSignalRecord = {
-        id: idGenerator(),
+        id: `feedback:${runId}`,
         runId,
         agentId: harness.id,
         revisionId: run.revisionId,

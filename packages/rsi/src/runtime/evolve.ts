@@ -11,6 +11,8 @@ import type {
   RsiCoachOptions,
   RsiCycleRecord,
   RsiEvalGateOptions,
+  RsiEvolveProgressCallback,
+  RsiEvolveProgressEvent,
   RsiReplayExpected,
   RsiReplayTargetOutput,
   RsiRolloutMode,
@@ -143,6 +145,7 @@ export async function executeEvolutionCycle<
   EvalMetrics extends readonly EvalMetric<EvalInput, EvalActual, unknown, EvalExpected, string>[],
 >(input: {
   readonly scopeKey?: string | undefined;
+  readonly onProgress?: RsiEvolveProgressCallback | undefined;
   readonly harness: EvolvableAgentHarness<Output, Models, ContextDocument, RetrievalKey>;
   readonly store: RsiStore;
   readonly coach: RsiCoachOptions;
@@ -187,6 +190,7 @@ export async function executeEvolutionCycle<
     baselineCache,
     replayBaselineCache,
     transitions,
+    onProgress,
     now,
     idGenerator,
   } = input;
@@ -198,7 +202,15 @@ export async function executeEvolutionCycle<
   const lockTtlMs = budgets?.lockTtlMs ?? DEFAULT_LOCK_TTL_MS;
   const lease = await store.acquireLock(lockKey, lockOwner, lockTtlMs, startedAt);
 
-  const makeCycle = (
+  const emitProgress = async (event: RsiEvolveProgressEvent): Promise<void> => {
+    if (onProgress === undefined) return;
+
+    try {
+      await onProgress(event);
+    } catch {}
+  };
+
+  const makeCycle = async (
     championRevisionId: string,
     status: RsiCycleRecord["status"],
     reason: string,
@@ -207,19 +219,31 @@ export async function executeEvolutionCycle<
       readonly inspectedRunIds?: readonly string[] | undefined;
       readonly coachUsage?: RsiCycleRecord["coachUsage"];
     },
-  ): RsiCycleRecord => ({
-    id: `cyc_${idGenerator()}`,
-    agentId: harness.id,
-    scopeKey,
-    championRevisionId,
-    candidateRevisionId: extra?.candidateRevisionId,
-    status,
-    reason,
-    inspectedRunIds: extra?.inspectedRunIds ?? [],
-    coachUsage: extra?.coachUsage,
-    createdAt: startedIso,
-    completedAt: now().toISOString(),
-  });
+  ): Promise<RsiCycleRecord> => {
+    const cycle: RsiCycleRecord = {
+      id: `cyc_${idGenerator()}`,
+      agentId: harness.id,
+      scopeKey,
+      championRevisionId,
+      candidateRevisionId: extra?.candidateRevisionId,
+      status,
+      reason,
+      inspectedRunIds: extra?.inspectedRunIds ?? [],
+      coachUsage: extra?.coachUsage,
+      createdAt: startedIso,
+      completedAt: now().toISOString(),
+    };
+    await emitProgress({
+      phase: "decided",
+      agentId: harness.id,
+      scopeKey,
+      championRevisionId,
+      candidateRevisionId: extra?.candidateRevisionId,
+      status,
+      reason,
+    });
+    return cycle;
+  };
 
   const recordExecutedCycle = async (
     championRevisionId: string,
@@ -231,8 +255,29 @@ export async function executeEvolutionCycle<
       readonly coachUsage?: RsiCycleRecord["coachUsage"];
     },
   ): Promise<RsiCycleRecord> => {
-    const cycle = makeCycle(championRevisionId, status, reason, extra);
+    const cycle: RsiCycleRecord = {
+      id: `cyc_${idGenerator()}`,
+      agentId: harness.id,
+      scopeKey,
+      championRevisionId,
+      candidateRevisionId: extra?.candidateRevisionId,
+      status,
+      reason,
+      inspectedRunIds: extra?.inspectedRunIds ?? [],
+      coachUsage: extra?.coachUsage,
+      createdAt: startedIso,
+      completedAt: now().toISOString(),
+    };
     await store.putCycle(cycle);
+    await emitProgress({
+      phase: "decided",
+      agentId: harness.id,
+      scopeKey,
+      championRevisionId,
+      candidateRevisionId: extra?.candidateRevisionId,
+      status,
+      reason,
+    });
     return cycle;
   };
 
@@ -314,11 +359,15 @@ export async function executeEvolutionCycle<
     );
 
     if (activeRollout?.paused === true) {
-      return makeCycle(baselineRevisionId, "skipped", "RSI evolution is paused for this agent.");
+      return await makeCycle(
+        baselineRevisionId,
+        "skipped",
+        "RSI evolution is paused for this agent.",
+      );
     }
 
     if (activeRollout?.canaryId !== undefined) {
-      return makeCycle(
+      return await makeCycle(
         baselineRevisionId,
         "skipped",
         `Canary revision "${activeRollout.canaryId}" is still active; resolve rollout before evolving.`,
@@ -326,7 +375,7 @@ export async function executeEvolutionCycle<
     }
 
     if (activeRollout?.cooldownUntil !== undefined && activeRollout.cooldownUntil > startedIso) {
-      return makeCycle(
+      return await makeCycle(
         baselineRevisionId,
         "skipped",
         `Evolution is in cooldown until ${activeRollout.cooldownUntil}.`,
@@ -338,7 +387,7 @@ export async function executeEvolutionCycle<
     );
 
     if (existingPending !== undefined) {
-      return makeCycle(
+      return await makeCycle(
         baselineRevisionId,
         "skipped",
         `Candidate "${existingPending.id}" is already pending approval for champion "${baselineRevisionId}".`,
@@ -355,7 +404,7 @@ export async function executeEvolutionCycle<
       const executedCount = recentCycles.filter((cycle) => cycle.status !== "skipped").length;
 
       if (executedCount >= budgets.maxCyclesPerDay) {
-        return makeCycle(
+        return await makeCycle(
           baselineRevisionId,
           "skipped",
           `Daily evolution budget reached (${executedCount}/${budgets.maxCyclesPerDay}).`,
@@ -371,6 +420,14 @@ export async function executeEvolutionCycle<
     };
 
     const revisionsById = new Map(scopeRevisions.map((rev) => [rev.id, rev] as const));
+    const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
+    await emitProgress({
+      phase: "triaging",
+      agentId: harness.id,
+      scopeKey,
+      championRevisionId: baselineRevision.id,
+      minFailedRuns,
+    });
     const { failingRuns, signalsByRunId } = await selectEvolutionEvidence({
       store,
       agentId: harness.id,
@@ -380,10 +437,9 @@ export async function executeEvolutionCycle<
       negativeFeedbackThreshold,
       revisionsById,
     });
-    const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
 
     if (failingRuns.length < minFailedRuns) {
-      return makeCycle(
+      return await makeCycle(
         baselineRevision.id,
         "skipped",
         `Only ${failingRuns.length}/${minFailedRuns} failing runs accumulated for champion "${baselineRevision.id}".`,
@@ -396,6 +452,13 @@ export async function executeEvolutionCycle<
       .slice(0, coach.maxRejectedHistory ?? DEFAULT_MAX_REJECTED_HISTORY);
 
     const inspectedRunIds = failingRuns.map((run) => run.runId);
+    await emitProgress({
+      phase: "coaching",
+      agentId: harness.id,
+      scopeKey,
+      championRevisionId: baselineRevision.id,
+      failingRunCount: failingRuns.length,
+    });
     const { proposal, usage } = await proposeHarnessPatch(
       coach,
       {
@@ -463,7 +526,7 @@ export async function executeEvolutionCycle<
     const diffs = harness.diff(baselineEffectiveConfig, nextConfig);
 
     if (diffs.length === 0) {
-      return makeCycle(
+      return await makeCycle(
         baselineRevision.id,
         "skipped",
         "Coach proposed a no-op patch identical to the active champion.",
@@ -507,6 +570,7 @@ export async function executeEvolutionCycle<
         replayRuns: failingRuns,
         baselineCache,
         replayBaselineCache,
+        onProgress,
         now,
         idGenerator,
       });

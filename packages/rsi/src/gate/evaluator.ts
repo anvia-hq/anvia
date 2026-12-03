@@ -5,6 +5,7 @@ import {
   runEvalSuite,
   type EvalComparisonResult,
   type EvalMetric,
+  type EvalProgressEvent,
   type EvalSuiteResult,
   type RunEvalSuiteOptions,
 } from "@anvia/core/evals";
@@ -22,6 +23,8 @@ import type {
   RsiEvalGateOptions,
   RsiEvalReceipt,
   RsiEvalReplaySummary,
+  RsiEvolveProgressCallback,
+  RsiEvolveProgressEvent,
   RsiPromotionPolicy,
   RsiReplayExpected,
   RsiReplayTargetOutput,
@@ -34,6 +37,17 @@ type CachedBaseline<EvalInput, EvalActual, EvalExpected> = {
   readonly result: EvalSuiteResult<EvalInput, EvalActual, EvalExpected>;
   readonly observedTokens: number;
 };
+
+async function emitEvalProgress(
+  onProgress: RsiEvolveProgressCallback | undefined,
+  event: RsiEvolveProgressEvent,
+): Promise<void> {
+  if (onProgress === undefined) return;
+
+  try {
+    await onProgress(event);
+  } catch {}
+}
 
 function createEvalUsageCounter(): {
   readonly observer: AgentObserver;
@@ -242,11 +256,49 @@ export async function evaluateCandidateRevision<
   readonly replayBaselineCache?:
     | Map<string, CachedBaseline<string, RsiReplayTargetOutput, RsiReplayExpected>>
     | undefined;
+  readonly onProgress?: RsiEvolveProgressCallback | undefined;
   readonly now: () => Date;
   readonly idGenerator: () => string;
 }): Promise<RsiEvalReceipt> {
   const baselineConfig = input.baselineConfig ?? input.baseline.config;
   const candidateConfig = input.candidateConfig ?? input.candidate.config;
+  const scopeKey = input.candidate.scopeKey;
+  const staticSuiteName = input.evals.suite.name;
+  const initialStaticTotal = Array.isArray(input.evals.suite.cases)
+    ? input.evals.suite.cases.length
+    : 0;
+  const composeStaticProgress = (
+    target: "baseline" | "candidate",
+  ):
+    | ((event: EvalProgressEvent<EvalInput, EvalActual, EvalExpected>) => Promise<void>)
+    | undefined => {
+    const userOnProgress = input.evals.suite.onProgress;
+
+    if (userOnProgress === undefined && input.onProgress === undefined) {
+      return undefined;
+    }
+
+    return async (event) => {
+      if (userOnProgress !== undefined) {
+        await userOnProgress(event);
+      }
+
+      if (event.type === "case-complete") {
+        await emitEvalProgress(input.onProgress, {
+          phase: "evaluating_static",
+          agentId: input.harness.id,
+          scopeKey,
+          championRevisionId: input.baseline.id,
+          candidateRevisionId: input.candidate.id,
+          target,
+          suiteName: event.suiteName,
+          completed: event.completedCases,
+          total: event.totalCases,
+          caseId: event.result.case.id,
+        });
+      }
+    };
+  };
   const suiteFingerprint = computeSuiteFingerprint(
     input.evals as unknown as RsiEvalGateOptions<
       unknown,
@@ -266,6 +318,17 @@ export async function evaluateCandidateRevision<
   let cachedBaseline = input.baselineCache.get(cacheKey);
 
   if (cachedBaseline === undefined) {
+    await emitEvalProgress(input.onProgress, {
+      phase: "evaluating_static",
+      agentId: input.harness.id,
+      scopeKey,
+      championRevisionId: input.baseline.id,
+      candidateRevisionId: input.candidate.id,
+      target: "baseline",
+      suiteName: staticSuiteName,
+      completed: 0,
+      total: initialStaticTotal,
+    });
     const baselineCounter = createEvalUsageCounter();
     const baselineAgent = input.harness.buildAgent(baselineConfig, {
       observability: { observers: { rsiEvalUsage: baselineCounter.observer } },
@@ -274,6 +337,7 @@ export async function evaluateCandidateRevision<
     const baselineSuiteOptions = {
       ...input.evals.suite,
       target: baselineTarget,
+      onProgress: composeStaticProgress("baseline"),
     } as RunEvalSuiteOptions<EvalInput, EvalActual, EvalExpected, EvalMetrics>;
     const result = await runEvalSuite(baselineSuiteOptions);
     cachedBaseline = {
@@ -290,9 +354,34 @@ export async function evaluateCandidateRevision<
     }
 
     input.baselineCache.set(cacheKey, cachedBaseline);
+  } else {
+    const cachedCount = cachedBaseline.result.cases.total;
+    await emitEvalProgress(input.onProgress, {
+      phase: "evaluating_static",
+      agentId: input.harness.id,
+      scopeKey,
+      championRevisionId: input.baseline.id,
+      candidateRevisionId: input.candidate.id,
+      target: "baseline",
+      suiteName: staticSuiteName,
+      completed: cachedCount,
+      total: cachedCount,
+      cached: true,
+    });
   }
 
   const baselineResult = cachedBaseline.result;
+  await emitEvalProgress(input.onProgress, {
+    phase: "evaluating_static",
+    agentId: input.harness.id,
+    scopeKey,
+    championRevisionId: input.baseline.id,
+    candidateRevisionId: input.candidate.id,
+    target: "candidate",
+    suiteName: staticSuiteName,
+    completed: 0,
+    total: baselineResult.cases.total,
+  });
   const candidateCounter = createEvalUsageCounter();
   const candidateAgent = input.harness.buildAgent(candidateConfig, {
     observability: { observers: { rsiEvalUsage: candidateCounter.observer } },
@@ -301,6 +390,7 @@ export async function evaluateCandidateRevision<
   const candidateSuiteOptions = {
     ...input.evals.suite,
     target: candidateTarget,
+    onProgress: composeStaticProgress("candidate"),
   } as RunEvalSuiteOptions<EvalInput, EvalActual, EvalExpected, EvalMetrics>;
   const candidateResult = await runEvalSuite(candidateSuiteOptions);
 
@@ -460,7 +550,47 @@ export async function evaluateCandidateRevision<
         ? input.replayBaselineCache.get(replayCacheKey)
         : undefined;
 
+      const replaySuiteName = `${input.evals.suite.name}:replay`;
+      const makeReplayProgress = (
+        target: "baseline" | "candidate",
+      ):
+        | ((
+            event: EvalProgressEvent<string, RsiReplayTargetOutput, RsiReplayExpected>,
+          ) => Promise<void>)
+        | undefined => {
+        if (input.onProgress === undefined) return undefined;
+
+        return async (event) => {
+          if (event.type === "case-complete") {
+            await emitEvalProgress(input.onProgress, {
+              phase: "evaluating_replay",
+              agentId: input.harness.id,
+              scopeKey,
+              championRevisionId: input.baseline.id,
+              candidateRevisionId: input.candidate.id,
+              target,
+              suiteName: event.suiteName,
+              completed: event.completedCases,
+              total: event.totalCases,
+              caseId: event.result.case.id,
+              runId: event.result.case.expected?.originalRunId,
+            });
+          }
+        };
+      };
+
       if (cachedBaselineReplay === undefined) {
+        await emitEvalProgress(input.onProgress, {
+          phase: "evaluating_replay",
+          agentId: input.harness.id,
+          scopeKey,
+          championRevisionId: input.baseline.id,
+          candidateRevisionId: input.candidate.id,
+          target: "baseline",
+          suiteName: replaySuiteName,
+          completed: 0,
+          total: replayCases.length,
+        });
         const baselineReplayCounter = createEvalUsageCounter();
         const baselineReplayTarget = createTraceReplayTarget({
           harness: input.harness,
@@ -469,13 +599,25 @@ export async function evaluateCandidateRevision<
           stub,
           observer: baselineReplayCounter.observer,
         });
-        const baselineReplaySuiteResult = await runEvalSuite({
+        const baselineReplaySuiteOptions: RunEvalSuiteOptions<
+          string,
+          RsiReplayTargetOutput,
+          RsiReplayExpected,
+          typeof replayMetrics
+        > = {
           ...sharedReplaySuiteOptions,
-          name: `${input.evals.suite.name}:replay`,
+          name: replaySuiteName,
           cases: replayCases,
           metrics: replayMetrics,
           target: baselineReplayTarget,
-        });
+        };
+        const baselineReplayProgress = makeReplayProgress("baseline");
+
+        if (baselineReplayProgress !== undefined) {
+          baselineReplaySuiteOptions.onProgress = baselineReplayProgress;
+        }
+
+        const baselineReplaySuiteResult = await runEvalSuite(baselineReplaySuiteOptions);
         cachedBaselineReplay = {
           result: baselineReplaySuiteResult,
           observedTokens: baselineReplayCounter.getTotalTokens(),
@@ -492,9 +634,33 @@ export async function evaluateCandidateRevision<
 
           input.replayBaselineCache.set(replayCacheKey, cachedBaselineReplay);
         }
+      } else {
+        await emitEvalProgress(input.onProgress, {
+          phase: "evaluating_replay",
+          agentId: input.harness.id,
+          scopeKey,
+          championRevisionId: input.baseline.id,
+          candidateRevisionId: input.candidate.id,
+          target: "baseline",
+          suiteName: replaySuiteName,
+          completed: replayCases.length,
+          total: replayCases.length,
+          cached: true,
+        });
       }
 
       const baselineReplayResult = cachedBaselineReplay.result;
+      await emitEvalProgress(input.onProgress, {
+        phase: "evaluating_replay",
+        agentId: input.harness.id,
+        scopeKey,
+        championRevisionId: input.baseline.id,
+        candidateRevisionId: input.candidate.id,
+        target: "candidate",
+        suiteName: replaySuiteName,
+        completed: 0,
+        total: replayCases.length,
+      });
       const candidateReplayCounter = createEvalUsageCounter();
       const candidateReplayTarget = createTraceReplayTarget({
         harness: input.harness,
@@ -504,13 +670,25 @@ export async function evaluateCandidateRevision<
         observer: candidateReplayCounter.observer,
       });
 
-      const candidateReplayResult = await runEvalSuite({
+      const candidateReplaySuiteOptions: RunEvalSuiteOptions<
+        string,
+        RsiReplayTargetOutput,
+        RsiReplayExpected,
+        typeof replayMetrics
+      > = {
         ...sharedReplaySuiteOptions,
-        name: `${input.evals.suite.name}:replay`,
+        name: replaySuiteName,
         cases: replayCases,
         metrics: replayMetrics,
         target: candidateReplayTarget,
-      });
+      };
+      const candidateReplayProgress = makeReplayProgress("candidate");
+
+      if (candidateReplayProgress !== undefined) {
+        candidateReplaySuiteOptions.onProgress = candidateReplayProgress;
+      }
+
+      const candidateReplayResult = await runEvalSuite(candidateReplaySuiteOptions);
 
       const replayPolicy: RsiPromotionPolicy = input.evals.replay.gate ?? {};
       const replayComparison = compareEvalResults(

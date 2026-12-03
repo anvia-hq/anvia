@@ -429,20 +429,24 @@ export function createRsi<
 
     async getEvolveReadiness(readinessOptions?: { readonly scopeKey?: string | undefined }) {
       const scopeKey = normalizeScopeKey(readinessOptions?.scopeKey);
-      const globalRollout = await transitions.ensureGlobalBootstrapped();
-      const globalChampion = await transitions.loadSingleCompatibleRevision(
-        globalRollout.championId,
-      );
+      const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
+      const globalRollout = await store.getRollout(harness.id);
+
+      if (globalRollout === undefined) {
+        return {
+          failingRunCount: 0,
+          minFailedRuns,
+          ready: 0 >= minFailedRuns,
+        };
+      }
+
       const activeRollout =
         scopeKey === undefined ? globalRollout : await store.getRollout(harness.id, scopeKey);
       const baselineRevisionId = await transitions.resolveLiveChampionId(
         activeRollout,
         globalRollout,
       );
-      const { revision: baselineRevision } = await transitions.resolveEffectiveRevision(
-        baselineRevisionId,
-        globalChampion.config,
-      );
+      const baselineRevision = await transitions.loadSingleCompatibleRevision(baselineRevisionId);
       const { failingRuns } = await selectEvolutionEvidence({
         store,
         agentId: harness.id,
@@ -451,7 +455,6 @@ export function createRsi<
         coach,
         negativeFeedbackThreshold,
       });
-      const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
       return {
         failingRunCount: failingRuns.length,
         minFailedRuns,

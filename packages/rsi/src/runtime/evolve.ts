@@ -35,11 +35,20 @@ export async function selectEvolutionEvidence(input: {
   readonly scopeKey: string | undefined;
   readonly coach: RsiCoachOptions;
   readonly negativeFeedbackThreshold: number;
+  readonly revisionsById?: ReadonlyMap<string, HarnessRevision> | undefined;
 }): Promise<{
   readonly failingRuns: readonly RsiRunRecord[];
   readonly signalsByRunId: ReadonlyMap<string, readonly RsiSignalRecord[]>;
 }> {
-  const { store, agentId, baselineRevision, scopeKey, coach, negativeFeedbackThreshold } = input;
+  const {
+    store,
+    agentId,
+    baselineRevision,
+    scopeKey,
+    coach,
+    negativeFeedbackThreshold,
+    revisionsById,
+  } = input;
   const lineageIds = new Set<string>();
   const usedEvidenceRunIds = new Set<string>();
   let lineageCursor: HarnessRevision | undefined = baselineRevision;
@@ -55,10 +64,14 @@ export async function selectEvolutionEvidence(input: {
       usedEvidenceRunIds.add(usedRunId);
     }
 
-    lineageCursor =
-      lineageCursor.parentId === undefined
-        ? undefined
-        : await store.getRevision(lineageCursor.parentId);
+    if (lineageCursor.parentId === undefined) {
+      lineageCursor = undefined;
+    } else {
+      const parent: HarnessRevision | undefined =
+        revisionsById?.get(lineageCursor.parentId) ??
+        (await store.getRevision(lineageCursor.parentId));
+      lineageCursor = parent !== undefined && parent.agentId === agentId ? parent : undefined;
+    }
   }
 
   const scopedRuns = await store.listRuns({
@@ -235,14 +248,24 @@ export async function executeEvolutionCycle<
   }
 
   try {
-    const scopeRevisions = await store.listRevisions(harness.id, 100, { scopeKey });
+    const rawScopeRevisions = await store.listRevisions(harness.id, 100, { scopeKey });
+    const scopeRevisions: HarnessRevision[] = [];
 
-    for (const rev of scopeRevisions) {
+    for (const rev of rawScopeRevisions) {
       if (rev.status === "evaluating" && rev.evidenceRunIds.length > 0) {
+        const rejectionReason = "Interrupted before evaluation completed.";
         await store.updateRevisionStatus(rev.id, "rejected", {
-          rejectionReason: "Interrupted before evaluation completed.",
+          rejectionReason,
           updatedAt: startedIso,
         });
+        scopeRevisions.push({
+          ...rev,
+          status: "rejected",
+          rejectionReason,
+          updatedAt: startedIso,
+        });
+      } else {
+        scopeRevisions.push(rev);
       }
     }
 
@@ -312,6 +335,7 @@ export async function executeEvolutionCycle<
       config: baselineEffectiveConfig,
     };
 
+    const revisionsById = new Map(scopeRevisions.map((rev) => [rev.id, rev] as const));
     const { failingRuns, signalsByRunId } = await selectEvolutionEvidence({
       store,
       agentId: harness.id,
@@ -319,6 +343,7 @@ export async function executeEvolutionCycle<
       scopeKey,
       coach,
       negativeFeedbackThreshold,
+      revisionsById,
     });
     const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
 

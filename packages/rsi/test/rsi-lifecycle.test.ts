@@ -1308,7 +1308,9 @@ describe("createRsi production lifecycle", () => {
     });
 
     const run = await rsi.generate({ prompt: "hello" });
+    const otherRun = await rsi.generate({ prompt: "second" });
     const first = await rsi.recordFeedback(run.rsi.runId, { score: 0, label: "thumbs_down" });
+    await rsi.recordFeedback(otherRun.rsi.runId, { score: 1, label: "other_up" });
     const second = await rsi.recordFeedback(run.rsi.runId, { score: 1, label: "thumbs_up" });
 
     expect(first.id).toBe(`feedback:${run.rsi.runId}`);
@@ -1320,6 +1322,12 @@ describe("createRsi production lifecycle", () => {
     });
     expect(storedSignals).toHaveLength(1);
     expect(storedSignals[0]?.score).toBe(1);
+
+    const allSignals = await store.listSignals({ agentId: harness.id });
+    expect(allSignals.map((signal) => signal.id)).toEqual([
+      `feedback:${otherRun.rsi.runId}`,
+      `feedback:${run.rsi.runId}`,
+    ]);
 
     const cycle = await rsi.evolve();
     expect(cycle.status).toBe("skipped");
@@ -1358,6 +1366,7 @@ describe("createRsi production lifecycle", () => {
       evolvable: { instructions: { initial: "Find orders.", maxLength: 500 } },
     });
     const inspectedByCycle: string[][] = [];
+    const rejectedHistoryByCycle: string[][] = [];
 
     const rsi = createRsi({
       harness,
@@ -1366,6 +1375,7 @@ describe("createRsi production lifecycle", () => {
         minFailedRunsToTrigger: 1,
         async propose(context) {
           inspectedByCycle.push(context.failingRuns.map((run) => run.runId));
+          rejectedHistoryByCycle.push(context.rejectedHistory.map((rev) => rev.id));
           return {
             proposal: {
               diagnosis: "Missing ISO date rule.",
@@ -1398,6 +1408,13 @@ describe("createRsi production lifecycle", () => {
       evidenceRunIds: ["run_interrupted"],
       status: "evaluating",
     });
+    await store.putRevision({
+      ...baselineRev,
+      id: "rev_manual_eval",
+      parentId: baselineRev.id,
+      evidenceRunIds: [],
+      status: "evaluating",
+    });
 
     const run1 = await rsi.generate({ prompt: "Find order" });
     const run2 = await rsi.generate({ prompt: "Find order again" });
@@ -1406,10 +1423,12 @@ describe("createRsi production lifecycle", () => {
     const firstCycle = await rsi.evolve();
     expect(firstCycle.status).toBe("promoted");
     expect(inspectedByCycle[0]).toEqual([run1.rsi.runId]);
+    expect(rejectedHistoryByCycle[0]).toContain("rev_interrupted_eval");
 
     const reaped = await rsi.getRevision("rev_interrupted_eval");
     expect(reaped?.status).toBe("rejected");
     expect(reaped?.rejectionReason).toBe("Interrupted before evaluation completed.");
+    expect((await rsi.getRevision("rev_manual_eval"))?.status).toBe("evaluating");
 
     const secondCycle = await rsi.evolve();
     expect(secondCycle.status).toBe("skipped");
@@ -1476,6 +1495,8 @@ describe("createRsi production lifecycle", () => {
       minFailedRuns: 2,
       ready: false,
     });
+    expect(await store.getRollout(harness.id)).toBeUndefined();
+    expect(await store.listRevisions(harness.id)).toEqual([]);
 
     const tenantRun1 = await rsi.generate({ prompt: "one", scopeKey: "tenant-a" });
     await rsi.recordFeedback(tenantRun1.rsi.runId, { score: 0 });

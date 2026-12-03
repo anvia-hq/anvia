@@ -20,6 +20,7 @@ import {
   StudioPageHeader,
   StudioPageShell,
   StudioRefreshButton,
+  studioSelectableRowClass,
   StudioStatusBadge,
   StudioSurface,
 } from "../../components/ui/studio";
@@ -471,9 +472,10 @@ function SandboxRail(props: {
         {props.sandboxes.map((sandbox) => (
           <Button
             className={cn(
-              "mb-1 grid h-auto min-h-16 w-full justify-stretch gap-1 rounded-lg px-3 py-2.5 text-left",
-              sandbox.ref === props.selectedRef && "border-border bg-accent text-foreground",
+              "mb-1 grid h-auto min-h-16 w-full justify-stretch gap-1 px-3 py-2.5 text-left",
+              studioSelectableRowClass(sandbox.ref === props.selectedRef),
             )}
+            aria-current={sandbox.ref === props.selectedRef ? "true" : undefined}
             key={sandbox.ref}
             type="button"
             variant="ghost"
@@ -741,9 +743,10 @@ function RuntimePanel(props: {
         {props.processes.map((process) => (
           <Button
             className={cn(
-              "grid h-auto min-h-11 w-full grid-cols-[minmax(0,1fr)_auto] justify-stretch gap-3 rounded-md px-3 py-2 text-left",
-              process.id === props.selectedProcessId && "border-border bg-accent text-foreground",
+              "grid h-auto min-h-11 w-full grid-cols-[minmax(0,1fr)_auto] justify-stretch gap-3 px-3 py-2 text-left",
+              studioSelectableRowClass(process.id === props.selectedProcessId),
             )}
+            aria-current={process.id === props.selectedProcessId ? "true" : undefined}
             key={process.id}
             type="button"
             variant="ghost"

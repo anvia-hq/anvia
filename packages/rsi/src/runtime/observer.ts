@@ -12,6 +12,7 @@ import type {
   AgentToolStartArgs,
 } from "@anvia/core/observability";
 import type { Redactor } from "@anvia/core/redaction";
+import { RsiBoundsError } from "../errors.js";
 import type {
   RsiRunRecord,
   RsiRunRole,
@@ -20,9 +21,28 @@ import type {
   RsiToolTraceStep,
 } from "../types.js";
 
-const MAX_SNIPPET_LENGTH = 2_000;
-const DEFAULT_MAX_TOOL_TRACE_LENGTH = 8_000;
-const MAX_TOOL_STEPS = 50;
+/** Default maximum length for captured prompt, output, and error text snippets. */
+export const DEFAULT_MAX_SNIPPET_LENGTH = 2_000;
+/** Default maximum length for each captured tool call argument, result, or error string. */
+export const DEFAULT_MAX_TOOL_TRACE_LENGTH = 8_000;
+/** Default maximum number of tool execution steps captured per run record. */
+export const DEFAULT_MAX_TOOL_STEPS = 50;
+
+function resolveNonNegativeIntBound(
+  value: number | undefined,
+  fallback: number,
+  name: string,
+): number {
+  if (value === undefined) return fallback;
+
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RsiBoundsError(`Invalid observer trace bound "${name}".`, [
+      `${name} must be a non-negative integer (got ${String(value)}).`,
+    ]);
+  }
+
+  return value;
+}
 
 function extractPromptText(prompt: { readonly content: Message["content"] }): string {
   if (typeof prompt.content === "string") {
@@ -40,7 +60,7 @@ function extractPromptText(prompt: { readonly content: Message["content"] }): st
   return parts.join("\n");
 }
 
-function truncateText(value: string, maxLength = MAX_SNIPPET_LENGTH): string {
+function truncateText(value: string, maxLength = DEFAULT_MAX_SNIPPET_LENGTH): string {
   if (value.length <= maxLength) return value;
 
   if (maxLength <= 3) {
@@ -72,8 +92,8 @@ function redactAndTruncate(
   return { text: truncateText(redacted, maxLength), truncated: true };
 }
 
-function redactText(value: string, redactor: Redactor | undefined): string {
-  return redactAndTruncate(value, redactor, MAX_SNIPPET_LENGTH).text;
+function redactText(value: string, redactor: Redactor | undefined, maxLength: number): string {
+  return redactAndTruncate(value, redactor, maxLength).text;
 }
 
 /** Options for creating an `AgentObserver` that captures production runs and implicit signals. */
@@ -88,6 +108,8 @@ export type CreateRsiObserverOptions = {
   readonly store: RsiStore;
   readonly redactor?: Redactor | undefined;
   readonly maxToolTraceLength?: number | undefined;
+  readonly maxToolSteps?: number | undefined;
+  readonly maxSnippetLength?: number | undefined;
   readonly estimateCost?: ((usage: Usage, modelKey: string) => number | undefined) | undefined;
   readonly now: () => Date;
   readonly idGenerator: () => string;
@@ -99,14 +121,31 @@ export type CreateRsiObserverOptions = {
  * extracts automatic implicit failure signals without touching the hot-path LLM loop.
  */
 export function createRsiObserver(options: CreateRsiObserverOptions): AgentObserver {
+  const maxSnippetLength = resolveNonNegativeIntBound(
+    options.maxSnippetLength,
+    DEFAULT_MAX_SNIPPET_LENGTH,
+    "maxSnippetLength",
+  );
+  const maxToolTraceLength = resolveNonNegativeIntBound(
+    options.maxToolTraceLength,
+    DEFAULT_MAX_TOOL_TRACE_LENGTH,
+    "maxToolTraceLength",
+  );
+  const maxToolSteps = resolveNonNegativeIntBound(
+    options.maxToolSteps,
+    DEFAULT_MAX_TOOL_STEPS,
+    "maxToolSteps",
+  );
+
   return {
     startRun(startArgs: AgentRunStartArgs): AgentRunObserver {
       const startedAt = options.now().getTime();
       const persistedRunId = options.runIdOverride ?? startArgs.runId;
+      const memoryRunId = startArgs.runId;
       const promptResult = redactAndTruncate(
         extractPromptText(startArgs.prompt),
         options.redactor,
-        MAX_SNIPPET_LENGTH,
+        maxSnippetLength,
       );
       const promptText = promptResult.text;
       const toolSteps: RsiToolTraceStep[] = [];
@@ -135,6 +174,7 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
 
         const runRecord: RsiRunRecord = {
           runId: persistedRunId,
+          memoryRunId,
           agentId: options.agentId,
           revisionId: options.revisionId,
           role: options.role,
@@ -143,11 +183,11 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
           status: input.status,
           blockedStage: input.blockedStage,
           prompt: promptText,
-          outputText: redactText(input.outputText, options.redactor),
+          outputText: redactText(input.outputText, options.redactor, maxSnippetLength),
           errorMessage:
             input.errorMessage === undefined
               ? undefined
-              : redactText(input.errorMessage, options.redactor),
+              : redactText(input.errorMessage, options.redactor, maxSnippetLength),
           turns,
           maxTurns: startArgs.maxTurns,
           exhaustedMaxTurns: input.exhaustedMaxTurns,
@@ -185,11 +225,14 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
           };
         },
         startTool(toolArgs: AgentToolStartArgs): AgentToolObserver {
-          const maxToolLength = options.maxToolTraceLength ?? DEFAULT_MAX_TOOL_TRACE_LENGTH;
-          const redactedArgs = redactAndTruncate(toolArgs.args, options.redactor, maxToolLength);
+          const redactedArgs = redactAndTruncate(
+            toolArgs.args,
+            options.redactor,
+            maxToolTraceLength,
+          );
           return {
             end(endArgs: AgentToolEndArgs) {
-              if (toolSteps.length >= MAX_TOOL_STEPS) {
+              if (toolSteps.length >= maxToolSteps) {
                 traceTruncated = true;
                 return;
               }
@@ -197,7 +240,7 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
               const redactedResult = redactAndTruncate(
                 endArgs.result,
                 options.redactor,
-                maxToolLength,
+                maxToolTraceLength,
               );
               const truncated = redactedArgs.truncated || redactedResult.truncated;
 
@@ -215,7 +258,7 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
               });
             },
             error(errArgs: AgentToolErrorArgs) {
-              if (toolSteps.length >= MAX_TOOL_STEPS) {
+              if (toolSteps.length >= maxToolSteps) {
                 traceTruncated = true;
                 return;
               }
@@ -223,7 +266,7 @@ export function createRsiObserver(options: CreateRsiObserverOptions): AgentObser
               const redactedError = redactAndTruncate(
                 formatError(errArgs.error),
                 options.redactor,
-                maxToolLength,
+                maxToolTraceLength,
               );
               const truncated = redactedArgs.truncated || redactedError.truncated;
 

@@ -10,7 +10,13 @@ export {
 } from "./harness/schema.js";
 export { DEFAULT_RSI_SKILLS_TOOL_NAME } from "./harness/wrappers.js";
 export { createRsi } from "./runtime/create-rsi.js";
-export { createRsiObserver, detectImplicitSignals } from "./runtime/observer.js";
+export {
+  DEFAULT_MAX_SNIPPET_LENGTH,
+  DEFAULT_MAX_TOOL_STEPS,
+  DEFAULT_MAX_TOOL_TRACE_LENGTH,
+  createRsiObserver,
+  detectImplicitSignals,
+} from "./runtime/observer.js";
 export { computeRevisionMetrics, routingBucket, selectRolloutTarget } from "./runtime/routing.js";
 export { normalizeScopeKey, resolveLayeredConfig } from "./runtime/scope.js";
 export { triageFailingRuns } from "./engine/coach.js";

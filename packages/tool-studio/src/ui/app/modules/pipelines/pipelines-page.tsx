@@ -825,7 +825,7 @@ function PipelineRunPanel(props: {
       ) : null}
 
       {showActiveResult ? (
-        <section className="grid gap-5 border-t border-hair pt-5">
+        <section className="grid gap-5 pt-5">
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
               <RunStatusIcon
@@ -879,7 +879,7 @@ function PipelineRunPanel(props: {
           ) : null}
         </section>
       ) : (
-        <section className="grid gap-5 border-t border-hair pt-5">
+        <section className="grid gap-5 pt-5">
           {props.steps.length > 0 ? (
             <div className="grid gap-2">
               <div className="flex items-baseline justify-between gap-2">
@@ -1039,7 +1039,7 @@ function StageInspectorPanel(props: {
           </p>
         ) : null}
 
-        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-hair pt-2.5 text-xs">
+        <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 pt-2.5 text-xs">
           <dt className="text-muted-foreground">Stage ID</dt>
           <dd className="m-0 truncate font-mono text-foreground">{node.id}</dd>
           {node.branchKey !== undefined ? (
@@ -1425,7 +1425,7 @@ function PipelineHistoryPanel(props: {
               </div>
             </button>
 
-            <div className="flex items-center justify-end gap-1.5 border-t border-hair pt-2">
+            <div className="flex items-center justify-end gap-1.5 pt-2">
               <Button
                 className="h-7 rounded-md px-2 text-xs"
                 disabled={props.disabled}

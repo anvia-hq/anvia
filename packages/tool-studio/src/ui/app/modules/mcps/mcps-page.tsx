@@ -271,7 +271,7 @@ function McpToolRow(props: {
       <div className="grid content-start gap-4 rounded-lg bg-card p-3">
         <div className="grid gap-1">
           <h3 className="m-0 truncate text-sm font-semibold text-foreground">{props.tool.name}</h3>
-          <span className=" text-xs font-medium text-muted-foreground">{props.tool.source}</span>
+          <span className="text-xs font-medium text-muted-foreground">{props.tool.source}</span>
         </div>
         <p className="m-0 max-w-[62ch] text-sm leading-6 text-muted-foreground">
           {props.tool.description}

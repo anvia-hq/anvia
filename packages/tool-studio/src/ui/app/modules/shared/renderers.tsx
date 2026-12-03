@@ -35,7 +35,7 @@ function createMarkdownComponents(size: MarkdownSize): MarkdownComponents {
   return {
     table({ children }) {
       return (
-        <div className="my-4 w-full min-w-0 overflow-hidden rounded-none border border-hair bg-card shadow-none">
+        <div className="my-4 w-full min-w-0 overflow-hidden rounded-lg bg-card shadow-none">
           <div className="min-w-0 overflow-x-auto">
             <table
               className={cn(
@@ -90,7 +90,7 @@ export function ToolPayload(props: { title: string; value: string }) {
   return (
     <section className="min-w-0 overflow-hidden">
       <div className="flex min-h-7 items-center gap-3">
-        <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
+        <div className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
           {props.title}
         </div>
       </div>

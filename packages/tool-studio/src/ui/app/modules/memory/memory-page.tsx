@@ -470,11 +470,11 @@ function ConversationLedger(props: {
       <div className="grid gap-3 py-4">
         <SectionLabel label="Conversations" value={props.conversations.length} />
         {props.conversations.length === 0 ? (
-          <div className="border-y border-dashed border-hair px-3 py-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg bg-card px-3 py-8 text-center text-sm text-muted-foreground">
             No conversations for this user.
           </div>
         ) : (
-          <div className="grid border-y border-hair">
+          <div className="grid">
             {props.conversations.map((conversation) => (
               <ConversationRow
                 active={conversation.ref === props.selectedConversationRef}
@@ -571,7 +571,7 @@ function ConversationDetail(props: {
               </Badge>
             </div>
           </div>
-          <div className="grid border-y border-hair sm:grid-cols-4 sm:divide-x sm:divide-hair">
+          <div className="grid sm:grid-cols-4">
             <Fact label="user" value={props.conversation.userId} />
             <Fact label="messages" value={props.conversation.messageCount} />
             <Fact label="created" value={formatRelativeTime(props.conversation.createdAt)} />
@@ -610,7 +610,7 @@ function UnavailableSource(props: { source: StudioMemorySourceSummary }) {
 function JsonPanel(props: { title: string; value: unknown }) {
   const count = Array.isArray(props.value) ? props.value.length : undefined;
   return (
-    <details className="group grid min-w-0 overflow-hidden border-y border-hair" open>
+    <details className="group grid min-w-0 overflow-hidden" open>
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-label text-muted-foreground marker:hidden">
         <span>{props.title}</span>
         <span className="font-medium normal-case tracking-normal">

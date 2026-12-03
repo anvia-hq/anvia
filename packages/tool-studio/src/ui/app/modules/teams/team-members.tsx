@@ -55,7 +55,7 @@ export function TeamMembers(props: {
         )}
       </div>
       {selected && (
-        <section className="space-y-4 border-t border-hair pt-4" aria-label="Member details">
+        <section className="space-y-4 pt-4" aria-label="Member details">
           <div>
             <h3 className="text-sm font-medium">{selected.name}</h3>
             <p className="break-all text-xs text-muted-foreground">

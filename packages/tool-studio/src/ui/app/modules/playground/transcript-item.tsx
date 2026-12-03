@@ -755,7 +755,7 @@ function previewArgValue(value: unknown): string {
 
 function ChildAgentActivity(props: { events: NonNullable<ToolMessage["childEvents"]> }) {
   return (
-    <div className="overflow-hidden rounded-none border border-hair bg-background">
+    <div className="overflow-hidden rounded-lg bg-card">
       <div className="bg-muted px-3 py-2 text-xs font-semibold uppercase tracking-label text-muted-foreground">
         Subagent activity
       </div>
@@ -766,7 +766,7 @@ function ChildAgentActivity(props: { events: NonNullable<ToolMessage["childEvent
           if (event.kind === "message" || event.kind === "reasoning") {
             return (
               <div
-                className="grid gap-1 rounded-none border border-hair bg-card p-3"
+                className="grid gap-1 rounded-lg bg-card p-3"
                 key={`${event.kind}-${event.agentId}-${index}`}
               >
                 <div className="flex min-w-0 items-center gap-2">
@@ -784,7 +784,7 @@ function ChildAgentActivity(props: { events: NonNullable<ToolMessage["childEvent
 
           return (
             <div
-              className="grid gap-2 rounded-none border border-hair bg-card p-3"
+              className="grid gap-2 rounded-lg bg-card p-3"
               key={`${event.kind}-${event.agentId}-${event.toolName}-${event.callId ?? index}`}
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -845,7 +845,7 @@ function ToolQuestionPanel(props: {
 
   if (activeQuestion === undefined) {
     return (
-      <div className="rounded-none border border-border bg-background p-4 text-sm font-medium text-muted-foreground">
+      <div className="rounded-lg border border-border bg-background p-4 text-sm font-medium text-muted-foreground">
         No questions
       </div>
     );
@@ -921,7 +921,7 @@ function ToolQuestionPanel(props: {
   return (
     <div className="grid gap-3">
       {props.question.status === "cancelled" ? (
-        <div className="rounded-none border border-hair bg-muted px-3 py-2.5 text-sm font-medium text-muted-foreground">
+        <div className="rounded-lg bg-card px-3 py-2.5 text-sm font-medium text-muted-foreground">
           Question cancelled
         </div>
       ) : null}
@@ -968,10 +968,10 @@ function QuestionPromptControl(props: {
   }
 
   return (
-    <section className="grid gap-4 rounded-none border border-hair bg-background p-4">
+    <section className="grid gap-4 rounded-lg bg-card p-4">
       <div className="flex min-w-0 items-start justify-between gap-4">
         <div className="grid min-w-0 gap-2">
-          <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
+          <div className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Question {props.index + 1} of {props.total}
           </div>
           <h3 className="m-0 text-base font-semibold leading-7 text-foreground [overflow-wrap:anywhere]">
@@ -1054,7 +1054,7 @@ function questionDraftAnswer(value: QuestionDraft | undefined): string {
 
 function ToolApprovalPanel(props: { approval: ToolApproval }) {
   return (
-    <div className="grid gap-2 rounded-none border border-hair bg-muted px-3 py-2.5">
+    <div className="grid gap-2 rounded-lg bg-card px-3 py-2.5">
       <div className="flex min-w-0 items-center gap-2">
         <Badge
           className={cn(

@@ -7,7 +7,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --tracking-label: 0.16em;
+  --tracking-label: 0.06em;
   --font-heading: var(--font-sans);
   --font-logo: "Geist Mono Variable", monospace;
   --font-mono: "Geist Mono Variable", monospace;
@@ -92,19 +92,19 @@
   --ops-ink: var(--zinc-900);
   --ops-muted: var(--zinc-600);
   --ops-dim: var(--zinc-400);
-  --ops-line: var(--zinc-300);
-  --ops-hair: var(--zinc-200);
+  --ops-line: var(--zinc-200);
+  --ops-hair: #efeff1;
   --ops-strong: var(--zinc-900);
   --ops-strong-text: var(--zinc-50);
   --ops-hover-surface: transparent;
   --ops-control-active: var(--zinc-200);
   --ops-row-selected: var(--zinc-200);
-  --ops-brand-bright: #2bf563;
-  --ops-brand-bright-hover: #24dc59;
+  --ops-brand-bright: var(--ops-strong);
+  --ops-brand-bright-hover: color-mix(in srgb, var(--ops-strong) 88%, transparent);
   --ops-viz-blue: #5b8def;
   --ops-viz-gold: #d8a640;
   --ops-viz-red: #db5b5b;
-  --ops-status-success: #4fc77a;
+  --ops-status-success: var(--zinc-500);
   --ops-purple: #7c3aed;
   --ops-orange: #d97706;
 
@@ -121,11 +121,10 @@
   --sb-action: var(--ops-brand-bright);
   --sb-action-hover: var(--ops-brand-bright-hover);
   --sb-action-muted: color-mix(in srgb, var(--sb-action) 35%, transparent);
-  --sb-action-text: var(--zinc-950);
-  --sb-green: var(--ops-brand-bright);
+  --sb-action-text: var(--ops-strong-text);
   --sb-header: color-mix(in srgb, var(--sb-bg) 95%, transparent);
-  --sb-status-success-ink: #166534;
-  --sb-status-success-fill: #dcfce7;
+  --sb-status-success-ink: var(--zinc-700);
+  --sb-status-success-fill: var(--zinc-200);
   --sb-status-danger-ink: #991b1b;
   --sb-status-danger-fill: #fee2e2;
   --sb-status-pending-ink: #854d0e;
@@ -147,7 +146,7 @@
   --sb-code-keyword: #9c2c62;
   --sb-code-type: #087d78;
   --sb-code-function: #255fa6;
-  --sb-code-string: #257044;
+  --sb-code-string: #8a5a12;
   --sb-code-number: #955810;
   --sb-code-literal: #7144a5;
   --sb-code-comment: #788079;
@@ -175,7 +174,7 @@
   --chart-2: var(--ops-viz-blue);
   --chart-3: var(--ops-viz-red);
   --chart-4: var(--ops-status-success);
-  --chart-5: var(--ops-brand-bright);
+  --chart-5: var(--zinc-400);
   --radius: 0.5rem;
   --sidebar: var(--sb-bg);
   --sidebar-foreground: var(--sb-ink);
@@ -197,13 +196,13 @@
   --ops-muted: #909098;
   --ops-dim: #55555c;
   --ops-line: #2a2a2e;
-  --ops-hair: #232326;
+  --ops-hair: #1f1f22;
   --ops-strong: var(--white);
   --ops-strong-text: var(--zinc-950);
   --ops-control-active: #232326;
   --ops-row-selected: #232326;
-  --sb-status-success-ink: #86efac;
-  --sb-status-success-fill: #14532d;
+  --sb-status-success-ink: var(--zinc-300);
+  --sb-status-success-fill: var(--zinc-800);
   --sb-status-danger-ink: #fca5a5;
   --sb-status-danger-fill: #7f1d1d;
   --sb-status-pending-ink: #fde047;
@@ -214,7 +213,7 @@
   --sb-code-keyword: #e6a15c;
   --sb-code-type: #62c3b5;
   --sb-code-function: #78aee8;
-  --sb-code-string: #9fbd73;
+  --sb-code-string: #d6b27a;
   --sb-code-number: #bd93d8;
   --sb-code-literal: #df7d68;
   --sb-code-comment: #56606a;

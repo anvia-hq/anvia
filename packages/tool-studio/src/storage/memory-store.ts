@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue, Message } from "@anvia/core/completion";
+import type { JsonObject, Message } from "@anvia/core/completion";
 import type {
   MemoryAppendOptions,
   MemoryCompactionCapability,
@@ -7,9 +7,10 @@ import type {
   MemoryErrorOptions,
   MemoryScope,
 } from "@anvia/core/memory";
+import { serializeError } from "../runtime/errors";
 import { traceSummary } from "../runtime/trace-summary";
 import { renumberTranscript, transcriptFromMessages } from "../runtime/transcript";
-import { isJsonObject, isJsonValue } from "../runtime/type-guards";
+import { isJsonObject } from "../runtime/type-guards";
 import type {
   StudioPipelineLogAppendInput,
   StudioPipelineLogEntry,
@@ -161,12 +162,19 @@ class InMemoryStudioStore
   }
 
   async recordError(input: MemoryErrorOptions): Promise<void> {
+    const runId = studioRunId(input.scope) ?? input.runId;
+    const session = this.sessions.get(input.scope.sessionId);
+    const existing = session?.runs.find((run) => run.runId === runId);
+    const transcript =
+      existing !== undefined && existing.transcript.length > 0
+        ? structuredClone(existing.transcript)
+        : transcriptFromMessages(input.messages);
     await this.saveSessionRunTranscript({
       id: input.scope.sessionId,
-      runId: studioRunId(input.scope) ?? input.runId,
-      transcript: transcriptFromMessages(input.messages),
+      runId,
+      transcript,
       status: "error",
-      error: serializeJsonError(input.error),
+      error: serializeError(input.error),
     });
   }
 
@@ -212,17 +220,27 @@ class InMemoryStudioStore
 
     const now = new Date().toISOString();
     const existingIndex = session.runs.findIndex((run) => run.runId === input.runId);
-    const run = {
+    const existing = existingIndex === -1 ? undefined : session.runs[existingIndex];
+    const resolvedTitle = existing?.title ?? input.title;
+    const run: MemorySessionRecord["runs"][number] = {
       ...input,
       transcript: renumberTranscript(input.transcript),
-      createdAt: existingIndex === -1 ? now : (session.runs[existingIndex]?.createdAt ?? now),
+      createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
+
+    if (resolvedTitle !== undefined) {
+      run.title = resolvedTitle;
+    }
 
     if (existingIndex === -1) {
       session.runs.push(run);
     } else {
       session.runs[existingIndex] = run;
+    }
+
+    if (session.title === undefined && input.title !== undefined) {
+      session.title = input.title;
     }
 
     session.updatedAt = now;
@@ -231,11 +249,15 @@ class InMemoryStudioStore
 
   appendSessionLog(input: StudioSessionLogAppendInput): StudioSessionLogEntry {
     const session = this.sessions.get(input.sessionId);
-    const logs = session?.logs ?? [];
+
+    if (session === undefined) {
+      throw new Error("Session not found");
+    }
+
     const entry: StudioSessionLogEntry = {
       id: globalThis.crypto.randomUUID(),
       sessionId: input.sessionId,
-      sequence: logs.length,
+      sequence: session.logs.length,
       timestamp: new Date().toISOString(),
       level: input.level,
       category: input.category,
@@ -247,11 +269,7 @@ class InMemoryStudioStore
 
     if (input.metadata !== undefined) entry.metadata = input.metadata;
 
-    if (session !== undefined) {
-      session.logs.push(entry);
-      session.updatedAt = entry.timestamp;
-    }
-
+    session.logs.push(entry);
     return entry;
   }
 
@@ -271,13 +289,21 @@ class InMemoryStudioStore
   }
 
   listTraces(options: StudioTraceListOptions): StudioTraceSummary[] {
+    return this.listTracesDetail(options).map(traceSummary);
+  }
+
+  listTracesDetail(options: StudioTraceListOptions): StudioTrace[] {
     return [...this.traces.values()]
       .filter((trace) => options.sessionId === undefined || trace.sessionId === options.sessionId)
       .filter((trace) => options.status === undefined || trace.status === options.status)
-      .filter((trace) => options.agentId === undefined || traceAgentId(trace) === options.agentId)
+      .filter(
+        (trace) =>
+          options.agentId === undefined ||
+          this.sessions.get(trace.sessionId)?.agentId === options.agentId ||
+          traceAgentId(trace) === options.agentId,
+      )
       .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))
-      .slice(0, options.limit)
-      .map(traceSummary);
+      .slice(0, options.limit);
   }
 
   listSessionTraces(options: StudioSessionTraceListOptions): StudioTraceSummary[] {
@@ -294,7 +320,13 @@ class InMemoryStudioStore
   }
 
   appendPipelineLog(input: StudioPipelineLogAppendInput): StudioPipelineLogEntry {
-    const logs = this.pipelineLogs.get(input.pipelineId) ?? [];
+    let logs = this.pipelineLogs.get(input.pipelineId);
+
+    if (logs === undefined) {
+      logs = [];
+      this.pipelineLogs.set(input.pipelineId, logs);
+    }
+
     const entry: StudioPipelineLogEntry = {
       id: globalThis.crypto.randomUUID(),
       pipelineId: input.pipelineId,
@@ -310,7 +342,7 @@ class InMemoryStudioStore
 
     if (input.metadata !== undefined) entry.metadata = input.metadata;
 
-    this.pipelineLogs.set(input.pipelineId, [...logs, entry]);
+    logs.push(entry);
     return entry;
   }
 
@@ -339,7 +371,7 @@ class InMemoryStudioStore
 
     if (input.durationMs !== undefined) record.durationMs = input.durationMs;
 
-    this.pipelineRuns.set(input.runId, record);
+    this.pipelineRuns.set(pipelineRunKey(input.pipelineId, input.runId), record);
     return record;
   }
 
@@ -347,8 +379,7 @@ class InMemoryStudioStore
     pipelineId: string;
     runId: string;
   }): StudioPipelineRunRecord | undefined {
-    const run = this.pipelineRuns.get(options.runId);
-    return run?.pipelineId === options.pipelineId ? run : undefined;
+    return this.pipelineRuns.get(pipelineRunKey(options.pipelineId, options.runId));
   }
 
   listPipelineRuns(options: StudioPipelineRunListOptions): StudioPipelineRunRecord[] {
@@ -411,13 +442,6 @@ function projectedMessages(
   ];
 }
 
-function serializeJsonError(error: unknown): JsonValue {
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message,
-    };
-  }
-
-  return isJsonValue(error) ? error : String(error);
+function pipelineRunKey(pipelineId: string, runId: string): string {
+  return `${pipelineId}\0${runId}`;
 }

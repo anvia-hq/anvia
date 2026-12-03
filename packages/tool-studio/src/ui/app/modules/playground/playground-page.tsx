@@ -10,8 +10,10 @@ import {
   type ChangeEvent,
   type CSSProperties,
   type KeyboardEvent,
-  type RefObject,
   type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 import type {
@@ -96,7 +98,34 @@ export function PlaygroundPage(props: {
   onTranscriptScroll: () => void;
 }) {
   const [browserPanelWidth, setBrowserPanelWidth] = useState(720);
+  const stickToBottomRef = useRef(true);
   const activeBrowserWorkspace = props.browserWorkspaceOpen ? props.browserWorkspace : undefined;
+
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const scroller = props.transcriptScrollerRef.current;
+
+    if (scroller === null) {
+      return;
+    }
+
+    const content = scroller.querySelector<HTMLElement>("[data-studio-transcript-content]");
+
+    if (content === null) {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (stickToBottomRef.current) {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [props.transcriptScrollerRef]);
   const selectedModel = props.selectedAgentModels.find(
     (model) => model.ref === props.selectedModelRef,
   );
@@ -123,7 +152,16 @@ export function PlaygroundPage(props: {
           <section
             className="min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 [overflow-anchor:none] [scrollbar-gutter:stable]"
             ref={props.transcriptScrollerRef}
-            onScroll={props.onTranscriptScroll}
+            onScroll={() => {
+              const node = props.transcriptScrollerRef.current;
+
+              if (node !== null) {
+                stickToBottomRef.current =
+                  node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+              }
+
+              props.onTranscriptScroll();
+            }}
           >
             <div
               className="mx-auto grid min-h-full w-full max-w-200 content-start items-start gap-5 pb-8 [&>[data-entry-kind=tool]+[data-entry-kind=tool]]:-mt-3"

@@ -224,4 +224,59 @@ describe("usePlaygroundRun suspended runs", () => {
     ]);
     expect(runStates.at(-1)).toBe("idle");
   });
+
+  it("ignores rapid double submits before React re-renders and coalesces streaming paints", async () => {
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame");
+    let firstDone!: Promise<void>;
+    await act(async () => {
+      firstDone = run.runPrompt("Hello");
+      void run.runPrompt("Hello");
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const deltas = Array.from({ length: 50 }, (_, index) => ({
+      type: "text_delta",
+      runId: "run_burst",
+      messageId: "msg_1",
+      partId: "text_1",
+      delta: `t${index} `,
+    }));
+    const events = [
+      { type: "run_start", runId: "run_burst", source: "agent" },
+      { type: "message_start", runId: "run_burst", messageId: "msg_1", role: "assistant" },
+      { type: "text_start", runId: "run_burst", messageId: "msg_1", partId: "text_1" },
+      ...deltas,
+      { type: "text_end", runId: "run_burst", messageId: "msg_1", partId: "text_1" },
+      { type: "message_end", runId: "run_burst", messageId: "msg_1" },
+      { type: "run_end", runId: "run_burst", status: "completed" },
+    ];
+    const burstPayload = [
+      {
+        type: "stream_start",
+        protocol: "anvia.client.v3",
+        streamId: "stream_burst",
+        eventId: 0,
+        resumable: false,
+      },
+      ...events.map((event, index) => ({
+        type: "stream_event",
+        streamId: "stream_burst",
+        eventId: index + 1,
+        event,
+      })),
+      { type: "stream_end", streamId: "stream_burst", eventId: events.length, status: "completed" },
+    ]
+      .map((frame) => JSON.stringify(frame))
+      .join("\n");
+    rafSpy.mockClear();
+    await act(async () => {
+      streams.at(-1)?.enqueue(new TextEncoder().encode(`${burstPayload}\n`));
+      streams.at(-1)?.close();
+    });
+    await act(async () => {
+      await firstDone;
+    });
+    expect(runStates.at(-1)).toBe("idle");
+    expect(rafSpy.mock.calls.length).toBeLessThanOrEqual(4);
+  });
 });

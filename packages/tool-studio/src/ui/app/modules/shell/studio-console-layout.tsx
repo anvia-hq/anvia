@@ -1,6 +1,7 @@
 import { Outlet, useParams } from "@tanstack/react-router";
 import { Suspense } from "react";
 import { DeleteSessionDialog } from "../../app-pages";
+import { Button } from "../../components/ui/button";
 import { useStudioConsole } from "../../studio-console-context";
 import { StudioHeader, StudioRail, StudioSidebar } from "./studio-shell";
 
@@ -53,7 +54,28 @@ export function StudioConsoleLayout() {
           onNewSession={() => studio.startNewChat()}
           onToggleTheme={studio.toggleTheme}
         />
-        <Outlet />
+        <div className="relative flex min-h-0 min-w-0 flex-col overflow-hidden">
+          {studio.error.length > 0 ? (
+            <div
+              role="alert"
+              className="flex shrink-0 items-center justify-between gap-3 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive"
+            >
+              <span className="min-w-0 break-words">{studio.error}</span>
+              <Button
+                className="h-6 shrink-0 px-2 text-xs text-destructive hover:bg-destructive/15"
+                size="sm"
+                type="button"
+                variant="ghost"
+                onClick={() => studio.setError("")}
+              >
+                Dismiss
+              </Button>
+            </div>
+          ) : null}
+          <div className="grid min-h-0 min-w-0 flex-1 overflow-hidden">
+            <Outlet />
+          </div>
+        </div>
       </main>
 
       <Suspense fallback={null}>

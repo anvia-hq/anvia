@@ -141,9 +141,14 @@ export function useTeamRun(teamId: string) {
   }
 
   function stop() {
-    if (!active.current) return;
+    const run = active.current;
 
-    cancelTeamRun(active.current);
+    if (!run) return;
+
+    active.current = undefined;
+    epoch.current += 1;
+    setBusy(new Set());
+    cancelTeamRun(run);
     dispatch({ type: "stop" });
   }
   return {

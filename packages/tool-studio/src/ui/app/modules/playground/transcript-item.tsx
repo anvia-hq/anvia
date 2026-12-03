@@ -1,5 +1,5 @@
 import { CaretDown, ChartBar, Check, Copy, Lightning, Path } from "@phosphor-icons/react";
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { StudioIcon } from "../../components/ui/icon";
@@ -130,7 +130,17 @@ function AssistantResponseFooter(props: {
   onOpenTrace: (traceId: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const traceId = props.traceId;
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== undefined) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    },
+    [],
+  );
 
   async function copyResponse() {
     if (typeof navigator === "undefined" || navigator.clipboard === undefined) {
@@ -140,7 +150,15 @@ function AssistantResponseFooter(props: {
     try {
       await navigator.clipboard.writeText(props.text);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
+
+      if (copyTimerRef.current !== undefined) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = undefined;
+        setCopied(false);
+      }, 1200);
     } catch {
       setCopied(false);
     }
@@ -385,9 +403,20 @@ function ToolEntry(props: {
     answers: Array<{ questionId: string; answer: string; choice?: string; custom?: boolean }>,
   ) => void;
 }) {
-  const [collapsed, setCollapsed] = useState(
-    props.entry.approval?.status !== "pending" && props.entry.question?.status !== "pending",
-  );
+  const pendingApproval = props.entry.approval?.status === "pending";
+  const pendingQuestion = props.entry.question?.status === "pending";
+  const isPendingInteraction = pendingApproval || pendingQuestion;
+  const [collapsed, setCollapsed] = useState(!isPendingInteraction);
+  const previousPendingRef = useRef(isPendingInteraction);
+
+  useEffect(() => {
+    if (!previousPendingRef.current && isPendingInteraction) {
+      setCollapsed(false);
+    }
+
+    previousPendingRef.current = isPendingInteraction;
+  }, [isPendingInteraction]);
+
   const approval = props.entry.approval;
   const question = props.entry.question;
   const childEvents = props.entry.childEvents ?? [];
@@ -397,8 +426,6 @@ function ToolEntry(props: {
     childEvents.length > 0 ||
     approval !== undefined ||
     question !== undefined;
-  const pendingApproval = approval?.status === "pending";
-  const pendingQuestion = question?.status === "pending";
   const cancelledInteraction = approval?.status === "cancelled" || question?.status === "cancelled";
   const rejectedApproval = approval?.status === "rejected";
   const timedOutApproval = approval?.status === "timed_out";
@@ -505,14 +532,14 @@ function ChildAgentActivity(props: { events: NonNullable<ToolMessage["childEvent
         Subagent activity
       </div>
       <div className="grid gap-3 p-3">
-        {props.events.map((event) => {
+        {props.events.map((event, index) => {
           const agentLabel = event.agentName ?? event.agentId;
 
           if (event.kind === "message" || event.kind === "reasoning") {
             return (
               <div
                 className="grid gap-1 rounded-none border border-hair bg-card p-3"
-                key={`${event.kind}-${event.agentId}-${event.text}`}
+                key={`${event.kind}-${event.agentId}-${index}`}
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Badge className="border-border bg-muted px-1.5 py-0.5 text-xs uppercase text-muted-foreground">
@@ -530,7 +557,7 @@ function ChildAgentActivity(props: { events: NonNullable<ToolMessage["childEvent
           return (
             <div
               className="grid gap-2 rounded-none border border-hair bg-card p-3"
-              key={`${event.kind}-${event.agentId}-${event.toolName}-${event.callId ?? event.args ?? event.result ?? ""}`}
+              key={`${event.kind}-${event.agentId}-${event.toolName}-${event.callId ?? index}`}
             >
               <div className="flex min-w-0 items-center gap-2">
                 <Badge className="border-hair bg-muted px-1.5 py-0.5 text-xs uppercase text-foreground">
@@ -755,7 +782,7 @@ function QuestionPromptControl(props: {
                   props.onChange({
                     answer: choice.value,
                     choice: choice.value,
-                    customValue: props.value?.customValue ?? "",
+                    customValue: "",
                   });
                   props.onAdvance?.();
                 }}
@@ -774,12 +801,18 @@ function QuestionPromptControl(props: {
           placeholder="Type a custom answer"
           rows={3}
           value={props.value?.customValue ?? ""}
-          onChange={(event) =>
-            props.onChange({
-              ...props.value,
-              customValue: event.currentTarget.value,
-            })
-          }
+          onChange={(event) => {
+            const nextCustomValue = event.currentTarget.value;
+            const nextDraft: QuestionDraft = { customValue: nextCustomValue };
+
+            if (nextCustomValue.trim().length === 0) {
+              if (props.value?.answer !== undefined) nextDraft.answer = props.value.answer;
+
+              if (props.value?.choice !== undefined) nextDraft.choice = props.value.choice;
+            }
+
+            props.onChange(nextDraft);
+          }}
         />
       )}
     </section>

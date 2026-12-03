@@ -33,7 +33,9 @@ export function TeamPlayground({
     if (!value) return;
 
     if (running) {
-      if (await run.steer(value)) setPrompt("");
+      if (await run.steer(value)) {
+        setPrompt((current) => (current.trim() === value ? "" : current));
+      }
     } else {
       setPrompt("");
       stick.current = true;

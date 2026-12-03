@@ -21,6 +21,7 @@ import type {
   RolloutState,
   RsiCycleRecord,
   RsiEffectiveLayer,
+  RsiEvolveOptions,
   RsiFeedbackInput,
   RsiGenerateOutcome,
   RsiReplayExpected,
@@ -498,9 +499,10 @@ export function createRsi<
       };
     },
 
-    evolve(evolveOptions?: { readonly scopeKey?: string | undefined }): Promise<RsiCycleRecord> {
+    evolve(evolveOptions?: RsiEvolveOptions): Promise<RsiCycleRecord> {
       return executeEvolutionCycle({
         scopeKey: evolveOptions?.scopeKey,
+        onProgress: evolveOptions?.onProgress,
         harness,
         store,
         coach,

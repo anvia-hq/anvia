@@ -919,6 +919,76 @@ export type RolloutCheckResult =
       readonly reasons: readonly string[];
     };
 
+/** Lifecycle phases emitted during `rsi.evolve()`. */
+export type RsiEvolveProgressPhase =
+  | "triaging"
+  | "coaching"
+  | "evaluating_static"
+  | "evaluating_replay"
+  | "decided";
+
+/** Typed progress event emitted by `rsi.evolve({ onProgress })`. */
+export type RsiEvolveProgressEvent =
+  | {
+      readonly phase: "triaging";
+      readonly agentId: string;
+      readonly scopeKey?: string | undefined;
+      readonly championRevisionId: string;
+      readonly minFailedRuns: number;
+    }
+  | {
+      readonly phase: "coaching";
+      readonly agentId: string;
+      readonly scopeKey?: string | undefined;
+      readonly championRevisionId: string;
+      readonly failingRunCount: number;
+    }
+  | {
+      readonly phase: "evaluating_static";
+      readonly agentId: string;
+      readonly scopeKey?: string | undefined;
+      readonly championRevisionId: string;
+      readonly candidateRevisionId: string;
+      readonly target: "baseline" | "candidate";
+      readonly suiteName: string;
+      readonly completed: number;
+      readonly total: number;
+      readonly caseId?: string | undefined;
+      readonly cached?: boolean | undefined;
+    }
+  | {
+      readonly phase: "evaluating_replay";
+      readonly agentId: string;
+      readonly scopeKey?: string | undefined;
+      readonly championRevisionId: string;
+      readonly candidateRevisionId: string;
+      readonly target: "baseline" | "candidate";
+      readonly suiteName: string;
+      readonly completed: number;
+      readonly total: number;
+      readonly caseId?: string | undefined;
+      readonly runId?: string | undefined;
+      readonly cached?: boolean | undefined;
+    }
+  | {
+      readonly phase: "decided";
+      readonly agentId: string;
+      readonly scopeKey?: string | undefined;
+      readonly championRevisionId: string;
+      readonly candidateRevisionId?: string | undefined;
+      readonly status: RsiCycleRecord["status"];
+      readonly reason: string;
+    };
+
+/** Optional progress callback invoked across `rsi.evolve()` lifecycle phases. */
+export type RsiEvolveProgressCallback = (event: RsiEvolveProgressEvent) => void | Promise<void>;
+
+/** Options accepted by `rsi.evolve()`. */
+export type RsiEvolveOptions = {
+  readonly scopeKey?: string | undefined;
+  readonly onProgress?: RsiEvolveProgressCallback | undefined;
+};
+
 /** Read-only evolution evidence readiness summary for a scope. */
 export type RsiEvolveReadiness = {
   readonly failingRunCount: number;
@@ -963,7 +1033,7 @@ export type RsiRuntime<
   ): Promise<RsiGenerateOutcome<Output>>;
   stream(options: RsiRunOptions<Output, Models[keyof Models]>): Promise<RsiStreamResult<Output>>;
   recordFeedback(runId: string, feedback: RsiFeedbackInput): Promise<RsiSignalRecord>;
-  evolve(options?: { readonly scopeKey?: string | undefined }): Promise<RsiCycleRecord>;
+  evolve(options?: RsiEvolveOptions): Promise<RsiCycleRecord>;
   /**
    * Read-only check of whether enough untriaged failing runs have accumulated to trigger
    * `evolve()`. Evaluates evidence readiness (`failingRunCount >= minFailedRuns`) only and does

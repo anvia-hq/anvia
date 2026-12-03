@@ -46,6 +46,7 @@ export function useStudioSessions(props: {
   const [sessionLogs, setSessionLogs] = useState<StudioSessionLogEntry[]>([]);
   const [sessionLoadState, setSessionLoadState] = useState<SessionLoadState>("idle");
   const [sessionLogLoadState, setSessionLogLoadState] = useState<SessionLoadState>("idle");
+  const [missingSessionId, setMissingSessionId] = useState("");
   const selectedSessionIdRef = useRef("");
   const sessionLoadSeqRef = useRef(0);
   const sessionLoadAbortRef = useRef<AbortController | undefined>(undefined);
@@ -235,11 +236,20 @@ export function useStudioSessions(props: {
       const controller = new AbortController();
       sessionLoadAbortRef.current = controller;
       setSessionLoadState("loading");
+      setMissingSessionId("");
       onError("");
       try {
         const response = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, {
           signal: controller.signal,
         });
+
+        if (response.status === 404) {
+          if (sessionLoadSeqRef.current === requestSeq && !controller.signal.aborted) {
+            setMissingSessionId(sessionId);
+          }
+
+          return;
+        }
 
         if (!response.ok) {
           throw new Error(`Session load failed with HTTP ${response.status}`);
@@ -336,6 +346,7 @@ export function useStudioSessions(props: {
     setSessionLogLoadState("idle");
     setSelectedSessionId("");
     setSessionLogs([]);
+    setMissingSessionId("");
   }, [invalidateSessionLoads, setSelectedSessionId]);
 
   const appendSessionLogEntry = useCallback((log: StudioSessionLogEntry) => {
@@ -352,6 +363,7 @@ export function useStudioSessions(props: {
     () => ({
       allSessions,
       selectedSessionId,
+      missingSessionId,
       sessionLogs,
       sessionLoadState,
       sessionLogLoadState,
@@ -374,6 +386,7 @@ export function useStudioSessions(props: {
       loadAllSessions,
       loadSession,
       loadSessionLogs,
+      missingSessionId,
       onSessionCreated,
       selectedSessionId,
       sessionLoadState,

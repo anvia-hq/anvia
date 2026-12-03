@@ -30,6 +30,7 @@ import type {
   StudioPipelineRunRecord,
   StudioPipelineRunSaveInput,
   StudioPipelineRunStore,
+  StudioPipelineStageRunRecord,
   StudioSession,
   StudioSessionCreateInput,
   StudioSessionListOptions,
@@ -180,6 +181,7 @@ type PipelineRunRow = {
   input_json: string;
   output_json: string | null;
   error_json: string | null;
+  stages_json: string | null;
   metadata_json: string | null;
   started_at: string;
   ended_at: string | null;
@@ -708,6 +710,7 @@ class SqliteSessionStore
         input_json,
         output_json,
         error_json,
+        stages_json,
         metadata_json,
         started_at,
         ended_at,
@@ -719,6 +722,7 @@ class SqliteSessionStore
         $input,
         $output,
         $error,
+        $stages,
         $metadata,
         $startedAt,
         $endedAt,
@@ -729,6 +733,7 @@ class SqliteSessionStore
         input_json = excluded.input_json,
         output_json = excluded.output_json,
         error_json = excluded.error_json,
+        stages_json = excluded.stages_json,
         metadata_json = excluded.metadata_json,
         started_at = excluded.started_at,
         ended_at = excluded.ended_at,
@@ -740,6 +745,7 @@ class SqliteSessionStore
       $input: JSON.stringify(input.input),
       $output: input.output === undefined ? null : JSON.stringify(input.output),
       $error: input.error === undefined ? null : JSON.stringify(input.error),
+      $stages: input.stages === undefined ? null : JSON.stringify(input.stages),
       $metadata: input.metadata === undefined ? null : JSON.stringify(input.metadata),
       $startedAt: input.startedAt,
       $endedAt: input.endedAt ?? null,
@@ -758,6 +764,8 @@ class SqliteSessionStore
 
     if (input.error !== undefined) record.error = input.error;
 
+    if (input.stages !== undefined) record.stages = input.stages;
+
     if (input.metadata !== undefined) record.metadata = input.metadata;
 
     if (input.endedAt !== undefined) record.endedAt = input.endedAt;
@@ -775,7 +783,7 @@ class SqliteSessionStore
     const row = db
       .prepare(
         `SELECT run_id, pipeline_id, status, input_json, output_json, error_json,
-                metadata_json, started_at, ended_at, duration_ms
+                stages_json, metadata_json, started_at, ended_at, duration_ms
          FROM anvia_studio_pipeline_runs
          WHERE pipeline_id = $pipelineId AND run_id = $runId`,
       )
@@ -792,7 +800,7 @@ class SqliteSessionStore
     const rows = db
       .prepare(
         `SELECT run_id, pipeline_id, status, input_json, output_json, error_json,
-                metadata_json, started_at, ended_at, duration_ms
+                stages_json, metadata_json, started_at, ended_at, duration_ms
          FROM anvia_studio_pipeline_runs
          WHERE pipeline_id = $pipelineId
          ORDER BY started_at DESC
@@ -1125,6 +1133,7 @@ class SqliteSessionStore
         input_json TEXT NOT NULL,
         output_json TEXT,
         error_json TEXT,
+        stages_json TEXT,
         metadata_json TEXT,
         started_at TEXT NOT NULL,
         ended_at TEXT,
@@ -1437,6 +1446,7 @@ function toPipelineLog(row: PipelineLogRow): StudioPipelineLogEntry {
 function toPipelineRun(row: PipelineRunRow): StudioPipelineRunRecord {
   const output = parseJsonValue<JsonValue>(row.output_json);
   const error = parseJsonValue<JsonValue>(row.error_json);
+  const stages = parseJsonValue<StudioPipelineStageRunRecord[]>(row.stages_json);
   const metadata = parseJsonValue<JsonObject>(row.metadata_json);
   const record: StudioPipelineRunRecord = {
     runId: row.run_id,
@@ -1449,6 +1459,8 @@ function toPipelineRun(row: PipelineRunRow): StudioPipelineRunRecord {
   if (output !== undefined) record.output = output;
 
   if (error !== undefined) record.error = error;
+
+  if (stages !== undefined) record.stages = stages;
 
   if (metadata !== undefined) record.metadata = metadata;
 
@@ -1647,6 +1659,10 @@ function ensurePipelineRunsCompositeKey(db: DatabaseSyncType): void {
   const pkColumns = columns.filter((column) => (column.pk ?? 0) > 0);
 
   if (pkColumns.length >= 2) {
+    if (!columns.some((column) => column.name === "stages_json")) {
+      db.exec("ALTER TABLE anvia_studio_pipeline_runs ADD COLUMN stages_json TEXT;");
+    }
+
     return;
   }
 
@@ -1658,6 +1674,7 @@ function ensurePipelineRunsCompositeKey(db: DatabaseSyncType): void {
       input_json TEXT NOT NULL,
       output_json TEXT,
       error_json TEXT,
+      stages_json TEXT,
       metadata_json TEXT,
       started_at TEXT NOT NULL,
       ended_at TEXT,

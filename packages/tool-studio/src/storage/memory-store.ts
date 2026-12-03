@@ -369,6 +369,8 @@ class InMemoryStudioStore
 
     if (input.error !== undefined) record.error = input.error;
 
+    if (input.stages !== undefined) record.stages = input.stages;
+
     if (input.metadata !== undefined) record.metadata = input.metadata;
 
     if (input.endedAt !== undefined) record.endedAt = input.endedAt;

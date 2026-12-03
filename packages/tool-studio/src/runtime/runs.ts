@@ -23,7 +23,7 @@ import type {
   StudioTranscriptChildAgentEvent,
   StudioTranscriptEntry,
 } from "../types";
-import { serializeError } from "./errors";
+import { serializeError, toClientStreamError } from "./errors";
 import { errorResponse } from "./http";
 import { formatJson } from "./json";
 import { streamStudioClient } from "./streams";
@@ -94,6 +94,7 @@ export function streamAgentRunEvents(
       events: withAgentRunCancellation(events, options.onAbort, options.onCancel, options.onFinish),
       runId: options.runId,
       mapCustomEvent: studioEventToClientEvent,
+      mapError: toClientStreamError,
     }),
   });
 }

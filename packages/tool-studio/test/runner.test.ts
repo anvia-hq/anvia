@@ -4702,7 +4702,7 @@ describe("Anvia studio", () => {
     expect(events).toContainEqual(
       expect.objectContaining({
         type: "error",
-        error: { message: "An unexpected error occurred." },
+        error: { name: "Error", message: "stream failed" },
       }),
     );
     expect(model.requests).toHaveLength(1);

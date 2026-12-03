@@ -1,6 +1,7 @@
 import { type JsonObject, type JsonValue, Usage } from "@anvia/core/completion";
 import type { PipelineRunEvent } from "@anvia/core/pipeline";
 import type { Context, Hono } from "hono";
+import { z } from "zod";
 import type {
   AgentRunStreamEvent,
   StudioPipeline,
@@ -11,6 +12,7 @@ import type {
   StudioPipelineRunResponse,
   StudioPipelineRunSaveInput,
   StudioPipelineRunStore,
+  StudioPipelineStageRunRecord,
 } from "../types";
 import { pipelineConfig } from "./config";
 import { serializeError } from "./errors";
@@ -271,6 +273,8 @@ async function executePipelineRun(
     return streamPipelineRun(c, streamOptions);
   }
 
+  const stageRecords = new Map<string, StudioPipelineStageRunRecord>();
+
   try {
     await appendPipelineLog(props.logStore, pipelineRunStartedLog(pipeline, runId));
     const result = await pipeline.pipeline.run({
@@ -280,6 +284,7 @@ async function executePipelineRun(
       abortSignal: lease.abortSignal,
       observer: {
         async onEvent(event) {
+          recordPipelineStageEvent(stageRecords, event);
           await appendPipelineLog(props.logStore, pipelineStageLog(event, pipeline.id));
         },
       },
@@ -294,6 +299,7 @@ async function executePipelineRun(
       status: "success",
       input: body.input,
       output: jsonOutput,
+      stages: [...stageRecords.values()],
       startedAt: startedAtIso,
       endedAt: new Date(endedAt).toISOString(),
       durationMs: endedAt - startedAt,
@@ -327,6 +333,7 @@ async function executePipelineRun(
       status: "error",
       input: body.input,
       error: serializeError(error),
+      stages: [...stageRecords.values()],
       startedAt: startedAtIso,
       endedAt: new Date(endedAt).toISOString(),
       durationMs: endedAt - startedAt,
@@ -352,10 +359,33 @@ async function executePipelineRun(
 function pipelineDetail(pipeline: StudioPipeline): StudioPipelineDetail {
   const graph = pipeline.pipeline.graph();
   graph.id = pipeline.id;
-  return {
+  const detail: StudioPipelineDetail = {
     ...pipelineConfig(pipeline),
     graph,
   };
+  const inputSchema = pipelineInputJsonSchema(pipeline);
+
+  if (inputSchema !== undefined) detail.inputSchema = inputSchema;
+
+  return detail;
+}
+
+/** Best-effort JSON Schema of the pipeline input; undefined when it cannot be represented. */
+function pipelineInputJsonSchema(pipeline: StudioPipeline): JsonObject | undefined {
+  const schema: unknown = pipeline.pipeline.inputSchema;
+
+  if (schema === undefined) {
+    return undefined;
+  }
+
+  try {
+    const jsonSchema = z.toJSONSchema(schema as z.ZodType, { io: "input", unrepresentable: "any" });
+    const { $schema: _dialect, ...rest } = jsonSchema as Record<string, unknown>;
+    const value = toJsonValue(rest);
+    return isJsonObject(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function streamPipelineRun(
@@ -479,6 +509,7 @@ async function* pipelineRunEvents(props: {
     yield* emitPipelineLog(props.logStore, pipelineRunStartedLog(props.pipeline, props.runId));
 
     const events = new AsyncEventQueue<AgentRunStreamEvent>();
+    const stageRecords = new Map<string, StudioPipelineStageRunRecord>();
     run = props.pipeline.pipeline
       .run({
         input: props.input,
@@ -487,6 +518,7 @@ async function* pipelineRunEvents(props: {
         abortSignal: props.abortSignal,
         observer: {
           async onEvent(event: PipelineRunEvent) {
+            recordPipelineStageEvent(stageRecords, event);
             const log = await appendPipelineLog(
               props.logStore,
               pipelineStageLog(event, props.pipeline.id),
@@ -508,6 +540,7 @@ async function* pipelineRunEvents(props: {
           status: "success",
           input: props.input,
           output: jsonOutput,
+          stages: [...stageRecords.values()],
           startedAt: props.startedAtIso,
           endedAt: new Date(endedAt).toISOString(),
           durationMs: endedAt - props.startedAt,
@@ -548,6 +581,7 @@ async function* pipelineRunEvents(props: {
           status: "error",
           input: props.input,
           error: serializeError(error),
+          stages: [...stageRecords.values()],
           startedAt: props.startedAtIso,
           endedAt: new Date(endedAt).toISOString(),
           durationMs: endedAt - props.startedAt,
@@ -595,6 +629,54 @@ async function savePipelineRun(
   input: StudioPipelineRunSaveInput,
 ) {
   return store?.savePipelineRun(input);
+}
+
+function recordPipelineStageEvent(
+  records: Map<string, StudioPipelineStageRunRecord>,
+  event: PipelineRunEvent,
+): void {
+  const key = JSON.stringify(event.node.path);
+  const existing = records.get(key);
+  const now = new Date().toISOString();
+
+  if (event.type === "stage_started") {
+    const next: StudioPipelineStageRunRecord = {
+      ...existing,
+      path: [...event.node.path],
+      status: "running",
+      startedAt: now,
+    };
+
+    if (event.input !== undefined) next.input = toJsonValue(event.input);
+
+    records.set(key, next);
+    return;
+  }
+
+  if (event.type === "stage_completed") {
+    const next: StudioPipelineStageRunRecord = {
+      ...existing,
+      path: [...event.node.path],
+      status: "completed",
+      durationMs: event.durationMs,
+      endedAt: now,
+    };
+
+    if (event.output !== undefined) next.output = toJsonValue(event.output);
+
+    records.set(key, next);
+    return;
+  }
+
+  const next: StudioPipelineStageRunRecord = {
+    ...existing,
+    path: [...event.node.path],
+    status: "failed",
+    durationMs: event.durationMs,
+    endedAt: now,
+    error: serializeError(event.error),
+  };
+  records.set(key, next);
 }
 
 async function parsePipelineRunRequest(

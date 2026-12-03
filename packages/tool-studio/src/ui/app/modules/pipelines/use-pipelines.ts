@@ -10,6 +10,7 @@ import { eventStreamResponseErrorMessage } from "../../app-errors";
 import { isErrorStreamEvent, isPipelineFinalEvent, isPipelineLogEvent } from "../../app-helpers";
 import { errorMessage } from "../shared/format";
 import { nextPaint } from "../shared/transcript";
+import { defaultPipelineInput } from "./pipeline-input";
 
 type PipelineRunStreamRequest = {
   endpoint: string;
@@ -35,8 +36,17 @@ export function usePipelines(props: {
   const [pipelineDetail, setPipelineDetail] = useState<StudioPipelineDetail | undefined>();
   const [pipelineLogs, setPipelineLogs] = useState<StudioPipelineLogEntry[]>([]);
   const [pipelineRuns, setPipelineRuns] = useState<StudioPipelineRunRecord[]>([]);
-  const [pipelineRunInput, setPipelineRunInput] = useState('"Hello from Studio"');
+  const [pipelineRunInput, setPipelineRunInputState] = useState(() =>
+    defaultPipelineInput(undefined),
+  );
+  const runInputsRef = useRef(new Map<string, string>());
+  const selectedPipelineIdRef = useRef("");
+  const setPipelineRunInput = useCallback((value: string) => {
+    setPipelineRunInputState(value);
+    runInputsRef.current.set(selectedPipelineIdRef.current, value);
+  }, []);
   const [pipelineRunOutput, setPipelineRunOutput] = useState("");
+  const [pipelineRunError, setPipelineRunError] = useState("");
   const [activePipelineRunId, setActivePipelineRunId] = useState("");
   const [pipelineDetailLoadState, setPipelineDetailLoadState] = useState<"idle" | "loading">(
     "idle",
@@ -216,8 +226,13 @@ export function usePipelines(props: {
           return;
         }
 
+        selectedPipelineIdRef.current = pipelineId;
         setSelectedPipelineId(pipelineId);
         setPipelineDetail(detail);
+        setPipelineRunInputState(
+          runInputsRef.current.get(pipelineId) ??
+            defaultPipelineInput(detail.inputSchema, detail.metadata),
+        );
         await Promise.all([loadPipelineLogs(pipelineId), loadPipelineRuns(pipelineId)]);
       } catch (loadError) {
         if (pipelineDetailRequestRef.current === requestId && !controller.signal.aborted) {
@@ -272,7 +287,7 @@ export function usePipelines(props: {
       }
 
       if (isErrorStreamEvent(event)) {
-        throw new Error(JSON.stringify(event.error));
+        throw new Error(formatRunStreamError(event.error));
       }
     }
   }
@@ -292,7 +307,9 @@ export function usePipelines(props: {
     try {
       input = JSON.parse(pipelineRunInput);
     } catch {
-      props.onError("Pipeline input must be valid JSON");
+      const message = "Pipeline input must be valid JSON";
+      setPipelineRunError(message);
+      props.onError(message);
       return;
     }
 
@@ -302,6 +319,7 @@ export function usePipelines(props: {
     pipelineStreamAbortRef.current = controller;
     setPipelineRunState("running");
     setPipelineRunOutput("");
+    setPipelineRunError("");
     setActivePipelineRunId("");
     props.onError("");
     try {
@@ -332,7 +350,10 @@ export function usePipelines(props: {
       }
     } catch (runError) {
       if (pipelineStreamEpochRef.current === epoch && !controller.signal.aborted) {
-        props.onError(pipelineStreamErrorMessage(runError, "Pipeline run failed"));
+        const message = pipelineStreamErrorMessage(runError, "Pipeline run failed");
+        setPipelineRunError(message);
+        props.onError(message);
+        await Promise.all([loadPipelineLogs(pipelineId), loadPipelineRuns(pipelineId)]);
       }
     } finally {
       if (pipelineStreamAbortRef.current === controller) {
@@ -342,6 +363,20 @@ export function usePipelines(props: {
       if (pipelineStreamEpochRef.current === epoch) {
         setPipelineRunState("idle");
       }
+    }
+  }
+
+  function stopPipeline() {
+    if (pipelineRunState !== "running") {
+      return;
+    }
+
+    abortActivePipelineStream();
+    setPipelineRunState("idle");
+    const pipelineId = selectedPipelineId || props.pipelines[0]?.id || "";
+
+    if (pipelineId.length > 0) {
+      void Promise.all([loadPipelineLogs(pipelineId), loadPipelineRuns(pipelineId)]);
     }
   }
 
@@ -363,6 +398,7 @@ export function usePipelines(props: {
     pipelineStreamAbortRef.current = controller;
     setPipelineRunState("running");
     setPipelineRunOutput("");
+    setPipelineRunError("");
     setActivePipelineRunId("");
     props.onError("");
     try {
@@ -394,7 +430,10 @@ export function usePipelines(props: {
       }
     } catch (runError) {
       if (pipelineStreamEpochRef.current === epoch && !controller.signal.aborted) {
-        props.onError(pipelineStreamErrorMessage(runError, "Pipeline replay failed"));
+        const message = pipelineStreamErrorMessage(runError, "Pipeline replay failed");
+        setPipelineRunError(message);
+        props.onError(message);
+        await Promise.all([loadPipelineLogs(pipelineId), loadPipelineRuns(pipelineId)]);
       }
     } finally {
       if (pipelineStreamAbortRef.current === controller) {
@@ -407,11 +446,31 @@ export function usePipelines(props: {
     }
   }
 
+  function inspectPipelineRun(runId: string) {
+    if (pipelineRunState === "running") {
+      return;
+    }
+
+    const record = pipelineRuns.find((run) => run.runId === runId);
+
+    if (record === undefined) {
+      setActivePipelineRunId("");
+      setPipelineRunOutput("");
+      setPipelineRunError("");
+      return;
+    }
+
+    setActivePipelineRunId(record.runId);
+    setPipelineRunOutput(record.output !== undefined ? formatPipelineOutput(record.output) : "");
+    setPipelineRunError(record.error !== undefined ? formatRunStreamError(record.error) : "");
+  }
+
   function selectPipeline(pipelineId: string) {
     abortActivePipelineStream();
     setPipelineRunState("idle");
     setSelectedPipelineId(pipelineId);
     setPipelineRunOutput("");
+    setPipelineRunError("");
     setActivePipelineRunId("");
   }
 
@@ -433,6 +492,7 @@ export function usePipelines(props: {
     activePipelineRunId,
     pipelineRunInput,
     pipelineRunOutput,
+    pipelineRunError,
     pipelineDetailLoadState,
     pipelineLogLoadState,
     pipelineRunLoadState,
@@ -440,7 +500,9 @@ export function usePipelines(props: {
     setPipelineRunInput,
     selectPipeline,
     runPipeline,
+    stopPipeline,
     replayPipelineRun,
+    inspectPipelineRun,
   };
 }
 
@@ -450,6 +512,24 @@ function pipelineStreamErrorMessage(error: unknown, label: string): string {
   }
 
   return errorMessage(error);
+}
+
+function formatRunStreamError(error: unknown): string {
+  if (typeof error === "string") {
+    return error;
+  }
+
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message.length > 0
+  ) {
+    return error.message;
+  }
+
+  return JSON.stringify(error, null, 2) ?? "Pipeline run failed";
 }
 
 function formatPipelineOutput(output: unknown): string {

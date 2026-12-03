@@ -51,9 +51,9 @@ function tabFromLocation(): PipelineSidebarTab {
 function pipelineSidebarTab(search: string): PipelineSidebarTab {
   const tab = new URLSearchParams(search).get("tab");
 
-  if (tab === "metadata" || tab === "runs" || tab === "logs") {
+  if (tab === "logs" || tab === "history") {
     return tab;
   }
 
-  return "input";
+  return "run";
 }

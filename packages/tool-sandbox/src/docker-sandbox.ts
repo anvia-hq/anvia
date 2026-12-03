@@ -438,11 +438,10 @@ export class DockerSandboxClient {
       );
     }
 
-    if (inspection.State.Running === true) {
-      await assertDockerCli(["stop", containerName], this.cliOptions(options.abortSignal));
+    if (inspection.State.Running !== true) {
+      await assertDockerCli(["start", containerName], this.cliOptions(options.abortSignal));
     }
 
-    await assertDockerCli(["start", containerName], this.cliOptions(options.abortSignal));
     configuration.publishedPorts = await inspectPublishedPorts({
       dockerPath: this.dockerPath,
       containerName,

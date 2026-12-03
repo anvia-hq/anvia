@@ -213,7 +213,7 @@ describe("DockerSandboxClient ownership", () => {
     ]);
   });
 
-  it("resumes with a fresh process registry and restarts a running container", async () => {
+  it("resumes an already-running container without stopping or restarting it", async () => {
     docker.run.mockImplementation(async (args) => {
       if (args[0] === "container" && args[1] === "inspect") {
         return dockerResult({ stdout: encodedInspection(true) });
@@ -224,11 +224,25 @@ describe("DockerSandboxClient ownership", () => {
     const client = new DockerSandboxClient();
     const sandbox = await client.resumeSandbox({ id: "resumed" });
 
-    expect(docker.assert.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([
-      ["stop", "anvia-sandbox-resumed"],
-      ["start", "anvia-sandbox-resumed"],
-    ]);
+    expect(docker.assert.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([]);
     await expect(sandbox.runtime.listProcesses()).resolves.toEqual([]);
+    await sandbox.destroy();
+  });
+
+  it("starts a stopped container when resuming", async () => {
+    docker.run.mockImplementation(async (args) => {
+      if (args[0] === "container" && args[1] === "inspect") {
+        return dockerResult({ stdout: encodedInspection(false, [], undefined, "resumed-stopped") });
+      }
+
+      return dockerResult();
+    });
+    const client = new DockerSandboxClient();
+    const sandbox = await client.resumeSandbox({ id: "resumed-stopped" });
+
+    expect(docker.assert.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([
+      ["start", "anvia-sandbox-resumed-stopped"],
+    ]);
     await sandbox.destroy();
   });
 

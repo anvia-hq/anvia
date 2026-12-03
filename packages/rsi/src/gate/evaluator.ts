@@ -10,6 +10,7 @@ import {
   type RunEvalSuiteOptions,
 } from "@anvia/core/evals";
 import type { AgentObserver } from "@anvia/core/observability";
+import { createOfflineToolTransform } from "../replay/stub-tools.js";
 import {
   buildReplayEvalCases,
   createReplayHealthMetric,
@@ -18,9 +19,11 @@ import {
 } from "../replay/trace-replay.js";
 import type {
   EvolvableAgentHarness,
+  HarnessBuildAgentOverrides,
   HarnessConfig,
   HarnessRevision,
   RsiEvalGateOptions,
+  RsiEvalIsolationOptions,
   RsiEvalReceipt,
   RsiEvalReplaySummary,
   RsiEvolveProgressCallback,
@@ -112,6 +115,36 @@ function evaluateCostGate(input: {
   return {
     costRatio,
     reason: `${prefix}Cost ratio (${costRatio.toFixed(3)}) exceeded maxCostRatio (${policy.maxCostRatio}).`,
+  };
+}
+
+function buildStaticEvalOverrides(
+  observer: AgentObserver,
+  isolation: RsiEvalIsolationOptions | undefined,
+): HarnessBuildAgentOverrides {
+  const offlineTransform =
+    isolation?.disableLiveTools === true
+      ? createOfflineToolTransform({
+          allowLiveTools: isolation.allowLiveTools,
+          allowProviderTools: isolation.allowProviderTools,
+          bypassApproval: isolation.bypassApproval,
+          onBlocked: isolation.onBlockedTool,
+        })
+      : undefined;
+  const customTransform = isolation?.transformTools;
+  let transformTools: HarnessBuildAgentOverrides["transformTools"];
+
+  if (offlineTransform !== undefined && customTransform !== undefined) {
+    transformTools = (inputs) => offlineTransform(customTransform(inputs));
+  } else {
+    transformTools = offlineTransform ?? customTransform;
+  }
+
+  return {
+    observability: { observers: { rsiEvalUsage: observer } },
+    disableMcpServers: isolation?.disableMcpServers,
+    disableMemory: isolation?.disableMemory,
+    transformTools,
   };
 }
 
@@ -378,12 +411,34 @@ export async function evaluateCandidateRevision<
       EvalMetrics
     >,
   );
+  const isolation = input.evals.isolation;
+  const canCacheStaticBaseline =
+    isolation?.onBlockedTool === undefined && isolation?.transformTools === undefined;
+  const isolationFingerprint =
+    isolation === undefined
+      ? ""
+      : createHash("sha256")
+          .update(
+            JSON.stringify({
+              disableMcpServers: isolation.disableMcpServers,
+              disableMemory: isolation.disableMemory,
+              disableLiveTools: isolation.disableLiveTools,
+              allowLiveTools:
+                isolation.allowLiveTools !== undefined
+                  ? [...isolation.allowLiveTools].sort()
+                  : undefined,
+              allowProviderTools: isolation.allowProviderTools,
+              bypassApproval: isolation.bypassApproval,
+            }),
+          )
+          .digest("hex")
+          .slice(0, 12);
   const baselineConfigHash = createHash("sha256")
     .update(JSON.stringify(baselineConfig))
     .digest("hex")
     .slice(0, 12);
-  const cacheKey = `${input.baseline.id}:${baselineConfigHash}:${suiteFingerprint}`;
-  let cachedBaseline = input.baselineCache.get(cacheKey);
+  const cacheKey = `${input.baseline.id}:${baselineConfigHash}:${suiteFingerprint}:${isolationFingerprint}`;
+  let cachedBaseline = canCacheStaticBaseline ? input.baselineCache.get(cacheKey) : undefined;
 
   if (cachedBaseline === undefined) {
     await emitEvalProgress(input.onProgress, {
@@ -398,9 +453,10 @@ export async function evaluateCandidateRevision<
       total: initialStaticTotal,
     });
     const baselineCounter = createEvalUsageCounter();
-    const baselineAgent = input.harness.buildAgent(baselineConfig, {
-      observability: { observers: { rsiEvalUsage: baselineCounter.observer } },
-    });
+    const baselineAgent = input.harness.buildAgent(
+      baselineConfig,
+      buildStaticEvalOverrides(baselineCounter.observer, isolation),
+    );
     const baselineTarget = input.evals.createTarget(baselineAgent, input.baseline);
     const baselineSuiteOptions = {
       ...input.evals.suite,
@@ -414,15 +470,17 @@ export async function evaluateCandidateRevision<
       observedTokens: baselineCounter.getTotalTokens(),
     };
 
-    if (input.baselineCache.size >= MAX_BASELINE_CACHE_ENTRIES) {
-      const oldestKey = input.baselineCache.keys().next().value;
+    if (canCacheStaticBaseline) {
+      if (input.baselineCache.size >= MAX_BASELINE_CACHE_ENTRIES) {
+        const oldestKey = input.baselineCache.keys().next().value;
 
-      if (oldestKey !== undefined) {
-        input.baselineCache.delete(oldestKey);
+        if (oldestKey !== undefined) {
+          input.baselineCache.delete(oldestKey);
+        }
       }
-    }
 
-    input.baselineCache.set(cacheKey, cachedBaseline);
+      input.baselineCache.set(cacheKey, cachedBaseline);
+    }
   } else {
     const cachedCount = cachedBaseline.result.cases.total;
     await emitEvalProgress(input.onProgress, {
@@ -452,9 +510,10 @@ export async function evaluateCandidateRevision<
     total: baselineResult.cases.total,
   });
   const candidateCounter = createEvalUsageCounter();
-  const candidateAgent = input.harness.buildAgent(candidateConfig, {
-    observability: { observers: { rsiEvalUsage: candidateCounter.observer } },
-  });
+  const candidateAgent = input.harness.buildAgent(
+    candidateConfig,
+    buildStaticEvalOverrides(candidateCounter.observer, isolation),
+  );
   const candidateTarget = input.evals.createTarget(candidateAgent, input.candidate);
   const candidateSuiteOptions = {
     ...input.evals.suite,

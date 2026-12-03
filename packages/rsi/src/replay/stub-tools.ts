@@ -1,7 +1,12 @@
 import type { AgentToolInput } from "@anvia/core/agent";
 import type { JsonValue, ProviderTool } from "@anvia/core/completion";
 import { isToolkit, type AnyTool, type ToolIndex, type Toolkit } from "@anvia/core/tool";
-import type { RsiToolStubInvocation, RsiToolStubOptions, RsiToolTraceStep } from "../types.js";
+import type {
+  RsiOfflineToolOptions,
+  RsiToolStubInvocation,
+  RsiToolStubOptions,
+  RsiToolTraceStep,
+} from "../types.js";
 
 type RecordedStubEntry = {
   readonly step: RsiToolTraceStep;
@@ -491,5 +496,138 @@ export function createRecordedToolStubController(
     },
     getInvocations: () => [...invocations],
     getUnmatchedCount: () => unmatchedCount,
+  };
+}
+
+/**
+ * Creates a fail-closed `transformTools` callback for offline workers and static evaluation gates.
+ * Non-allowlisted tools preserve their `definition()`, `parseInput()`, `requiresApproval`, and own
+ * symbol metadata (such as `@anvia/core.skillTool`), but can never execute live side effects.
+ */
+export function createOfflineToolTransform(
+  options: RsiOfflineToolOptions = {},
+): (inputs: readonly AgentToolInput[] | undefined) => readonly AgentToolInput[] | undefined {
+  const allowLiveSet = new Set(options.allowLiveTools ?? []);
+  const allowProviderTools = options.allowProviderTools ?? false;
+  const bypassApproval = options.bypassApproval ?? true;
+
+  const wrapSingleTool = (tool: AnyTool): AnyTool => {
+    if (allowLiveSet.has(tool.name)) {
+      if (!bypassApproval || tool.requiresApproval === undefined) {
+        return tool;
+      }
+
+      const liveWrapped: AnyTool = {
+        name: tool.name,
+        definition(prompt: string) {
+          return tool.definition(prompt);
+        },
+        call(args, context) {
+          return tool.call(args, context);
+        },
+      };
+      copyToolMetadata(tool, liveWrapped, true);
+      return liveWrapped;
+    }
+
+    const blocked: AnyTool = {
+      name: tool.name,
+      definition(prompt: string) {
+        return tool.definition(prompt);
+      },
+      async call(args) {
+        const rawArgs = canonicalizeToolArgs(args);
+
+        if (options.onBlocked !== undefined) {
+          return await options.onBlocked({
+            toolName: tool.name,
+            args,
+            rawArgs,
+          });
+        }
+
+        throw new Error(
+          `Tool "${tool.name}" is disabled in offline evaluation mode (not in allowLiveTools).`,
+        );
+      },
+    };
+    copyToolMetadata(tool, blocked, bypassApproval);
+    return blocked;
+  };
+
+  const wrapToolIndex = (index: ToolIndex): ToolIndex => {
+    const wrappedTools = index.tools.map(wrapSingleTool);
+    return {
+      kind: "tool-index",
+      tools: wrappedTools,
+      topK: index.topK,
+      minScore: index.minScore,
+      filter: index.filter,
+      async search({ query }) {
+        const limit = Math.max(0, Math.min(index.topK, wrappedTools.length));
+        const normalizedQuery = query.toLowerCase();
+        const scored = await Promise.all(
+          wrappedTools.map(async (tool, position) => {
+            const definition = await tool.definition(query);
+            const haystack = `${definition.name} ${definition.description}`.toLowerCase();
+            const textMatch =
+              normalizedQuery.length > 0 && haystack.includes(normalizedQuery) ? 0.5 : 0;
+            const score = 0.5 + textMatch - position * 1e-6;
+            return {
+              id: tool.name,
+              score,
+              document: {
+                toolName: tool.name,
+                definition,
+                text: `${definition.name}: ${definition.description}`,
+              },
+            };
+          }),
+        );
+        scored.sort((left, right) => right.score - left.score);
+        return scored.slice(0, limit);
+      },
+    };
+  };
+
+  return (inputs: readonly AgentToolInput[] | undefined): readonly AgentToolInput[] | undefined => {
+    if (inputs === undefined) {
+      return undefined;
+    }
+
+    const wrapped: AgentToolInput[] = [];
+
+    for (const input of inputs) {
+      if (isToolkit(input)) {
+        const wrappedToolkit: Toolkit = {
+          kind: "toolkit",
+          name: input.name,
+          tools: input.tools.map(wrapSingleTool),
+          instructions: input.instructions,
+        };
+        wrapped.push(wrappedToolkit);
+        continue;
+      }
+
+      if (isToolIndex(input)) {
+        wrapped.push(wrapToolIndex(input));
+        continue;
+      }
+
+      if (isProviderTool(input)) {
+        if (allowProviderTools) {
+          wrapped.push(input);
+        }
+
+        continue;
+      }
+
+      if (isAnyTool(input)) {
+        wrapped.push(wrapSingleTool(input));
+        continue;
+      }
+    }
+
+    return wrapped;
   };
 }

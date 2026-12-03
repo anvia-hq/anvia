@@ -338,7 +338,7 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
         ].join(" ")}
       >
         {error.length === 0 ? null : <InlineError message={error} />}
-        <div className="grid min-h-0 grid-cols-[260px_minmax(320px,0.78fr)_minmax(0,1.22fr)] overflow-hidden max-xl:grid-cols-[240px_minmax(0,1fr)] max-xl:grid-rows-[minmax(240px,0.42fr)_minmax(0,1fr)] max-md:grid-cols-1 max-md:grid-rows-[auto_minmax(240px,0.38fr)_minmax(0,1fr)]">
+        <div className="grid min-h-0 grid-cols-[260px_minmax(320px,0.78fr)_minmax(0,1.22fr)] gap-6 overflow-hidden max-md:gap-4 max-xl:grid-cols-[240px_minmax(0,1fr)] max-xl:grid-rows-[minmax(240px,0.42fr)_minmax(0,1fr)] max-md:grid-cols-1 max-md:grid-rows-[auto_minmax(240px,0.38fr)_minmax(0,1fr)]">
           <MemoryUserRail
             users={users}
             selectedUserId={selectedUserId}
@@ -410,7 +410,7 @@ function MemoryUserRail(props: {
   onSelect: (userId: string) => void;
 }) {
   return (
-    <aside className="min-h-0 overflow-auto border-r border-hair pr-3 max-md:border-b max-md:border-r-0 max-md:pr-0">
+    <aside className="min-h-0 overflow-auto">
       <div className="grid gap-3 py-4 pr-3 max-md:pr-0">
         <SectionLabel label="Users" value={props.users.length} />
         <UserFilterButton
@@ -468,7 +468,7 @@ function ConversationLedger(props: {
   onSelect: (conversationRef: string) => void;
 }) {
   return (
-    <section className="min-h-0 overflow-auto border-r border-hair px-4 max-xl:border-r-0 max-xl:pr-0 max-md:border-b max-md:px-0">
+    <section className="min-h-0 overflow-auto">
       <div className="grid gap-3 py-4">
         <SectionLabel label="Conversations" value={props.conversations.length} />
         {props.conversations.length === 0 ? (
@@ -539,7 +539,7 @@ function ConversationDetail(props: {
 }) {
   if (props.conversation === undefined) {
     return (
-      <section className="min-h-0 overflow-auto py-4 pl-5 max-xl:col-span-2 max-xl:pl-0 max-md:col-span-1">
+      <section className="min-h-0 overflow-auto py-4 max-xl:col-span-2 max-md:col-span-1">
         <StudioEmptyState
           title="No conversation selected"
           text="Choose a conversation to inspect."
@@ -557,7 +557,7 @@ function ConversationDetail(props: {
   ];
 
   return (
-    <section className="min-h-0 overflow-auto py-4 pl-5 max-xl:col-span-2 max-xl:pl-0 max-md:col-span-1">
+    <section className="min-h-0 overflow-auto py-4 max-xl:col-span-2 max-md:col-span-1">
       <div className="grid min-w-0 gap-8">
         <header className="grid min-w-0 gap-1.5">
           <h2 className="m-0 min-w-0 truncate text-lg font-semibold text-foreground">

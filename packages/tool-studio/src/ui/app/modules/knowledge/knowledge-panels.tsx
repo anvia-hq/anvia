@@ -198,8 +198,8 @@ function DynamicToolsBrowser(props: {
         </div>
       </header>
 
-      <div className="grid min-h-0 grid-cols-[minmax(270px,0.34fr)_minmax(0,1fr)] overflow-hidden max-lg:grid-cols-1 max-lg:grid-rows-[minmax(220px,0.44fr)_minmax(0,1fr)]">
-        <aside className="min-h-0 overflow-auto border-r border-hair pr-3 max-lg:border-b max-lg:border-r-0 max-lg:pr-0">
+      <div className="grid min-h-0 grid-cols-[minmax(270px,0.34fr)_minmax(0,1fr)] gap-6 overflow-hidden max-lg:grid-cols-1 max-lg:grid-rows-[minmax(220px,0.44fr)_minmax(0,1fr)]">
+        <aside className="min-h-0 overflow-auto">
           <div className="grid gap-1 py-3 pr-3 max-lg:pr-0">
             {props.source === undefined ? <MutedRow text="No knowledge source selected" /> : null}
             {loading && tools.length === 0 ? <MutedRow text="Loading dynamic tools" /> : null}
@@ -223,7 +223,7 @@ function DynamicToolsBrowser(props: {
           </div>
         </aside>
 
-        <div className="min-h-0 overflow-auto py-4 pl-5 max-lg:pl-0">
+        <div className="min-h-0 overflow-auto py-4">
           {selectedTool === undefined ? (
             <DynamicToolEmptyPanel />
           ) : (

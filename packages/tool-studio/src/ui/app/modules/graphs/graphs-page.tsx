@@ -158,8 +158,8 @@ export function GraphsPage(props: {
     <GraphExplorerProvider controller={explorer}>
       <StudioPageShell aria-label="Graphs">
         <div className="grid min-h-0 min-w-0 pb-6 pr-6">
-          <StudioSurface className="grid grid-cols-[minmax(0,2fr)_340px] max-lg:grid-cols-1">
-            <div className="relative min-h-0 min-w-0 overflow-hidden border-r border-border/80 bg-card/25 max-lg:min-h-96 max-lg:border-b max-lg:border-r-0">
+          <StudioSurface className="grid grid-cols-[minmax(0,2fr)_340px] gap-3 max-lg:grid-cols-1">
+            <div className="relative min-h-0 min-w-0 overflow-hidden rounded-lg bg-card max-lg:min-h-96">
               <div className="absolute left-4 top-4 z-10 flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl border border-border/80 bg-background/90 p-2 shadow-sm backdrop-blur">
                 <div className="relative min-w-0 flex-1">
                   <MagnifyingGlass className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

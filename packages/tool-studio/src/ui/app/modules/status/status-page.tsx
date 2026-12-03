@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { StudioStatusSummary } from "../../../../types";
-import { Badge } from "../../components/ui/badge";
 import {
   StudioEmptyState,
   StudioHeaderMetric,
@@ -91,218 +90,123 @@ export function StatusPage(props: { enabled: boolean }) {
 }
 
 function StatusDashboard(props: { summary: StudioStatusSummary }) {
-  const capabilityEntries = Object.entries(props.summary.capabilities);
-  const enabledCapabilityCount = capabilityEntries.filter(
-    ([, capability]) => capability?.enabled === true,
-  ).length;
-
-  return (
-    <div className="grid h-full min-h-0 gap-5 border-t border-hair pt-4">
-      <section className="grid gap-5 xl:grid-cols-[minmax(280px,0.58fr)_minmax(0,1.42fr)]">
-        <RuntimeSummary summary={props.summary} enabledCapabilityCount={enabledCapabilityCount} />
-        <div className="grid gap-5 lg:grid-cols-2">
-          <StorageMatrix storage={props.summary.storage} />
-          <CountsLedger counts={props.summary.counts} />
-        </div>
-      </section>
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-        <CapabilityLedger capabilities={props.summary.capabilities} />
-        <RawSummary summary={props.summary} />
-      </section>
-    </div>
+  const capabilities = Object.entries(props.summary.capabilities);
+  const enabled = capabilities.filter(([, capability]) => capability?.enabled === true).length;
+  const storage = Object.entries(props.summary.storage);
+  const counts = Object.entries(props.summary.counts).filter(
+    (entry): entry is [string, number] => typeof entry[1] === "number",
   );
-}
 
-function RuntimeSummary(props: { summary: StudioStatusSummary; enabledCapabilityCount: number }) {
   return (
-    <section className="grid content-start gap-5 border-b border-hair pb-5 xl:border-b-0 xl:border-r xl:pb-0 xl:pr-5">
-      <div className="grid gap-3">
-        <SectionLabel>runtime</SectionLabel>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Badge className="border-hair bg-muted text-foreground">online</Badge>
-          <Badge className="border-hair bg-background text-muted-foreground">
-            {props.enabledCapabilityCount} capabilities
-          </Badge>
-        </div>
+    <div className="mx-auto grid w-full max-w-[1400px] gap-3">
+      <div className="grid gap-3 lg:grid-cols-3">
+        <StatusCard title="Runtime">
+          <FactList
+            facts={[
+              ["ID", props.summary.runner.id],
+              ["Name", props.summary.runner.name ?? "–"],
+              ["Version", props.summary.runner.version ?? "–"],
+              ["Generated", generatedLabel(props.summary.generatedAt)],
+            ]}
+          />
+        </StatusCard>
+        <StatusCard title="Storage" caption={`${storage.length} adapters`}>
+          {storage.length === 0 ? (
+            <CardNote>No storage adapters reported.</CardNote>
+          ) : (
+            <FactList facts={storage.map(([key, value]) => [humanizeKey(key), value ?? "–"])} />
+          )}
+        </StatusCard>
+        <StatusCard title="Records">
+          <FactList facts={counts.map(([key, value]) => [humanizeKey(key), value])} />
+        </StatusCard>
       </div>
-      <div className="grid border-y border-hair">
-        <StatusFact label="id" value={props.summary.runner.id} />
-        <StatusFact label="name" value={props.summary.runner.name ?? "-"} />
-        <StatusFact label="version" value={props.summary.runner.version ?? "-"} />
-        <StatusFact
-          label="generated"
-          value={`${formatRelativeTime(props.summary.generatedAt)} / ${props.summary.generatedAt}`}
-        />
-      </div>
-    </section>
-  );
-}
-
-function StorageMatrix(props: { storage: StudioStatusSummary["storage"] }) {
-  const entries = Object.entries(props.storage);
-  return (
-    <section className="grid content-start gap-3">
-      <SectionHeader title="storage" value={`${entries.length} adapters`} />
-      {entries.length === 0 ? (
-        <DashedNote text="No storage adapters reported." />
-      ) : (
-        <div className="grid border-y border-hair">
-          {entries.map(([key, value]) => (
-            <StatusRow
-              label={humanizeKey(key)}
-              value={value ?? "-"}
-              key={key}
-              tone={value === undefined ? "muted" : "normal"}
-            />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function CountsLedger(props: { counts: StudioStatusSummary["counts"] }) {
-  const entries = Object.entries(props.counts).filter((entry): entry is [string, number] => {
-    return typeof entry[1] === "number";
-  });
-  return (
-    <section className="grid content-start gap-3">
-      <SectionHeader title="records" value={`${entries.length} counters`} />
-      <div className="grid border-y border-hair">
-        {entries.map(([key, value]) => (
-          <StatusRow label={humanizeKey(key)} value={value} key={key} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function CapabilityLedger(props: { capabilities: StudioStatusSummary["capabilities"] }) {
-  const entries = Object.entries(props.capabilities);
-  return (
-    <section className="grid content-start gap-3">
-      <SectionHeader title="capabilities" value={`${entries.length} reported`} />
-      {entries.length === 0 ? (
-        <DashedNote text="No capabilities reported." />
-      ) : (
-        <div className="grid border-y border-hair sm:grid-cols-2 sm:divide-x sm:divide-hair">
-          {entries.map(([name, capability], index) => (
-            <div
-              className={[
-                "grid min-w-0 gap-1 border-b border-hair px-3 py-3",
-                index >= entries.length - (entries.length % 2 === 0 ? 2 : 1) ? "sm:border-b-0" : "",
-              ].join(" ")}
-              key={name}
-            >
-              <div className="flex min-w-0 items-center justify-between gap-3">
-                <span className="min-w-0 truncate text-sm font-semibold text-foreground">
-                  {humanizeKey(name)}
-                </span>
-                <span
-                  className={
-                    capability?.enabled
-                      ? "text-xs font-medium text-foreground"
-                      : "text-xs font-medium text-muted-foreground"
-                  }
-                >
-                  {capability?.enabled ? "enabled" : "disabled"}
-                </span>
-              </div>
-              {capability?.reason === undefined ? null : (
-                <p className="m-0 text-xs leading-5 text-muted-foreground">{capability.reason}</p>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function RawSummary(props: { summary: StudioStatusSummary }) {
-  return (
-    <section className="grid min-w-0 content-start gap-3">
-      <SectionHeader title="raw summary" value="JSON" />
-      <details className="group grid min-w-0 overflow-hidden border-y border-hair" open>
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 bg-muted px-3 text-xs font-semibold uppercase tracking-label text-muted-foreground marker:hidden">
-          Payload
-          <span className="font-medium normal-case tracking-normal group-open:hidden">Show</span>
-          <span className="hidden font-medium normal-case tracking-normal group-open:inline">
-            Hide
-          </span>
+      <StatusCard title="Capabilities" caption={`${enabled} of ${capabilities.length} enabled`}>
+        {capabilities.length === 0 ? (
+          <CardNote>No capabilities reported.</CardNote>
+        ) : (
+          <ul className="m-0 grid list-none gap-x-8 gap-y-3 p-0 sm:grid-cols-2 xl:grid-cols-4">
+            {capabilities.map(([name, capability]) => (
+              <li className="grid min-w-0 gap-0.5" key={name}>
+                <div className="flex min-w-0 items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate text-sm text-foreground">
+                    {humanizeKey(name)}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {capability?.enabled ? "Enabled" : "Disabled"}
+                  </span>
+                </div>
+                {capability?.reason === undefined ? null : (
+                  <p className="m-0 text-xs leading-5 text-muted-foreground">{capability.reason}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </StatusCard>
+      <details className="group rounded-lg bg-card">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm text-muted-foreground outline-none transition-colors marker:hidden hover:text-foreground [&::-webkit-details-marker]:hidden">
+          Raw summary
+          <span className="text-xs group-open:hidden">Show JSON</span>
+          <span className="hidden text-xs group-open:inline">Hide JSON</span>
         </summary>
-        <div className="min-w-0 overflow-x-auto border-t border-hair">
-          <pre className="m-0 max-h-[28rem] min-w-max p-4 text-xs leading-5 text-foreground">
+        <div className="min-w-0 overflow-x-auto px-4 pb-4">
+          <pre className="m-0 max-h-[28rem] min-w-max text-xs leading-5 text-foreground">
             <code>
               <JsonSyntax text={JSON.stringify(props.summary, null, 2)} />
             </code>
           </pre>
         </div>
       </details>
+    </div>
+  );
+}
+
+function StatusCard(props: { title: string; caption?: string; children: ReactNode }) {
+  return (
+    <section className="grid content-start gap-3 rounded-lg bg-card p-4">
+      <div className="flex min-w-0 items-baseline justify-between gap-3">
+        <h2 className="m-0 text-sm font-medium text-muted-foreground">{props.title}</h2>
+        {props.caption === undefined ? null : (
+          <span className="text-xs text-muted-foreground">{props.caption}</span>
+        )}
+      </div>
+      {props.children}
     </section>
   );
 }
 
-function SectionHeader(props: { title: string; value: string }) {
+function FactList(props: { facts: Array<[string, string | number]> }) {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3">
-      <SectionLabel>{props.title}</SectionLabel>
-      <span className="text-xs font-medium text-muted-foreground">{props.value}</span>
-    </div>
+    <dl className="m-0 grid gap-2">
+      {props.facts.map(([label, value]) => (
+        <div className="flex min-w-0 items-baseline justify-between gap-4" key={label}>
+          <dt className="shrink-0 text-sm text-muted-foreground">{label}</dt>
+          <dd
+            className="m-0 min-w-0 truncate text-right text-sm tabular-nums text-foreground"
+            title={String(value)}
+          >
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
-function SectionLabel(props: { children: string }) {
-  return (
-    <h2 className="m-0 text-xs font-semibold uppercase tracking-label text-muted-foreground">
-      {props.children}
-    </h2>
-  );
+function CardNote(props: { children: ReactNode }) {
+  return <p className="m-0 text-sm text-muted-foreground">{props.children}</p>;
 }
 
-function StatusFact(props: { label: string; value: string | number }) {
-  return (
-    <div className="grid min-w-0 gap-1 border-b border-hair px-3 py-3 first:pt-3 last:border-b-0">
-      <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-        {props.label}
-      </span>
-      <span className="min-w-0 truncate text-sm text-foreground" title={String(props.value)}>
-        {props.value}
-      </span>
-    </div>
-  );
-}
-
-function StatusRow(props: { label: string; value: string | number; tone?: "normal" | "muted" }) {
-  return (
-    <div className="grid min-w-0 grid-cols-[minmax(120px,0.5fr)_minmax(0,1fr)] gap-3 border-b border-hair px-3 py-3 last:border-b-0">
-      <span className="min-w-0 truncate text-sm font-medium text-muted-foreground">
-        {props.label}
-      </span>
-      <span
-        className={[
-          "min-w-0 truncate text-right text-sm font-semibold tabular-nums",
-          props.tone === "muted" ? "text-muted-foreground" : "text-foreground",
-        ].join(" ")}
-        title={String(props.value)}
-      >
-        {props.value}
-      </span>
-    </div>
-  );
-}
-
-function DashedNote(props: { text: string }) {
-  return (
-    <div className="border-y border-dashed border-hair px-3 py-8 text-center text-sm text-muted-foreground">
-      {props.text}
-    </div>
-  );
+function generatedLabel(value: string): string {
+  const relative = formatRelativeTime(value);
+  return relative === "now" ? "Just now" : `${relative} ago`;
 }
 
 function humanizeKey(value: string): string {
-  return value
+  const words = value
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[_-]+/g, " ")
     .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

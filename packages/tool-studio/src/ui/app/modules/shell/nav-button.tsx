@@ -21,8 +21,7 @@ import { cn } from "../../lib/utils";
 import { McpIcon } from "./mcp-icon";
 
 /**
- * Sidebar destination. The active item is the one place the brand green appears in the
- * shell, on the icon only, so the current location reads at a glance without tinting text.
+ * Sidebar destination; the active item is marked by a filled background and full-ink icon.
  */
 export function NavButton(props: {
   active: boolean;
@@ -52,9 +51,7 @@ export function NavButton(props: {
           aria-hidden="true"
           className={cn(
             "size-4 shrink-0 transition-colors",
-            props.active
-              ? "text-[var(--sb-action)]"
-              : "text-muted-foreground group-hover:text-foreground",
+            props.active ? "text-foreground" : "text-muted-foreground group-hover:text-foreground",
           )}
         />
       )}

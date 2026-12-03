@@ -114,7 +114,7 @@ export function ToolRunner(props: {
             onChange={props.onArgsTextChange}
           />
 
-          <div className="mt-4 flex min-w-0 items-center justify-between gap-3 border-t border-hair pt-3.5">
+          <div className="mt-4 flex min-w-0 items-center justify-between gap-3 pt-3.5">
             <div className="flex min-w-0 items-center gap-3">
               <span className="truncate text-xs text-muted-foreground">
                 {running ? "Running tool…" : "Press ⌘↵ to run"}
@@ -292,7 +292,7 @@ function ToolRunResult(props: { response: StudioToolRunResponse }) {
           </pre>
         )}
 
-        <details className="group border-t border-hair pt-2.5">
+        <details className="group pt-2.5">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground marker:hidden">
             <span className="inline-flex items-center gap-1.5">
               <StudioIcon

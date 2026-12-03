@@ -15,6 +15,7 @@ import { Button } from "../../components/ui/button";
 import { StudioIcon } from "../../components/ui/icon";
 import { parseToolDisplayValue } from "../shared/format";
 import { isRecord } from "../shared/object";
+import { shortcutLabel } from "../shared/platform";
 import { JsonSyntax, JsonValueView } from "../shared/renderers";
 import { SchemaArgumentEditor } from "./schema-argument-editor";
 
@@ -108,7 +109,7 @@ export function ToolRunner(props: {
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <span className="truncate text-xs text-muted-foreground">
-                {running ? "Running tool…" : "⌘↵ to run"}
+                {running ? "Running tool…" : `${shortcutLabel("↵")} to run`}
               </span>
               {canReset ? (
                 <button
@@ -347,10 +348,6 @@ export function sourceBadgeClass(source: "static" | "dynamic"): string {
   return source === "dynamic"
     ? "border-0 bg-muted text-foreground"
     : "border-0 bg-muted text-muted-foreground";
-}
-
-export function toolOriginLabel(tool: StudioAgentToolMetadata): string {
-  return tool.mcpServerName === undefined ? tool.source : `MCP · ${tool.mcpServerName}`;
 }
 
 export function schemaType(value: unknown): string {

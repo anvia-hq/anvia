@@ -42,6 +42,7 @@ import {
 } from "../../components/ui/select";
 import { StudioEmptyState, StudioPageShell, StudioSurface } from "../../components/ui/studio";
 import { JsonSyntax, JsonValueView } from "../shared/renderers";
+import { shortcutLabel } from "../shared/platform";
 import {
   flowMutedForegroundColor,
   formatStageDuration,
@@ -775,7 +776,7 @@ function PipelineRunPanel(props: {
 
         <div className="flex items-center justify-between gap-3 pt-1">
           <span className="text-xs text-muted-foreground">
-            {running ? "Executing pipeline…" : "Press ⌘↵ to run"}
+            {running ? "Executing pipeline…" : `Press ${shortcutLabel("↵")} to run`}
           </span>
 
           {running && props.onStop !== undefined ? (

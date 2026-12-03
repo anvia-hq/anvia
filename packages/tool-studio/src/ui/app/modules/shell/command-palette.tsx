@@ -5,6 +5,7 @@ import type { StudioTheme } from "../../app-theme";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
 import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../shared/format";
+import { isApplePlatform } from "../shared/platform";
 import { navIcons } from "./nav-button";
 import type { NavigationLeaf } from "./navigation-model";
 
@@ -252,17 +253,6 @@ function groupResults(
   }
 
   return groups;
-}
-
-/** True on macOS and iOS, where the palette shortcut is ⌘K rather than Ctrl+K. */
-export function isApplePlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-
-  return /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
-}
-
-export function commandPaletteShortcutLabel(): string {
-  return isApplePlatform() ? "⌘K" : "Ctrl K";
 }
 
 /**

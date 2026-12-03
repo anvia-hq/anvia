@@ -32,6 +32,7 @@ import {
 import { usePlaygroundRun } from "./modules/playground/use-playground-run";
 import { usePlaygroundTranscript } from "./modules/playground/use-playground-transcript";
 import { useStudioSessions } from "./modules/sessions/use-studio-sessions";
+import type { NavigationLeaf } from "./modules/shell/navigation-model";
 import { useRecentPages } from "./modules/shell/recent-pages";
 import { errorMessage } from "./modules/shared/format";
 import { requestJson } from "./modules/shared/request";
@@ -481,6 +482,15 @@ export function StudioConsole() {
     [traces],
   );
 
+  const chatWithAgent = (agentId: string) => {
+    if (agentId === selectedAgentId) navigatePage("playground");
+    else selectPlaygroundAgent(agentId);
+  };
+  const navigateLeaf = (leaf: NavigationLeaf) => {
+    if (leaf.knowledgeTab === undefined) navigatePage(leaf.page);
+    else navigateKnowledgeTab(leaf.knowledgeTab);
+  };
+
   const contextValue = {
     activePage,
     agents,
@@ -488,6 +498,8 @@ export function StudioConsole() {
     answeringQuestions,
     attachments,
     browserWorkspace,
+    chatWithAgent,
+    configLoaded: config !== undefined,
     browserWorkspaceOpen,
     decidingApprovals,
     deleteCandidate,
@@ -533,6 +545,8 @@ export function StudioConsole() {
     activateRoute,
     navigatePage,
     navigateKnowledgeTab,
+    navigateLeaf,
+    reloadConfig: () => void loadConfig(),
     setDeleteCandidate,
     closeBrowserWorkspace: () => setBrowserWorkspaceOpen(false),
     openBrowserWorkspace: () => setBrowserWorkspaceOpen(true),

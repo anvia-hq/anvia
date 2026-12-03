@@ -1,9 +1,10 @@
 import { Outlet, useNavigate } from "@tanstack/react-router";
 import { Suspense, useEffect, useState } from "react";
-import { DeleteSessionDialog } from "../../app-pages";
+import { DeleteSessionDialog, PageLoading } from "../../app-pages";
 import { Button } from "../../components/ui/button";
+import { StudioEmptyState } from "../../components/ui/studio";
 import { useStudioConsole } from "../../studio-console-context";
-import { buildCommandItems, CommandPalette } from "./command-palette";
+import { buildCommandItems, CommandPalette, isCommandPaletteShortcut } from "./command-palette";
 import { navigationGroups, navigationLeaves } from "./navigation-model";
 import { StudioHeader, StudioSidebar, type StudioNavigationProps } from "./studio-shell";
 
@@ -22,7 +23,6 @@ export function StudioConsoleLayout() {
     pipelinesEnabled: studio.pipelinesEnabled,
     sandboxesEnabled: studio.sandboxesEnabled,
     sessionsEnabled: studio.sessionsEnabled,
-    status: studio.status,
     statusEnabled: studio.statusEnabled,
     toolsEnabled: studio.toolsEnabled,
     tracesEnabled: studio.tracesEnabled,
@@ -34,7 +34,7 @@ export function StudioConsoleLayout() {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (isCommandPaletteShortcut(event)) {
         event.preventDefault();
         setPaletteOpen((open) => !open);
       }
@@ -51,14 +51,8 @@ export function StudioConsoleLayout() {
         teams: studio.teams,
         sessions: studio.sessions.allSessions,
         theme: studio.theme,
-        onNavigateLeaf: (leaf) => {
-          if (leaf.knowledgeTab === undefined) studio.navigatePage(leaf.page);
-          else studio.navigateKnowledgeTab(leaf.knowledgeTab);
-        },
-        onChatWithAgent: (agentId) => {
-          if (agentId === studio.selectedAgentId) studio.navigatePage("playground");
-          else studio.selectPlaygroundAgent(agentId);
-        },
+        onNavigateLeaf: studio.navigateLeaf,
+        onChatWithAgent: studio.chatWithAgent,
         onOpenTeam: (id) =>
           void navigate({ to: "/playground/teams/$teamId", params: { teamId: id } }),
         onOpenSession: (sessionId) => void studio.sessions.loadSession(sessionId),
@@ -98,8 +92,15 @@ export function StudioConsoleLayout() {
                 </Button>
               </div>
             ) : null}
+            <p aria-live="polite" className="sr-only">
+              {studio.status}
+            </p>
             <div className="grid min-h-0 min-w-0 flex-1 overflow-hidden">
-              <Outlet />
+              {studio.configLoaded ? (
+                <Outlet />
+              ) : (
+                <ConfigPending status={studio.status} onRetry={studio.reloadConfig} />
+              )}
             </div>
           </div>
         </main>
@@ -122,6 +123,31 @@ export function StudioConsoleLayout() {
           }}
         />
       </Suspense>
+    </div>
+  );
+}
+
+/** Shown in place of the page until `/config` loads, so pages never render "not configured" states early. */
+function ConfigPending(props: { status: string; onRetry: () => void }) {
+  if (props.status === "Loading") return <PageLoading />;
+
+  const authRequired = props.status === "Authentication required";
+  return (
+    <div className="grid place-items-center p-6">
+      <StudioEmptyState
+        size="hero"
+        title={authRequired ? "Authentication required" : "Studio configuration did not load"}
+        text={
+          authRequired
+            ? "Studio rejected the request for its configuration. Sign in, then retry."
+            : "Check that the Studio server is running, then retry."
+        }
+        action={
+          <Button look="mono" size="sm" type="button" variant="outline" onClick={props.onRetry}>
+            Retry
+          </Button>
+        }
+      />
     </div>
   );
 }

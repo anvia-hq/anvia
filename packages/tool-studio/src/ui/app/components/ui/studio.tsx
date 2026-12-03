@@ -152,15 +152,6 @@ export function StudioLinkCard({
   );
 }
 
-export function StudioMetric(props: { label: string; value: React.ReactNode; className?: string }) {
-  return (
-    <div className={cn("grid gap-1 rounded-lg border border-border bg-card p-4", props.className)}>
-      <span className="text-xs font-medium text-muted-foreground">{props.label}</span>
-      <span className="text-lg font-semibold tabular-nums text-foreground">{props.value}</span>
-    </div>
-  );
-}
-
 /**
  * Empty, loading, and error placeholder.
  *

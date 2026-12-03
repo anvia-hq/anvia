@@ -7,7 +7,7 @@ const maxRecentPages = 6;
  * Navigation-leaf keys (see `navigation-model.ts`) the user opened most recently, newest first.
  * Stored per browser in localStorage; Home is never recorded.
  */
-export function readRecentPages(): string[] {
+function readRecentPages(): string[] {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]");
     return Array.isArray(parsed) ? parsed.filter((key) => typeof key === "string") : [];

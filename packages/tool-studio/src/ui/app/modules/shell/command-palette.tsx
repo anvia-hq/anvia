@@ -123,8 +123,10 @@ export function CommandPalette(props: {
   useEffect(() => {
     if (active === undefined) return;
 
-    document.getElementById(optionId(listId, active.id))?.scrollIntoView({ block: "nearest" });
-  }, [active, listId]);
+    document
+      .getElementById(optionId(listId, results.indexOf(active)))
+      ?.scrollIntoView({ block: "nearest" });
+  }, [active, listId, results]);
 
   function run(item: CommandPaletteItem) {
     props.onOpenChange(false);
@@ -143,13 +145,12 @@ export function CommandPalette(props: {
       return;
     }
 
-    if (event.key === "Enter" && active !== undefined) {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing && active !== undefined) {
       event.preventDefault();
       run(active);
     }
   }
 
-  let previousGroup = "";
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent className="top-[18%] w-[min(560px,calc(100vw-32px))] translate-y-0 gap-0 overflow-hidden p-0">
@@ -160,7 +161,9 @@ export function CommandPalette(props: {
         <div className="flex items-center gap-2.5 border-b border-border px-3.5">
           <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <input
-            aria-activedescendant={active === undefined ? undefined : optionId(listId, active.id)}
+            aria-activedescendant={
+              active === undefined ? undefined : optionId(listId, results.indexOf(active))
+            }
             aria-autocomplete="list"
             aria-controls={listId}
             aria-expanded="true"
@@ -184,40 +187,42 @@ export function CommandPalette(props: {
               No matches for “{query.trim()}”.
             </p>
           ) : (
-            results.map((item, index) => {
-              const heading = item.group === previousGroup ? null : item.group;
-              previousGroup = item.group;
-              const selected = item === active;
+            groupResults(results).map((group, groupIndex) => {
+              const headingId = `${listId}-group-${groupIndex}`;
               return (
-                <div key={item.id}>
-                  {heading ? (
-                    <div
-                      className="px-2.5 pb-1 pt-2.5 font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground"
-                      role="presentation"
-                    >
-                      {heading}
-                    </div>
-                  ) : null}
+                <div aria-labelledby={headingId} key={group.label} role="group">
                   <div
-                    aria-selected={selected}
-                    className={cn(
-                      "flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm text-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
-                      selected && "bg-accent",
-                    )}
-                    id={optionId(listId, item.id)}
-                    role="option"
-                    tabIndex={-1}
-                    onClick={() => run(item)}
-                    onMouseMove={() => setActiveIndex(index)}
+                    className="px-2.5 pb-1 pt-2.5 font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground"
+                    id={headingId}
                   >
-                    {item.icon}
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.hint ? (
-                      <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
-                        {item.hint}
-                      </span>
-                    ) : null}
+                    {group.label}
                   </div>
+                  {group.items.map(({ item, index }) => {
+                    const selected = item === active;
+                    return (
+                      <div
+                        aria-selected={selected}
+                        className={cn(
+                          "flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm text-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
+                          selected && "bg-accent",
+                        )}
+                        id={optionId(listId, index)}
+                        key={item.id}
+                        role="option"
+                        tabIndex={-1}
+                        onClick={() => run(item)}
+                        onMouseMove={() => setActiveIndex(index)}
+                      >
+                        {item.icon}
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        {item.hint ? (
+                          <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
+                            {item.hint}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })
@@ -228,6 +233,46 @@ export function CommandPalette(props: {
   );
 }
 
-function optionId(listId: string, itemId: string): string {
-  return `${listId}-${itemId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+/** DOM id for the option at `index` in the current results; indexes are unique, item ids may not be valid ids. */
+function optionId(listId: string, index: number): string {
+  return `${listId}-option-${index}`;
+}
+
+/** Consecutive results sharing a group, keeping each item's index in the flat result list. */
+function groupResults(
+  results: readonly CommandPaletteItem[],
+): { label: string; items: { item: CommandPaletteItem; index: number }[] }[] {
+  const groups: { label: string; items: { item: CommandPaletteItem; index: number }[] }[] = [];
+
+  for (const [index, item] of results.entries()) {
+    const last = groups.at(-1);
+
+    if (last?.label === item.group) last.items.push({ item, index });
+    else groups.push({ label: item.group, items: [{ item, index }] });
+  }
+
+  return groups;
+}
+
+/** True on macOS and iOS, where the palette shortcut is ⌘K rather than Ctrl+K. */
+export function isApplePlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+
+  return /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+}
+
+export function commandPaletteShortcutLabel(): string {
+  return isApplePlatform() ? "⌘K" : "Ctrl K";
+}
+
+/**
+ * ⌘K on Apple platforms, Ctrl+K elsewhere. Ignores repeats, other modifiers and keys another
+ * handler already claimed, so Ctrl+K keeps its text-editing meaning on macOS.
+ */
+export function isCommandPaletteShortcut(event: KeyboardEvent | globalThis.KeyboardEvent): boolean {
+  if (event.key.toLowerCase() !== "k" || event.repeat || event.defaultPrevented) return false;
+
+  if (event.altKey || event.shiftKey) return false;
+
+  return isApplePlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }

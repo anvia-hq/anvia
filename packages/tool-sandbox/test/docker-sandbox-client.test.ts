@@ -213,7 +213,7 @@ describe("DockerSandboxClient ownership", () => {
     ]);
   });
 
-  it("resumes with a fresh process registry and restarts a running container", async () => {
+  it("resumes an already-running container without stopping or restarting it", async () => {
     docker.run.mockImplementation(async (args) => {
       if (args[0] === "container" && args[1] === "inspect") {
         return dockerResult({ stdout: encodedInspection(true) });
@@ -224,11 +224,25 @@ describe("DockerSandboxClient ownership", () => {
     const client = new DockerSandboxClient();
     const sandbox = await client.resumeSandbox({ id: "resumed" });
 
-    expect(docker.assert.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([
-      ["stop", "anvia-sandbox-resumed"],
-      ["start", "anvia-sandbox-resumed"],
-    ]);
+    expect(docker.assert.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([]);
     await expect(sandbox.runtime.listProcesses()).resolves.toEqual([]);
+    await sandbox.destroy();
+  });
+
+  it("starts a stopped container when resuming", async () => {
+    docker.run.mockImplementation(async (args) => {
+      if (args[0] === "container" && args[1] === "inspect") {
+        return dockerResult({ stdout: encodedInspection(false, [], undefined, "resumed-stopped") });
+      }
+
+      return dockerResult();
+    });
+    const client = new DockerSandboxClient();
+    const sandbox = await client.resumeSandbox({ id: "resumed-stopped" });
+
+    expect(docker.assert.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([
+      ["start", "anvia-sandbox-resumed-stopped"],
+    ]);
     await sandbox.destroy();
   });
 
@@ -262,7 +276,7 @@ describe("DockerSandboxClient ownership", () => {
         return dockerResult({ stdout: encodedInspection(true, [], undefined, "symlink-write") });
       }
 
-      if (args[0] === "exec" && args.includes("anvia-write-path-check")) {
+      if (args[0] === "exec" && args.includes("anvia-path-check")) {
         return dockerResult({ exitCode: 1 });
       }
 
@@ -284,7 +298,7 @@ describe("DockerSandboxClient ownership", () => {
         return dockerResult({ stdout: encodedInspection(true, [], undefined, "regular-write") });
       }
 
-      if (args[0] === "exec" && args.includes("anvia-write-path-check")) {
+      if (args[0] === "exec" && args.includes("anvia-path-check")) {
         return dockerResult({ exitCode: 0 });
       }
 
@@ -306,7 +320,7 @@ describe("DockerSandboxClient ownership", () => {
         return dockerResult({ stdout: encodedInspection(true, [], undefined, "parent-write") });
       }
 
-      if (args[0] === "exec" && args.includes("anvia-write-path-check")) {
+      if (args[0] === "exec" && args.includes("anvia-path-check")) {
         return dockerResult({ exitCode: 1 });
       }
 
@@ -334,7 +348,7 @@ describe("DockerSandboxClient ownership", () => {
         });
       }
 
-      if (args[0] === "exec" && args.includes("anvia-write-path-check")) {
+      if (args[0] === "exec" && args.includes("anvia-path-check")) {
         return dockerResult({ exitCode: 127 });
       }
 
@@ -363,7 +377,7 @@ describe("DockerSandboxClient ownership", () => {
         });
       }
 
-      if (args[0] === "exec" && args.includes("anvia-write-path-check")) {
+      if (args[0] === "exec" && args.includes("anvia-path-check")) {
         return dockerResult({ exitCode: ++checks === 1 ? 0 : 1 });
       }
 
@@ -378,6 +392,79 @@ describe("DockerSandboxClient ownership", () => {
         docker.run.mock.calls.some(([args]) => args[0] === "exec" && args.includes("mkdir")),
       ).toBe(true);
       expect(docker.assert.mock.calls.some(([args]) => args[0] === "cp")).toBe(false);
+    } finally {
+      await sandbox.destroy();
+    }
+  });
+
+  it("refuses to read through a symlinked parent before docker cp", async () => {
+    docker.run.mockImplementation(async (args) => {
+      if (args[0] === "container" && args[1] === "inspect") {
+        return dockerResult({ stdout: encodedInspection(true, [], undefined, "symlink-read") });
+      }
+
+      if (args[0] === "exec" && args.includes("anvia-path-check")) {
+        return dockerResult({ exitCode: 1 });
+      }
+
+      return dockerResult();
+    });
+    const sandbox = await new DockerSandboxClient().resumeSandbox({ id: "symlink-read" });
+    try {
+      await expect(sandbox.runtime.readFile({ path: "linkdir/passwd" })).rejects.toMatchObject({
+        code: "invalid_path",
+      });
+      expect(docker.assert.mock.calls.some(([args]) => args[0] === "cp")).toBe(false);
+    } finally {
+      await sandbox.destroy();
+    }
+  });
+
+  it("fails closed when readFile path inspection cannot run", async () => {
+    docker.run.mockImplementation(async (args) => {
+      if (args[0] === "container" && args[1] === "inspect") {
+        return dockerResult({
+          stdout: encodedInspection(true, [], undefined, "failed-read-check"),
+        });
+      }
+
+      if (args[0] === "exec" && args.includes("anvia-path-check")) {
+        return dockerResult({ exitCode: 127 });
+      }
+
+      return dockerResult();
+    });
+    const sandbox = await new DockerSandboxClient().resumeSandbox({ id: "failed-read-check" });
+    try {
+      await expect(sandbox.runtime.readTextFile({ path: "notes.txt" })).rejects.toMatchObject({
+        code: "docker_command_failed",
+      });
+      expect(docker.assert.mock.calls.some(([args]) => args[0] === "cp")).toBe(false);
+    } finally {
+      await sandbox.destroy();
+    }
+  });
+
+  it("refuses to list files through a symlinked path before running find", async () => {
+    docker.run.mockImplementation(async (args) => {
+      if (args[0] === "container" && args[1] === "inspect") {
+        return dockerResult({ stdout: encodedInspection(true, [], undefined, "symlink-list") });
+      }
+
+      if (args[0] === "exec" && args.includes("anvia-path-check")) {
+        return dockerResult({ exitCode: 1 });
+      }
+
+      return dockerResult();
+    });
+    const sandbox = await new DockerSandboxClient().resumeSandbox({ id: "symlink-list" });
+    try {
+      await expect(sandbox.runtime.listFiles({ path: "linkdir/sub" })).rejects.toMatchObject({
+        code: "invalid_path",
+      });
+      expect(
+        docker.run.mock.calls.some(([args]) => args[0] === "exec" && args.includes("find")),
+      ).toBe(false);
     } finally {
       await sandbox.destroy();
     }

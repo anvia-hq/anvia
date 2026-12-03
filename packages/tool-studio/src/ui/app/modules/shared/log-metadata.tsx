@@ -39,7 +39,7 @@ export function LogMetadata(props: {
       )}
       {hasStructuredDetails ? (
         <details className="group min-w-0 rounded-lg border border-border bg-muted px-2 py-1">
-          <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground transition group-open:text-foreground">
+          <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-widest text-muted-foreground transition group-open:text-foreground">
             Details
           </summary>
           <pre className="m-0 mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs leading-4 text-muted-foreground">

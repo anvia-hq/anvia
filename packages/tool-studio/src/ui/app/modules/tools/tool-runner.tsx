@@ -84,7 +84,7 @@ export function ToolRunner(props: {
         ) : null}
         {props.selectedTool === undefined ? null : (
           <details className="group border-t border-hair pt-3">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground marker:hidden">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold uppercase tracking-label text-muted-foreground marker:hidden">
               Parameter schema
               <span className="font-medium normal-case tracking-normal">
                 {schemaType(props.selectedTool.parameters)}
@@ -110,7 +110,7 @@ function ToolRunResult(props: { response: StudioToolRunResponse }) {
     <div className="grid gap-3">
       <SchemaBlock value={displayToolRunValue(primaryValue)} title={title} />
       <details className="group border-t border-hair pt-3">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground marker:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold uppercase tracking-label text-muted-foreground marker:hidden">
           Raw run response
           <span className="font-medium normal-case tracking-normal">
             {props.response.status} / {props.response.durationMs}ms
@@ -128,7 +128,7 @@ export function SchemaBlock(props: { value: unknown; title: string }) {
   return (
     <section className="grid min-w-0 content-start overflow-hidden rounded-lg bg-background">
       <div className="flex min-h-9 items-center justify-between gap-3 bg-muted px-4">
-        <span className=" text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        <span className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
           {props.title}
         </span>
         <span className=" text-xs text-muted-foreground">{schemaType(props.value)}</span>

@@ -49,14 +49,14 @@ function PipelineStageNode(props: NodeProps<Node<PipelineNodeData>>) {
               className="h-1.5 w-1.5 rounded-lg"
               style={{ backgroundColor: props.data.statusColor }}
             />
-            <span className=" text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            <span className=" text-xs font-semibold uppercase tracking-widest text-muted-foreground">
               {props.data.kind}
             </span>
           </div>
         </div>
         {status === undefined ? null : (
           <span
-            className="rounded-lg border border-hair bg-background px-1.5 py-0.5 text-xs font-semibold uppercase tracking-[0.08em]"
+            className="rounded-lg border border-hair bg-background px-1.5 py-0.5 text-xs font-semibold uppercase tracking-widest"
             style={{ color: props.data.statusColor }}
           >
             {status}

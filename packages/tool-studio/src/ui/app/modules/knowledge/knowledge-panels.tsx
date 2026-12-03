@@ -180,7 +180,7 @@ function DynamicToolsBrowser(props: {
     <section className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <header className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-hair py-3 max-md:grid-cols-1">
         <div className="grid min-w-0 gap-1">
-          <div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <div className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Runtime tool index
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -279,7 +279,7 @@ function DynamicToolListItem(props: {
       <p className="m-0 line-clamp-2 text-xs leading-5 text-muted-foreground">
         {definition.description ?? props.item.description ?? "No description"}
       </p>
-      <div className="flex min-w-0 flex-wrap gap-2 text-[11px] font-medium text-muted-foreground">
+      <div className="flex min-w-0 flex-wrap gap-2 text-xs font-medium text-muted-foreground">
         <span>{requiredCount} required</span>
         <span>{parameters.length - requiredCount} optional</span>
       </div>
@@ -301,7 +301,7 @@ function DynamicToolInspector(props: {
       <header className="grid gap-4 border-b border-hair pb-5">
         <div className="flex min-w-0 items-start justify-between gap-4 max-md:grid">
           <div className="grid min-w-0 gap-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            <div className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
               Selected tool
             </div>
             <h2 className="m-0 truncate font-mono text-2xl font-semibold leading-none text-foreground">
@@ -343,7 +343,7 @@ function DynamicToolParameterList(props: { parameters: DynamicToolParameter[] })
   return (
     <section className="grid gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <h3 className="m-0 text-xs font-semibold uppercase tracking-label text-muted-foreground">
           Parameters
         </h3>
         <span className="text-xs font-medium text-muted-foreground">
@@ -405,13 +405,13 @@ function DynamicToolSourceDetails(props: {
 
   return (
     <section className="grid gap-3 border-t border-hair pt-4">
-      <h3 className="m-0 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <h3 className="m-0 text-xs font-semibold uppercase tracking-label text-muted-foreground">
         Source
       </h3>
       <dl className="grid border-y border-hair sm:grid-cols-3 sm:divide-x sm:divide-hair">
         {details.map((detail) => (
           <div className="min-w-0 px-3 py-3 first:pl-0 last:pr-0" key={detail.label}>
-            <dt className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            <dt className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
               {detail.label}
             </dt>
             <dd className="m-0 mt-1 truncate text-sm font-medium text-foreground">
@@ -547,7 +547,7 @@ function JsonDetails(props: { title: string; value: unknown }) {
 
   return (
     <details className="group rounded-none border border-hair bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground marker:hidden">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-semibold uppercase tracking-label text-muted-foreground marker:hidden">
         <span>{props.title}</span>
         <span className="text-xs normal-case tracking-normal text-muted-foreground group-open:hidden">
           Show
@@ -628,7 +628,7 @@ export function RetrievalLogPanel(props: {
               </div>
               {item.query === undefined ? null : (
                 <p className="m-0 text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">
-                  <span className=" text-xs font-semibold uppercase tracking-[0.14em] text-foreground">
+                  <span className=" text-xs font-semibold uppercase tracking-label text-foreground">
                     Query
                   </span>{" "}
                   {item.query}
@@ -650,7 +650,7 @@ export function RetrievalLogPanel(props: {
               )}
               {item.matches === undefined || item.matches.length === 0 ? null : (
                 <p className="m-0 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-                  <span className=" text-xs font-semibold uppercase tracking-[0.14em] text-foreground">
+                  <span className=" text-xs font-semibold uppercase tracking-label text-foreground">
                     Matches
                   </span>{" "}
                   {item.matches
@@ -673,7 +673,7 @@ export function RetrievalLogPanel(props: {
 function JsonBlock(props: { title: string; value: unknown }) {
   return (
     <div className="grid gap-2 border-t border-hair pt-3">
-      <div className=" text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+      <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
         {props.title}
       </div>
       <JsonValueView value={props.value} />

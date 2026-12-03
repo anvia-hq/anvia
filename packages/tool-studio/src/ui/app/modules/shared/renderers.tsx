@@ -61,7 +61,7 @@ function createMarkdownComponents(size: MarkdownSize): MarkdownComponents {
     th({ children }) {
       return (
         <th
-          className="border-b border-border px-4 text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground first:pl-5 last:pr-5"
+          className="border-b border-border px-4 text-xs font-semibold uppercase tracking-label text-muted-foreground first:pl-5 last:pr-5"
           style={{ paddingBottom: "0.625rem", paddingTop: "0.625rem" }}
         >
           {children}
@@ -90,7 +90,7 @@ export function ToolPayload(props: { title: string; value: string }) {
   return (
     <section className="min-w-0 overflow-hidden">
       <div className="flex min-h-7 items-center gap-3">
-        <div className=" text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+        <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
           {props.title}
         </div>
       </div>

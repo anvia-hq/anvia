@@ -56,7 +56,7 @@ export function SchemaArgumentEditor(props: {
   return (
     <div className="grid min-w-0 gap-3">
       <div className="flex min-w-0 items-center justify-between gap-3">
-        <span className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
           Arguments
         </span>
         {canRenderForm ? (
@@ -341,7 +341,7 @@ function FieldHeader(props: { label: string; required: boolean }) {
 
 function RequiredBadge() {
   return (
-    <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+    <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
       required
     </span>
   );

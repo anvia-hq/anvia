@@ -42,7 +42,7 @@ function GraphEntityNode(props: NodeProps<ExplorerFlowNode>) {
           <span className={["size-2.5 shrink-0 rounded-full", props.data.color].join(" ")} />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-foreground">{props.data.label}</div>
-            <div className="mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            <div className="mt-0.5 truncate text-xs font-semibold uppercase tracking-label text-muted-foreground">
               {props.data.type}
             </div>
           </div>

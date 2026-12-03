@@ -190,7 +190,7 @@ function AgentRegistryRow(props: {
 
 function TableHead(props: { children: string }) {
   return (
-    <th className="border-b border-hair py-2.5 pr-5 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground first:pl-0">
+    <th className="border-b border-hair py-2.5 pr-5 text-xs font-semibold uppercase tracking-label text-muted-foreground first:pl-0">
       {props.children}
     </th>
   );

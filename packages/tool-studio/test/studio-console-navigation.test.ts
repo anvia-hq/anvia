@@ -139,6 +139,25 @@ describe("Studio home metrics", () => {
     expect(withinDays(entries, (entry) => entry, 3, now)).toHaveLength(3);
   });
 
+  it("keeps local day boundaries across a daylight-saving change", () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const dstNow = new Date(2026, 10, 10, 12, 0, 0);
+      const earlyMorning = new Date(2026, 9, 30, 0, 30, 0).toISOString();
+      const firstDayMidnight = new Date(2026, 9, 28, 0, 15, 0).toISOString();
+      const series = dailySeries([earlyMorning, firstDayMidnight], (entry) => entry, {
+        days: 14,
+        now: dstNow,
+      });
+
+      expect(series[0]).toBe(1);
+      expect(series[2]).toBe(1);
+    } finally {
+      process.env.TZ = previousTz;
+    }
+  });
+
   it("weights buckets when a weight is given", () => {
     const traces = [
       { startedAt: at(0), tokens: 120 },

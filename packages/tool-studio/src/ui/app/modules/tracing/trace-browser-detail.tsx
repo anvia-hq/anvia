@@ -15,6 +15,7 @@ import { StudioIcon } from "../../components/ui/icon";
 import { type ContextBreakdownView, contextBreakdownView } from "../shared/context-breakdown";
 import { formatToolValue, formatTraceTime, formatUsage } from "../shared/format";
 import { isRecord } from "../shared/object";
+import { tokenizeJson } from "../shared/renderers";
 import { messageText } from "../shared/transcript";
 import type { TraceInspectorKey, TraceObservationItem } from "../shared/types";
 
@@ -216,50 +217,27 @@ function isJsonBranch(value: unknown): value is Record<string, unknown> | unknow
 export function jsonSyntaxTokens(
   json: string,
 ): Array<{ text: string; type: JsonTokenType; start: number }> {
-  const tokenPattern =
-    /("(?:\\u[\da-fA-F]{4}|\\[^u]|[^\\"])*"(?=\s*:)|"(?:\\u[\da-fA-F]{4}|\\[^u]|[^\\"])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\btrue\b|\bfalse\b|\bnull\b)/g;
   const tokens: Array<{ text: string; type: JsonTokenType; start: number }> = [];
-  let cursor = 0;
-  for (const match of json.matchAll(tokenPattern)) {
-    const text = match[0];
-    const index = match.index ?? 0;
+  for (const token of tokenizeJson(json)) {
+    const type: JsonTokenType = token.kind === "punctuation" ? "plain" : token.kind;
+    const previous = tokens.at(-1);
 
-    if (index > cursor) {
-      tokens.push({ text: json.slice(cursor, index), type: "plain", start: cursor });
+    if (type === "plain" && previous !== undefined && previous.type === "plain") {
+      previous.text += token.text;
+      continue;
     }
 
     tokens.push({
-      text,
-      type: jsonTokenType(text, json.slice(index + text.length)),
-      start: index,
+      text: token.text,
+      type,
+      start: token.index,
     });
-    cursor = index + text.length;
-  }
-
-  if (cursor < json.length) {
-    tokens.push({ text: json.slice(cursor), type: "plain", start: cursor });
   }
 
   return tokens;
 }
 
 type JsonTokenType = "plain" | "key" | "string" | "number" | "boolean" | "null";
-
-function jsonTokenType(text: string, followingText: string): JsonTokenType {
-  if (text.startsWith('"')) {
-    return followingText.trimStart().startsWith(":") ? "key" : "string";
-  }
-
-  if (text === "true" || text === "false") {
-    return "boolean";
-  }
-
-  if (text === "null") {
-    return "null";
-  }
-
-  return "number";
-}
 
 export function isNeutralTraceRow(row: { label: string }): boolean {
   return row.label === "Message Id";

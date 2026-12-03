@@ -42,25 +42,54 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
   const [loading, setLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState("");
+  const [refreshTick, setRefreshTick] = useState(0);
+  const sourcesRequest = useRef(0);
+  const sourcesAbort = useRef<AbortController | undefined>(undefined);
   const memoryRequest = useRef(0);
+  const memoryAbort = useRef<AbortController | undefined>(undefined);
+  const previousSourceRef = useRef("");
 
   const selectedSource = sources.find((source) => source.ref === selectedSourceRef);
+  const selectedSourceAvailable = selectedSource?.available === true;
+
+  useEffect(
+    () => () => {
+      sourcesRequest.current += 1;
+      sourcesAbort.current?.abort();
+      sourcesAbort.current = undefined;
+      memoryRequest.current += 1;
+      memoryAbort.current?.abort();
+      memoryAbort.current = undefined;
+    },
+    [],
+  );
 
   const loadSources = useCallback(async () => {
+    const requestId = sourcesRequest.current + 1;
+    sourcesRequest.current = requestId;
+    sourcesAbort.current?.abort();
+
     if (!props.enabled) {
+      sourcesAbort.current = undefined;
       setSources([]);
       setSelectedSourceRef("");
+      setSourcesLoading(false);
       return;
     }
 
+    const controller = new AbortController();
+    sourcesAbort.current = controller;
     setSourcesLoading(true);
     setError("");
     try {
-      const response = await fetch("/memory/sources");
+      const response = await fetch("/memory/sources", { signal: controller.signal });
 
       if (!response.ok) throw new Error(`Memory sources failed with HTTP ${response.status}`);
 
       const body = (await response.json()) as StudioMemorySourcesPage;
+
+      if (sourcesRequest.current !== requestId || controller.signal.aborted) return;
+
       setSources(body.sources);
       setSelectedSourceRef((current) =>
         body.sources.some((source) => source.ref === current)
@@ -68,21 +97,25 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
           : defaultSourceRef(body.sources),
       );
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : String(loadError));
+      if (sourcesRequest.current === requestId && !controller.signal.aborted) {
+        setError(loadError instanceof Error ? loadError.message : String(loadError));
+      }
     } finally {
-      setSourcesLoading(false);
+      if (sourcesRequest.current === requestId) setSourcesLoading(false);
     }
   }, [props.enabled]);
 
   useEffect(() => {
     void loadSources();
-  }, [loadSources]);
+  }, [loadSources, refreshTick]);
 
   const loadMemory = useCallback(async () => {
     const requestId = memoryRequest.current + 1;
     memoryRequest.current = requestId;
+    memoryAbort.current?.abort();
 
-    if (!props.enabled || selectedSource === undefined || !selectedSource.available) {
+    if (!props.enabled || selectedSourceRef.length === 0 || !selectedSourceAvailable) {
+      memoryAbort.current = undefined;
       setUsers([]);
       setConversations([]);
       setMessages(undefined);
@@ -91,13 +124,15 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
       return;
     }
 
+    const controller = new AbortController();
+    memoryAbort.current = controller;
     setLoading(true);
     setError("");
     try {
-      const sourcePath = `/memory/sources/${encodeURIComponent(selectedSource.ref)}`;
+      const sourcePath = `/memory/sources/${encodeURIComponent(selectedSourceRef)}`;
       const [usersResponse, conversationsResponse] = await Promise.all([
-        fetch(`${sourcePath}/users?limit=50`),
-        fetch(`${sourcePath}/conversations?limit=100`),
+        fetch(`${sourcePath}/users?limit=50`, { signal: controller.signal }),
+        fetch(`${sourcePath}/conversations?limit=100`, { signal: controller.signal }),
       ]);
 
       if (!usersResponse.ok) {
@@ -108,14 +143,20 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
         throw new Error(`Memory conversations failed with HTTP ${conversationsResponse.status}`);
       }
 
-      const usersBody = (await usersResponse.json()) as StudioMemorySourceUsersPage;
-      const conversationsBody =
-        (await conversationsResponse.json()) as StudioMemorySourceConversationsPage;
+      const [usersBody, conversationsBody] = (await Promise.all([
+        usersResponse.json(),
+        conversationsResponse.json(),
+      ])) as [StudioMemorySourceUsersPage, StudioMemorySourceConversationsPage];
 
-      if (memoryRequest.current !== requestId) return;
+      if (memoryRequest.current !== requestId || controller.signal.aborted) return;
 
       setUsers(usersBody.users);
       setConversations(conversationsBody.conversations);
+      setSelectedUserId((current) =>
+        current.length > 0 && usersBody.users.some((user) => user.userId === current)
+          ? current
+          : "",
+      );
       setSelectedConversationRef(
         (current) =>
           conversationsBody.conversations.find((conversation) => conversation.ref === current)
@@ -124,29 +165,33 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
           "",
       );
     } catch (loadError) {
-      if (memoryRequest.current === requestId) {
+      if (memoryRequest.current === requestId && !controller.signal.aborted) {
         setError(loadError instanceof Error ? loadError.message : String(loadError));
       }
     } finally {
       if (memoryRequest.current === requestId) setLoading(false);
     }
-  }, [props.enabled, selectedSource]);
+  }, [props.enabled, selectedSourceAvailable, selectedSourceRef]);
 
   useEffect(() => {
-    setSelectedUserId("");
-    setSelectedConversationRef("");
-    setUsers([]);
-    setConversations([]);
-    setMessages(undefined);
-    setSteps(undefined);
+    if (previousSourceRef.current !== selectedSourceRef) {
+      previousSourceRef.current = selectedSourceRef;
+      setSelectedUserId("");
+      setSelectedConversationRef("");
+      setUsers([]);
+      setConversations([]);
+      setMessages(undefined);
+      setSteps(undefined);
+    }
+
     void loadMemory();
-  }, [loadMemory]);
+  }, [loadMemory, refreshTick, selectedSourceRef]);
 
   useEffect(() => {
     if (
       !props.enabled ||
-      selectedSource === undefined ||
-      !selectedSource.available ||
+      selectedSourceRef.length === 0 ||
+      !selectedSourceAvailable ||
       selectedConversationRef.length === 0
     ) {
       setMessages(undefined);
@@ -154,7 +199,8 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
       return;
     }
 
-    const sourceRef = selectedSource.ref;
+    const sourceRef = selectedSourceRef;
+    const controller = new AbortController();
     let cancelled = false;
     async function loadDetail() {
       setDetailLoading(true);
@@ -164,8 +210,8 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
           sourceRef,
         )}/conversations/${encodeURIComponent(selectedConversationRef)}`;
         const [messagesResponse, stepsResponse] = await Promise.all([
-          fetch(`${conversationPath}/messages`),
-          fetch(`${conversationPath}/steps`),
+          fetch(`${conversationPath}/messages`, { signal: controller.signal }),
+          fetch(`${conversationPath}/steps`, { signal: controller.signal }),
         ]);
 
         if (!messagesResponse.ok) {
@@ -176,25 +222,37 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
           throw new Error(`Conversation steps failed with HTTP ${stepsResponse.status}`);
         }
 
-        if (!cancelled) {
-          setMessages((await messagesResponse.json()) as StudioMemorySourceConversationMessages);
-          setSteps((await stepsResponse.json()) as StudioMemorySourceConversationSteps);
+        const [messagesBody, stepsBody] = (await Promise.all([
+          messagesResponse.json(),
+          stepsResponse.json(),
+        ])) as [StudioMemorySourceConversationMessages, StudioMemorySourceConversationSteps];
+
+        if (!cancelled && !controller.signal.aborted) {
+          setMessages(messagesBody);
+          setSteps(stepsBody);
         }
       } catch (loadError) {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted) {
           setError(loadError instanceof Error ? loadError.message : String(loadError));
           setMessages(undefined);
           setSteps(undefined);
         }
       } finally {
-        if (!cancelled) setDetailLoading(false);
+        if (!cancelled && !controller.signal.aborted) setDetailLoading(false);
       }
     }
     void loadDetail();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [props.enabled, selectedConversationRef, selectedSource]);
+  }, [
+    props.enabled,
+    refreshTick,
+    selectedConversationRef,
+    selectedSourceAvailable,
+    selectedSourceRef,
+  ]);
 
   const visibleConversations = useMemo(
     () =>
@@ -334,7 +392,7 @@ export function MemoryPage(props: { agents: StudioConfig["agents"]; enabled: boo
               type="button"
               variant="secondary"
               disabled={sourcesLoading || loading}
-              onClick={() => void loadSources()}
+              onClick={() => setRefreshTick((current) => current + 1)}
             >
               Refresh
             </Button>

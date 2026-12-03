@@ -28,7 +28,10 @@ export function TracingRoute() {
     handledTraceLocationRef.current = locationKey;
 
     if (params.sessionId !== undefined) {
-      void studio.traces.showSessionTraces(params.sessionId, { updatePath: false });
+      if (studio.traces.traceSessionDetailId !== params.sessionId) {
+        void studio.traces.showSessionTraces(params.sessionId, { updatePath: false });
+      }
+
       return;
     }
 

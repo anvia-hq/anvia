@@ -166,7 +166,9 @@ export function PipelinesPage(props: {
             activeTab={props.activeTab}
             selectedNode={selectedNode}
             selectedNodeStatus={
-              selectedNode?.id === undefined ? undefined : nodeStatuses.get(selectedNode.id)
+              selectedNode === undefined
+                ? undefined
+                : nodeStatuses.get(pipelineNodeKey(selectedNode.path))
             }
             onSelectPipeline={(pipelineId) => {
               setSelectedNodeId(undefined);

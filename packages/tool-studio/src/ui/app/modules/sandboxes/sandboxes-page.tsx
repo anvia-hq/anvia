@@ -130,7 +130,9 @@ export function SandboxesPage(props: {
       controller.signal,
       refreshSequence === 0 ? "default" : "reload",
     )
-      .then((summary) => setSandboxes(summary.sandboxes))
+      .then((summary) => {
+        if (!controller.signal.aborted) setSandboxes(summary.sandboxes);
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) reportError(error);
       })
@@ -173,7 +175,9 @@ export function SandboxesPage(props: {
       controller.signal,
       refreshSequence === 0 ? "default" : "reload",
     )
-      .then((response) => setFiles(response.entries))
+      .then((response) => {
+        if (!controller.signal.aborted) setFiles(response.entries);
+      })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setFiles([]);
@@ -203,7 +207,9 @@ export function SandboxesPage(props: {
           "Sandbox ports",
           controller.signal,
           refreshSequence === 0 ? "default" : "reload",
-        ).then((response) => setPorts(response.ports)),
+        ).then((response) => {
+          if (!controller.signal.aborted) setPorts(response.ports);
+        }),
       );
     } else {
       setPorts([]);
@@ -217,6 +223,8 @@ export function SandboxesPage(props: {
           controller.signal,
           refreshSequence === 0 ? "default" : "reload",
         ).then((response) => {
+          if (controller.signal.aborted) return;
+
           setProcesses(response.processes);
           setSelectedProcessId((current) =>
             response.processes.some((process) => process.id === current) ? current : "",
@@ -244,6 +252,7 @@ export function SandboxesPage(props: {
       return;
     }
 
+    setProcessLogs(undefined);
     const controller = new AbortController();
     const base = `/sandboxes/${encodeURIComponent(selectedSandboxRef)}/processes`;
     void requestJson<StudioSandboxProcessLogsResponse>(
@@ -252,9 +261,14 @@ export function SandboxesPage(props: {
       controller.signal,
       refreshSequence === 0 ? "default" : "reload",
     )
-      .then(setProcessLogs)
+      .then((logs) => {
+        if (!controller.signal.aborted) setProcessLogs(logs);
+      })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) reportError(error);
+        if (!controller.signal.aborted) {
+          setProcessLogs(undefined);
+          reportError(error);
+        }
       });
     return () => controller.abort();
   }, [refreshSequence, reportError, selectedProcessId, selectedSandboxRef]);
@@ -303,11 +317,15 @@ export function SandboxesPage(props: {
           signal: controller.signal,
         });
 
+        if (controller.signal.aborted) return;
+
         if (!response.ok) {
           throw new Error(await responseErrorMessage(response, "Sandbox file"));
         }
 
         const bytes = await response.arrayBuffer();
+
+        if (controller.signal.aborted) return;
 
         if (bytes.byteLength > maxInlinePreviewBytes) {
           setPreview({ kind: "large", file });

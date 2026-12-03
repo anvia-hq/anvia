@@ -474,6 +474,7 @@ function PlaygroundBrowserPanel(props: {
         }}
       />
       <StudioBrowserView
+        key={`${props.workspace.sandboxRef}:${props.workspace.view.id}`}
         className="border-0"
         sandboxRef={props.workspace.sandboxRef}
         view={props.workspace.view}

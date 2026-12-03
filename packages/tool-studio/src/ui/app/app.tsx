@@ -162,7 +162,9 @@ export function StudioConsole() {
 
     const controller = new AbortController();
     void requestJson<StudioSandboxesSummary>("/sandboxes", "Sandboxes", controller.signal)
-      .then((summary) => setSandboxes(summary.sandboxes))
+      .then((summary) => {
+        if (!controller.signal.aborted) setSandboxes(summary.sandboxes);
+      })
       .catch((loadError: unknown) => {
         if (!controller.signal.aborted) setError(errorMessage(loadError));
       });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StudioTrace, StudioTraceSummary } from "../../../../types";
 import { errorMessage } from "../shared/format";
 import type { ActivePage, TraceLoadState } from "../shared/types";
@@ -29,58 +29,120 @@ export function useTraces(props: {
     () => props.initialTraceSessionId,
   );
   const [traceLoadState, setTraceLoadState] = useState<TraceLoadState>("idle");
+  const requestIdRef = useRef(0);
+  const requestAbortRef = useRef<AbortController | undefined>(undefined);
+  const tracesRef = useRef(traces);
+  tracesRef.current = traces;
+  const selectedTraceIdRef = useRef(selectedTraceId);
+  selectedTraceIdRef.current = selectedTraceId;
+
+  const beginRequest = useCallback(() => {
+    requestIdRef.current += 1;
+    requestAbortRef.current?.abort();
+    const controller = new AbortController();
+    requestAbortRef.current = controller;
+    return { requestId: requestIdRef.current, controller };
+  }, []);
+
+  useEffect(
+    () => () => {
+      requestIdRef.current += 1;
+      requestAbortRef.current?.abort();
+      requestAbortRef.current = undefined;
+    },
+    [],
+  );
 
   const loadTraces = useCallback(async () => {
+    const { requestId, controller } = beginRequest();
+
     if (!enabled) {
       setTraces([]);
+      setTraceLoadState("idle");
       return;
     }
 
     setTraceLoadState("loading");
     try {
       const params = new URLSearchParams({ include: "detail", limit: "50" });
-      const response = await fetch(`/traces?${params.toString()}`);
+      const response = await fetch(`/traces?${params.toString()}`, {
+        signal: controller.signal,
+      });
 
       if (!response.ok) {
         throw new Error(`Traces failed with HTTP ${response.status}`);
       }
 
       const body = (await response.json()) as { traces: StudioTrace[] };
-      const loaded = body.traces;
 
-      if (selectedTraceId.length > 0 && !loaded.some((trace) => trace.id === selectedTraceId)) {
-        const traceResponse = await fetch(`/traces/${encodeURIComponent(selectedTraceId)}`);
+      if (requestIdRef.current !== requestId || controller.signal.aborted) {
+        return;
+      }
+
+      const loaded = body.traces;
+      const currentSelectedId = selectedTraceIdRef.current;
+
+      if (currentSelectedId.length > 0 && !loaded.some((trace) => trace.id === currentSelectedId)) {
+        const traceResponse = await fetch(`/traces/${encodeURIComponent(currentSelectedId)}`, {
+          signal: controller.signal,
+        });
+
+        if (requestIdRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
 
         if (traceResponse.ok) {
-          setTraces([(await traceResponse.json()) as StudioTrace, ...loaded]);
+          const selectedTrace = (await traceResponse.json()) as StudioTrace;
+
+          if (requestIdRef.current !== requestId || controller.signal.aborted) {
+            return;
+          }
+
+          setTraces([selectedTrace, ...loaded]);
           return;
         }
       }
 
       setTraces(loaded);
     } catch (loadError) {
+      if (requestIdRef.current !== requestId || controller.signal.aborted) {
+        return;
+      }
+
       onError(errorMessage(loadError));
     } finally {
-      setTraceLoadState("idle");
+      if (requestIdRef.current === requestId) {
+        setTraceLoadState("idle");
+      }
     }
-  }, [enabled, onError, selectedTraceId]);
+  }, [beginRequest, enabled, onError]);
 
   const showSessionTraces = useCallback(
     async (sessionId: string, options: { updatePath?: boolean } = {}) => {
+      const { requestId, controller } = beginRequest();
+
       if (!enabled) {
+        setTraceLoadState("idle");
         return;
       }
 
       setTraceLoadState("loading");
       try {
         const params = new URLSearchParams({ include: "detail", limit: "50", sessionId });
-        const response = await fetch(`/traces?${params.toString()}`);
+        const response = await fetch(`/traces?${params.toString()}`, {
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
           throw new Error(`Session traces failed with HTTP ${response.status}`);
         }
 
         const body = (await response.json()) as { traces: StudioTrace[] };
+
+        if (requestIdRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
+
         const loaded = body.traces;
         const ordered = [...loaded].sort(
           (left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt),
@@ -107,12 +169,18 @@ export function useTraces(props: {
           onOpenTraceSession(sessionId);
         }
       } catch (loadError) {
+        if (requestIdRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
+
         onError(errorMessage(loadError));
       } finally {
-        setTraceLoadState("idle");
+        if (requestIdRef.current === requestId) {
+          setTraceLoadState("idle");
+        }
       }
     },
-    [enabled, onError, onNavigateTracing, onOpenTraceSession],
+    [beginRequest, enabled, onError, onNavigateTracing, onOpenTraceSession],
   );
 
   const loadSessionTraceSummaries = useCallback(
@@ -141,6 +209,40 @@ export function useTraces(props: {
 
     void loadTraces();
   }, [activePage, loadTraces, traceSessionDetailId]);
+
+  useEffect(() => {
+    if (
+      !enabled ||
+      activePage !== "tracing" ||
+      traceSessionDetailId !== undefined ||
+      selectedTraceId.length === 0 ||
+      tracesRef.current.some((trace) => trace.id === selectedTraceId)
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    void fetch(`/traces/${encodeURIComponent(selectedTraceId)}`, {
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok || controller.signal.aborted) {
+          return;
+        }
+
+        const detail = (await response.json()) as StudioTrace;
+
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setTraces((current) =>
+          current.some((trace) => trace.id === detail.id) ? current : [detail, ...current],
+        );
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [activePage, enabled, selectedTraceId, traceSessionDetailId]);
 
   const setTraceLocation = useCallback((traceId: string, traceSessionId: string | undefined) => {
     setSelectedTraceId(traceId);

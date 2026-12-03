@@ -79,6 +79,7 @@ export function ToolsPage(props: {
 
     selectedToolRunKeyRef.current = selectedToolRunKey;
     runRequestIdRef.current += 1;
+    setArgsText("{}");
     setRunState("idle");
     setRunError("");
     setRunResponse(undefined);

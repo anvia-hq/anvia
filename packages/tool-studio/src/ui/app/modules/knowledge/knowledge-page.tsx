@@ -1,5 +1,5 @@
 import { ArrowClockwise } from "@phosphor-icons/react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StudioKnowledgeItemsPage, StudioKnowledgeSummary } from "../../../../types";
 import { Button } from "../../components/ui/button";
 import { StudioIcon } from "../../components/ui/icon";
@@ -32,6 +32,17 @@ export function KnowledgePage(props: {
 }) {
   const [selectedKey, setSelectedKey] = useState("");
   const [itemState, setItemState] = useState<ItemState | undefined>();
+  const itemsRequestRef = useRef(0);
+  const itemsAbortRef = useRef<AbortController | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      itemsRequestRef.current += 1;
+      itemsAbortRef.current?.abort();
+      itemsAbortRef.current = undefined;
+    },
+    [],
+  );
 
   const agents = useMemo(() => props.summary?.agents ?? [], [props.summary]);
   const evidence = props.summary?.evidence ?? [];
@@ -75,6 +86,11 @@ export function KnowledgePage(props: {
 
   const loadItems = useCallback(
     async (source: KnowledgeSourceRef, options: { append: boolean; cursor?: string }) => {
+      const requestId = itemsRequestRef.current + 1;
+      itemsRequestRef.current = requestId;
+      itemsAbortRef.current?.abort();
+      const controller = new AbortController();
+      itemsAbortRef.current = controller;
       const sourceKey = source.key;
       setItemState((current) => {
         const next: ItemState = {
@@ -107,13 +123,20 @@ export function KnowledgePage(props: {
           params.set("cursor", options.cursor);
         }
 
-        const response = await fetch(`/knowledge/items?${params.toString()}`);
+        const response = await fetch(`/knowledge/items?${params.toString()}`, {
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
           throw new Error(`Knowledge items failed with HTTP ${response.status}`);
         }
 
         const page = (await response.json()) as StudioKnowledgeItemsPage;
+
+        if (itemsRequestRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
+
         setItemState((current) => {
           if (current?.key !== sourceKey) {
             return current;
@@ -135,18 +158,28 @@ export function KnowledgePage(props: {
           return next;
         });
       } catch (error) {
+        if (itemsRequestRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
+
         setItemState((current) => {
           if (current?.key !== sourceKey) {
             return current;
           }
 
-          return {
+          const next: ItemState = {
             key: sourceKey,
             loading: false,
             inspectable: current.inspectable,
             items: current.items,
             error: error instanceof Error ? error.message : String(error),
           };
+
+          if (current.nextCursor !== undefined) next.nextCursor = current.nextCursor;
+
+          if (current.totalCount !== undefined) next.totalCount = current.totalCount;
+
+          return next;
         });
       }
     },
@@ -155,6 +188,9 @@ export function KnowledgePage(props: {
 
   useEffect(() => {
     if (!props.enabled || selectedSource === undefined) {
+      itemsRequestRef.current += 1;
+      itemsAbortRef.current?.abort();
+      itemsAbortRef.current = undefined;
       setItemState(undefined);
       return;
     }

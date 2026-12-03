@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   StudioAgentMcpsSummary,
   StudioAgentToolsSummary,
@@ -19,28 +19,61 @@ export function ToolsContainer(props: {
   const [toolsAgentId, setToolsAgentId] = useState("");
   const [tools, setTools] = useState<StudioAgentToolsSummary | undefined>();
   const [toolsLoadState, setToolsLoadState] = useState<"idle" | "loading">("idle");
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      requestIdRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = undefined;
+    },
+    [],
+  );
 
   const loadTools = useCallback(
     async (agentId: string) => {
+      requestIdRef.current += 1;
+      const requestId = requestIdRef.current;
+      abortRef.current?.abort();
+
       if (!props.enabled || agentId.length === 0) {
+        abortRef.current = undefined;
         setTools(undefined);
+        setToolsLoadState("idle");
         return;
       }
 
+      const controller = new AbortController();
+      abortRef.current = controller;
       setToolsLoadState("loading");
       try {
-        const response = await fetch(`/agents/${encodeURIComponent(agentId)}/tools`);
+        const response = await fetch(`/agents/${encodeURIComponent(agentId)}/tools`, {
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
           throw new Error(`Tools failed with HTTP ${response.status}`);
         }
 
-        setTools((await response.json()) as StudioAgentToolsSummary);
+        const summary = (await response.json()) as StudioAgentToolsSummary;
+
+        if (requestIdRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
+
+        setTools(summary);
       } catch (loadError) {
+        if (requestIdRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
+
         props.onError(errorMessage(loadError));
         setTools(undefined);
       } finally {
-        setToolsLoadState("idle");
+        if (requestIdRef.current === requestId) {
+          setToolsLoadState("idle");
+        }
       }
     },
     [props.enabled, props.onError],
@@ -59,10 +92,7 @@ export function ToolsContainer(props: {
       summary={tools}
       enabled={props.enabled}
       loading={toolsLoadState === "loading"}
-      onSelectAgent={(agentId) => {
-        setToolsAgentId(agentId);
-        void loadTools(agentId);
-      }}
+      onSelectAgent={setToolsAgentId}
     />
   );
 }
@@ -77,28 +107,61 @@ export function McpsContainer(props: {
   const [mcpsAgentId, setMcpsAgentId] = useState("");
   const [mcps, setMcps] = useState<StudioAgentMcpsSummary | undefined>();
   const [mcpsLoadState, setMcpsLoadState] = useState<"idle" | "loading">("idle");
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      requestIdRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = undefined;
+    },
+    [],
+  );
 
   const loadMcps = useCallback(
     async (agentId: string) => {
+      requestIdRef.current += 1;
+      const requestId = requestIdRef.current;
+      abortRef.current?.abort();
+
       if (!props.enabled || agentId.length === 0) {
+        abortRef.current = undefined;
         setMcps(undefined);
+        setMcpsLoadState("idle");
         return;
       }
 
+      const controller = new AbortController();
+      abortRef.current = controller;
       setMcpsLoadState("loading");
       try {
-        const response = await fetch(`/agents/${encodeURIComponent(agentId)}/mcps`);
+        const response = await fetch(`/agents/${encodeURIComponent(agentId)}/mcps`, {
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
           throw new Error(`MCPs failed with HTTP ${response.status}`);
         }
 
-        setMcps((await response.json()) as StudioAgentMcpsSummary);
+        const summary = (await response.json()) as StudioAgentMcpsSummary;
+
+        if (requestIdRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
+
+        setMcps(summary);
       } catch (loadError) {
+        if (requestIdRef.current !== requestId || controller.signal.aborted) {
+          return;
+        }
+
         props.onError(errorMessage(loadError));
         setMcps(undefined);
       } finally {
-        setMcpsLoadState("idle");
+        if (requestIdRef.current === requestId) {
+          setMcpsLoadState("idle");
+        }
       }
     },
     [props.enabled, props.onError],
@@ -117,10 +180,7 @@ export function McpsContainer(props: {
       summary={mcps}
       enabled={props.enabled}
       loading={mcpsLoadState === "loading"}
-      onSelectAgent={(agentId) => {
-        setMcpsAgentId(agentId);
-        void loadMcps(agentId);
-      }}
+      onSelectAgent={setMcpsAgentId}
     />
   );
 }
@@ -134,26 +194,59 @@ export function KnowledgeContainer(props: {
 }) {
   const [knowledge, setKnowledge] = useState<StudioKnowledgeSummary | undefined>();
   const [knowledgeLoadState, setKnowledgeLoadState] = useState<"idle" | "loading">("idle");
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      requestIdRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = undefined;
+    },
+    [],
+  );
 
   const loadKnowledge = useCallback(async () => {
+    requestIdRef.current += 1;
+    const requestId = requestIdRef.current;
+    abortRef.current?.abort();
+
     if (!props.enabled) {
+      abortRef.current = undefined;
       setKnowledge(undefined);
+      setKnowledgeLoadState("idle");
       return;
     }
 
+    const controller = new AbortController();
+    abortRef.current = controller;
     setKnowledgeLoadState("loading");
     try {
-      const response = await fetch("/knowledge?limit=25");
+      const response = await fetch("/knowledge?limit=25", {
+        signal: controller.signal,
+      });
 
       if (!response.ok) {
         throw new Error(`Knowledge failed with HTTP ${response.status}`);
       }
 
-      setKnowledge((await response.json()) as StudioKnowledgeSummary);
+      const summary = (await response.json()) as StudioKnowledgeSummary;
+
+      if (requestIdRef.current !== requestId || controller.signal.aborted) {
+        return;
+      }
+
+      setKnowledge(summary);
     } catch (loadError) {
+      if (requestIdRef.current !== requestId || controller.signal.aborted) {
+        return;
+      }
+
       props.onError(errorMessage(loadError));
     } finally {
-      setKnowledgeLoadState("idle");
+      if (requestIdRef.current === requestId) {
+        setKnowledgeLoadState("idle");
+      }
     }
   }, [props.enabled, props.onError]);
 

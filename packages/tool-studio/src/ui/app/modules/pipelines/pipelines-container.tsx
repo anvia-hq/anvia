@@ -37,13 +37,16 @@ export function PipelinesContainer(props: {
       runState={pipelines.pipelineRunState}
       runInput={pipelines.pipelineRunInput}
       runOutput={pipelines.pipelineRunOutput}
+      runError={pipelines.pipelineRunError}
       theme={props.theme}
       activeTab={props.activeTab}
       onSelectPipeline={pipelines.selectPipeline}
       onRunInputChange={pipelines.setPipelineRunInput}
       onRun={() => void pipelines.runPipeline()}
+      onStop={pipelines.stopPipeline}
       onTabChange={props.onTabChange}
       onReplayRun={(runId) => void pipelines.replayPipelineRun(runId)}
+      onInspectRun={pipelines.inspectPipelineRun}
     />
   );
 }

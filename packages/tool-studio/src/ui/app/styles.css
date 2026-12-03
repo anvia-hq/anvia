@@ -267,46 +267,6 @@
     background: var(--sb-selection);
   }
 
-  .shell-loading {
-    display: grid;
-    min-height: 100vh;
-    place-items: center;
-    background: var(--background);
-    color: var(--foreground);
-    font-family: var(--font-sans);
-  }
-
-  .studio-logo-lockup {
-    display: inline-flex;
-    max-width: 100%;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-  }
-
-  .studio-logo-image {
-    display: block;
-    height: auto;
-    width: 10rem;
-    max-width: 52vw;
-    object-fit: contain;
-  }
-
-  .studio-logo-badge {
-    display: inline-flex;
-    min-height: 1.25rem;
-    align-items: center;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    padding: 0.125rem 0.5rem;
-    background: var(--secondary);
-    color: var(--secondary-foreground);
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1;
-    white-space: nowrap;
-  }
-
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 3px;
@@ -339,15 +299,41 @@
     height: 0;
   }
 
-  .pipeline-flow .react-flow__edge.pipeline-flow-edge .react-flow__edge-path {
-    stroke: var(--muted-foreground);
-    stroke-width: 1.6;
-    opacity: 0.78;
+  .pipeline-flow,
+  .graph-explorer-flow {
+    --xy-background-color: var(--background);
+    --xy-controls-button-background-color: var(--card);
+    --xy-controls-button-background-color-hover: var(--accent);
+    --xy-controls-button-color: var(--foreground);
+    --xy-controls-button-color-hover: var(--foreground);
+    --xy-controls-button-border-color: var(--border);
+    --xy-controls-box-shadow: none;
+    background-color: var(--background);
   }
 
-  .pipeline-flow .react-flow__edges marker path {
-    fill: var(--muted-foreground);
+  .pipeline-flow .react-flow__edge.pipeline-flow-edge--idle .react-flow__edge-path {
     stroke: var(--muted-foreground);
+    stroke-width: 1.5;
+    opacity: 0.55;
+  }
+
+  .pipeline-flow .react-flow__edge.pipeline-flow-edge--running .react-flow__edge-path,
+  .pipeline-flow .react-flow__edge.pipeline-flow-edge--completed .react-flow__edge-path {
+    stroke: var(--foreground);
+    stroke-width: 1.8;
+    opacity: 0.85;
+  }
+
+  .pipeline-flow .react-flow__edge.pipeline-flow-edge--failed .react-flow__edge-path {
+    stroke: var(--destructive);
+    stroke-width: 1.8;
+    opacity: 0.9;
+  }
+
+  .pipeline-flow .react-flow__controls {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
   }
 
   .code-keyword {

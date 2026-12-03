@@ -194,7 +194,13 @@ function ReadableMessages(props: {
                 <span className="text-sm italic text-muted-foreground">No text content</span>
               ) : null}
               {message.toolCalls.map((tool) => (
-                <ToolDisclosure key={tool.key} tool={tool} label="Tool call" />
+                <ToolDisclosure
+                  key={tool.key}
+                  tool={tool}
+                  label={
+                    tool.result === true || message.role === "tool" ? "Tool result" : "Tool call"
+                  }
+                />
               ))}
             </div>
           </article>
@@ -236,7 +242,6 @@ function RoleBadge({ role }: { role: string }) {
     <Badge
       className={cn(
         "border-hair bg-status-neutral-fill text-status-neutral-ink",
-        role === "tool" && "border-tone-tool bg-transparent text-tone-tool",
         role === "assistant" && "text-foreground",
       )}
     >
@@ -247,7 +252,7 @@ function RoleBadge({ role }: { role: string }) {
 
 function ToolDisclosure(props: { tool: TracePayloadTool; label: string }) {
   return (
-    <details className="border-l-2 border-tone-tool pl-3">
+    <details className="border-l-2 border-border pl-3">
       <summary className="cursor-pointer list-none py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-3 [&::-webkit-details-marker]:hidden">
         <span className="font-mono text-xs uppercase tracking-wide text-muted-foreground">
           {props.label}

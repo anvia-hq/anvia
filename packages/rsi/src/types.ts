@@ -912,6 +912,13 @@ export type RolloutCheckResult =
       readonly reasons: readonly string[];
     };
 
+/** Read-only evolution evidence readiness summary for a scope. */
+export type RsiEvolveReadiness = {
+  readonly failingRunCount: number;
+  readonly minFailedRuns: number;
+  readonly ready: boolean;
+};
+
 /** Primary runtime and control-plane handle returned by `createRsi()`. */
 export type RsiRuntime<
   Output = string,
@@ -950,6 +957,14 @@ export type RsiRuntime<
   stream(options: RsiRunOptions<Output, Models[keyof Models]>): Promise<RsiStreamResult<Output>>;
   recordFeedback(runId: string, feedback: RsiFeedbackInput): Promise<RsiSignalRecord>;
   evolve(options?: { readonly scopeKey?: string | undefined }): Promise<RsiCycleRecord>;
+  /**
+   * Read-only check of whether enough untriaged failing runs have accumulated to trigger
+   * `evolve()`. Evaluates evidence readiness (`failingRunCount >= minFailedRuns`) only and does
+   * not mutate storage or check operational gates such as pause, active canary, or cooldown.
+   */
+  getEvolveReadiness(options?: {
+    readonly scopeKey?: string | undefined;
+  }): Promise<RsiEvolveReadiness>;
   checkRollouts(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutCheckResult>;
   replayRuns(
     runIds: readonly string[],

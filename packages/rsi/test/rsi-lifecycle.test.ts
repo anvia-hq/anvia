@@ -1257,4 +1257,351 @@ describe("createRsi production lifecycle", () => {
     const rolloutAfter = await rsiPostCommit.getRollout();
     expect(rolloutAfter.championId).toBe(promotedCycle.candidateRevisionId);
   });
+
+  it("upserts explicit feedback per runId so changing negative feedback to positive clears triage", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "simple-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(): Promise<CompletionResponse> {
+        return {
+          choice: [{ type: "text", text: "answer" }],
+          usage: makeUsage(10, 5),
+          rawResponse: undefined,
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "feedback-upsert-agent",
+      models: { default: model },
+      defaultModel: "default",
+      evolvable: { instructions: { initial: "Be helpful.", maxLength: 500 } },
+    });
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        async propose() {
+          throw new Error("Coach should not be called after feedback is changed to positive.");
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0.5 },
+      },
+      rollout: { mode: "manual" },
+    });
+
+    const run = await rsi.generate({ prompt: "hello" });
+    const otherRun = await rsi.generate({ prompt: "second" });
+    const first = await rsi.recordFeedback(run.rsi.runId, { score: 0, label: "thumbs_down" });
+    await rsi.recordFeedback(otherRun.rsi.runId, { score: 1, label: "other_up" });
+    const second = await rsi.recordFeedback(run.rsi.runId, { score: 1, label: "thumbs_up" });
+
+    expect(first.id).toBe(`feedback:${run.rsi.runId}`);
+    expect(second.id).toBe(`feedback:${run.rsi.runId}`);
+
+    const storedSignals = await store.listSignals({
+      agentId: harness.id,
+      runIds: [run.rsi.runId],
+    });
+    expect(storedSignals).toHaveLength(1);
+    expect(storedSignals[0]?.score).toBe(1);
+
+    const allSignals = await store.listSignals({ agentId: harness.id });
+    expect(allSignals.map((signal) => signal.id)).toEqual([
+      `feedback:${otherRun.rsi.runId}`,
+      `feedback:${run.rsi.runId}`,
+    ]);
+
+    const cycle = await rsi.evolve();
+    expect(cycle.status).toBe("skipped");
+    expect(cycle.reason).toContain("0/1 failing runs");
+  });
+
+  it("reaps interrupted evaluating revisions and selects unused lineage evidence without reusing consumed runs", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "lineage-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request: CompletionRequest): Promise<CompletionResponse> {
+        const text = (request.instructions ?? "").includes("YYYY-MM-DD")
+          ? "Order ORD-42 found."
+          : "Order not found.";
+        return {
+          choice: [{ type: "text", text }],
+          usage: makeUsage(10, 5),
+          rawResponse: undefined,
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "lineage-agent",
+      models: { default: model },
+      defaultModel: "default",
+      evolvable: { instructions: { initial: "Find orders.", maxLength: 500 } },
+    });
+    const inspectedByCycle: string[][] = [];
+    const rejectedHistoryByCycle: string[][] = [];
+
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        async propose(context) {
+          inspectedByCycle.push(context.failingRuns.map((run) => run.runId));
+          rejectedHistoryByCycle.push(context.rejectedHistory.map((rev) => rev.id));
+          return {
+            proposal: {
+              diagnosis: "Missing ISO date rule.",
+              rationale: "Specify YYYY-MM-DD.",
+              patch: {
+                instructions: `Use YYYY-MM-DD dates (cycle ${inspectedByCycle.length}).`,
+              },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0 },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    const initialRollout = await rsi.bootstrap();
+    const baselineRev = (await rsi.getRevision(initialRollout.championId))!;
+    await store.putRevision({
+      ...baselineRev,
+      id: "rev_interrupted_eval",
+      parentId: baselineRev.id,
+      evidenceRunIds: ["run_interrupted"],
+      status: "evaluating",
+    });
+    await store.putRevision({
+      ...baselineRev,
+      id: "rev_manual_eval",
+      parentId: baselineRev.id,
+      evidenceRunIds: [],
+      status: "evaluating",
+    });
+
+    const run1 = await rsi.generate({ prompt: "Find order" });
+    const run2 = await rsi.generate({ prompt: "Find order again" });
+
+    await rsi.recordFeedback(run1.rsi.runId, { score: 0 });
+    const firstCycle = await rsi.evolve();
+    expect(firstCycle.status).toBe("promoted");
+    expect(inspectedByCycle[0]).toEqual([run1.rsi.runId]);
+    expect(rejectedHistoryByCycle[0]).toContain("rev_interrupted_eval");
+
+    const reaped = await rsi.getRevision("rev_interrupted_eval");
+    expect(reaped?.status).toBe("rejected");
+    expect(reaped?.rejectionReason).toBe("Interrupted before evaluation completed.");
+    expect((await rsi.getRevision("rev_manual_eval"))?.status).toBe("evaluating");
+
+    const secondCycle = await rsi.evolve();
+    expect(secondCycle.status).toBe("skipped");
+    expect(secondCycle.reason).toContain("0/1 failing runs");
+
+    await rsi.recordFeedback(run2.rsi.runId, { score: 0 });
+    const thirdCycle = await rsi.evolve();
+    expect(thirdCycle.status).toBe("promoted");
+    expect(inspectedByCycle).toHaveLength(2);
+    expect(inspectedByCycle[1]).toEqual([run2.rsi.runId]);
+  });
+
+  it("reports read-only evolution readiness across global and scoped runs", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "readiness-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(): Promise<CompletionResponse> {
+        return {
+          choice: [{ type: "text", text: "ok" }],
+          usage: makeUsage(10, 5),
+          rawResponse: undefined,
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "readiness-agent",
+      models: { default: model },
+      defaultModel: "default",
+      evolvable: { instructions: { initial: "Be helpful.", maxLength: 500 } },
+    });
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 2,
+        async propose() {
+          throw new Error("getEvolveReadiness must not invoke the coach.");
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0 },
+      },
+      rollout: { mode: "manual" },
+    });
+
+    await expect(rsi.getEvolveReadiness()).resolves.toEqual({
+      failingRunCount: 0,
+      minFailedRuns: 2,
+      ready: false,
+    });
+    expect(await store.getRollout(harness.id)).toBeUndefined();
+    expect(await store.listRevisions(harness.id)).toEqual([]);
+
+    const tenantRun1 = await rsi.generate({ prompt: "one", scopeKey: "tenant-a" });
+    await rsi.recordFeedback(tenantRun1.rsi.runId, { score: 0 });
+    await expect(rsi.getEvolveReadiness({ scopeKey: "tenant-a" })).resolves.toEqual({
+      failingRunCount: 1,
+      minFailedRuns: 2,
+      ready: false,
+    });
+    await expect(rsi.getEvolveReadiness({ scopeKey: "tenant-b" })).resolves.toEqual({
+      failingRunCount: 0,
+      minFailedRuns: 2,
+      ready: false,
+    });
+
+    const tenantRun2 = await rsi.generate({ prompt: "two", scopeKey: "tenant-a" });
+    await rsi.recordFeedback(tenantRun2.rsi.runId, { score: 0 });
+    await expect(rsi.getEvolveReadiness({ scopeKey: "tenant-a" })).resolves.toEqual({
+      failingRunCount: 2,
+      minFailedRuns: 2,
+      ready: true,
+    });
+  });
+
+  it("does not starve lineage evidence when unrelated revisions fill the recent run window", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "starvation-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request: CompletionRequest): Promise<CompletionResponse> {
+        const text = (request.instructions ?? "").includes("YYYY-MM-DD")
+          ? "Order ORD-42 found."
+          : "Order not found.";
+        return {
+          choice: [{ type: "text", text }],
+          usage: makeUsage(10, 5),
+          rawResponse: undefined,
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "starvation-agent",
+      models: { default: model },
+      defaultModel: "default",
+      evolvable: { instructions: { initial: "Find orders.", maxLength: 500 } },
+    });
+    const inspectedRunIds: string[] = [];
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        maxRunsPerCycle: 1,
+        async propose(context) {
+          inspectedRunIds.push(...context.failingRuns.map((run) => run.runId));
+          return {
+            proposal: {
+              diagnosis: "Missing ISO date rule.",
+              rationale: "Specify YYYY-MM-DD.",
+              patch: { instructions: "Use YYYY-MM-DD dates." },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0 },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    const failingGlobalRun = await rsi.generate({ prompt: "Find order" });
+    await rsi.recordFeedback(failingGlobalRun.rsi.runId, { score: 0 });
+
+    await rsi.setScopeOverride(
+      "noisy-tenant",
+      { instructions: "Tenant override instructions." },
+      { evaluate: false, directPromote: true },
+    );
+
+    for (let index = 0; index < 20; index += 1) {
+      await rsi.generate({ prompt: `noise-${index}`, scopeKey: "noisy-tenant" });
+    }
+
+    await expect(rsi.getEvolveReadiness()).resolves.toEqual({
+      failingRunCount: 1,
+      minFailedRuns: 1,
+      ready: true,
+    });
+
+    const cycle = await rsi.evolve();
+    expect(cycle.status).toBe("promoted");
+    expect(inspectedRunIds).toEqual([failingGlobalRun.rsi.runId]);
+  });
 });

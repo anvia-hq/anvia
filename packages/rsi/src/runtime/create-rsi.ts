@@ -36,7 +36,11 @@ import type {
   RsiStreamResult,
   RsiToolStubOptions,
 } from "../types.js";
-import { executeEvolutionCycle } from "./evolve.js";
+import {
+  DEFAULT_MIN_FAILED_RUNS,
+  executeEvolutionCycle,
+  selectEvolutionEvidence,
+} from "./evolve.js";
 import { createRsiObserver } from "./observer.js";
 import { computeRevisionMetrics, selectRolloutTarget } from "./routing.js";
 import { normalizeScopeKey, requireScopeKey } from "./scope.js";
@@ -407,7 +411,7 @@ export function createRsi<
       }
 
       const signal: RsiSignalRecord = {
-        id: idGenerator(),
+        id: `feedback:${runId}`,
         runId,
         agentId: harness.id,
         revisionId: run.revisionId,
@@ -421,6 +425,41 @@ export function createRsi<
       };
       await store.putSignal(signal);
       return signal;
+    },
+
+    async getEvolveReadiness(readinessOptions?: { readonly scopeKey?: string | undefined }) {
+      const scopeKey = normalizeScopeKey(readinessOptions?.scopeKey);
+      const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
+      const globalRollout = await store.getRollout(harness.id);
+
+      if (globalRollout === undefined) {
+        return {
+          failingRunCount: 0,
+          minFailedRuns,
+          ready: 0 >= minFailedRuns,
+        };
+      }
+
+      const activeRollout =
+        scopeKey === undefined ? globalRollout : await store.getRollout(harness.id, scopeKey);
+      const baselineRevisionId = await transitions.resolveLiveChampionId(
+        activeRollout,
+        globalRollout,
+      );
+      const baselineRevision = await transitions.loadSingleCompatibleRevision(baselineRevisionId);
+      const { failingRuns } = await selectEvolutionEvidence({
+        store,
+        agentId: harness.id,
+        baselineRevision,
+        scopeKey,
+        coach,
+        negativeFeedbackThreshold,
+      });
+      return {
+        failingRunCount: failingRuns.length,
+        minFailedRuns,
+        ready: failingRuns.length >= minFailedRuns,
+      };
     },
 
     evolve(evolveOptions?: { readonly scopeKey?: string | undefined }): Promise<RsiCycleRecord> {

@@ -14,16 +14,122 @@ import type {
   RsiReplayExpected,
   RsiReplayTargetOutput,
   RsiRolloutMode,
+  RsiRunRecord,
+  RsiSignalRecord,
   RsiStore,
 } from "../types.js";
 import { buildScopedLockKey, normalizeScopeKey } from "./scope.js";
 import type { RsiRolloutController } from "./transitions.js";
 
-const DEFAULT_MIN_FAILED_RUNS = 5;
+export const DEFAULT_MIN_FAILED_RUNS = 5;
 const DEFAULT_MAX_RUNS_PER_CYCLE = 50;
 const DEFAULT_MAX_REJECTED_HISTORY = 10;
 const DEFAULT_LOCK_TTL_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
+
+/** Selects untriaged failing runs across the champion's revision lineage, excluding already-used evidence. */
+export async function selectEvolutionEvidence(input: {
+  readonly store: RsiStore;
+  readonly agentId: string;
+  readonly baselineRevision: HarnessRevision;
+  readonly scopeKey: string | undefined;
+  readonly coach: RsiCoachOptions;
+  readonly negativeFeedbackThreshold: number;
+  readonly revisionsById?: ReadonlyMap<string, HarnessRevision> | undefined;
+}): Promise<{
+  readonly failingRuns: readonly RsiRunRecord[];
+  readonly signalsByRunId: ReadonlyMap<string, readonly RsiSignalRecord[]>;
+}> {
+  const {
+    store,
+    agentId,
+    baselineRevision,
+    scopeKey,
+    coach,
+    negativeFeedbackThreshold,
+    revisionsById,
+  } = input;
+  const lineageIds = new Set<string>();
+  const usedEvidenceRunIds = new Set<string>();
+  let lineageCursor: HarnessRevision | undefined = baselineRevision;
+
+  for (
+    let depth = 0;
+    lineageCursor !== undefined && depth < 50 && !lineageIds.has(lineageCursor.id);
+    depth += 1
+  ) {
+    lineageIds.add(lineageCursor.id);
+
+    for (const usedRunId of lineageCursor.evidenceRunIds) {
+      usedEvidenceRunIds.add(usedRunId);
+    }
+
+    if (lineageCursor.parentId === undefined) {
+      lineageCursor = undefined;
+    } else {
+      const parent: HarnessRevision | undefined =
+        revisionsById?.get(lineageCursor.parentId) ??
+        (await store.getRevision(lineageCursor.parentId));
+      lineageCursor = parent !== undefined && parent.agentId === agentId ? parent : undefined;
+    }
+  }
+
+  const maxRuns = coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE;
+  const perRevisionLimit = maxRuns * 4;
+  const failingRuns: RsiRunRecord[] = [];
+  const signalsByRunId = new Map<string, readonly RsiSignalRecord[]>();
+  const seenRunIds = new Set<string>();
+
+  for (const revisionId of lineageIds) {
+    const remaining = maxRuns - failingRuns.length;
+
+    if (remaining <= 0) break;
+
+    const revisionRuns = await store.listRuns({
+      agentId,
+      revisionId,
+      scopeKey,
+      limit: perRevisionLimit,
+    });
+    const candidateRuns = revisionRuns.filter(
+      (run) => !usedEvidenceRunIds.has(run.runId) && !seenRunIds.has(run.runId),
+    );
+
+    if (candidateRuns.length === 0) continue;
+
+    for (const run of candidateRuns) {
+      seenRunIds.add(run.runId);
+    }
+
+    const runIds = candidateRuns.map((run) => run.runId);
+    const signals = await store.listSignals({
+      agentId,
+      revisionId,
+      runIds,
+    });
+    const triaged = triageFailingRuns(candidateRuns, signals, {
+      negativeFeedbackThreshold,
+      maxRuns: remaining,
+    });
+
+    for (const run of triaged.failingRuns) {
+      failingRuns.push(run);
+      const runSignals = triaged.signalsByRunId.get(run.runId);
+
+      if (runSignals !== undefined) {
+        signalsByRunId.set(run.runId, runSignals);
+      }
+    }
+  }
+
+  failingRuns.sort((left, right) => {
+    if (left.createdAt === right.createdAt) return 0;
+
+    return left.createdAt < right.createdAt ? 1 : -1;
+  });
+
+  return { failingRuns, signalsByRunId };
+}
 
 /** Executes one lease-protected evolution cycle for either the global layer or a tenant `scopeKey`. */
 export async function executeEvolutionCycle<
@@ -177,6 +283,27 @@ export async function executeEvolutionCycle<
   }
 
   try {
+    const rawScopeRevisions = await store.listRevisions(harness.id, 100, { scopeKey });
+    const scopeRevisions: HarnessRevision[] = [];
+
+    for (const rev of rawScopeRevisions) {
+      if (rev.status === "evaluating" && rev.evidenceRunIds.length > 0) {
+        const rejectionReason = "Interrupted before evaluation completed.";
+        await store.updateRevisionStatus(rev.id, "rejected", {
+          rejectionReason,
+          updatedAt: startedIso,
+        });
+        scopeRevisions.push({
+          ...rev,
+          status: "rejected",
+          rejectionReason,
+          updatedAt: startedIso,
+        });
+      } else {
+        scopeRevisions.push(rev);
+      }
+    }
+
     const globalRollout = await transitions.ensureGlobalBootstrapped();
     const globalChampion = await transitions.loadSingleCompatibleRevision(globalRollout.championId);
     const activeRollout =
@@ -206,7 +333,6 @@ export async function executeEvolutionCycle<
       );
     }
 
-    const scopeRevisions = await store.listRevisions(harness.id, 100, { scopeKey });
     const existingPending = scopeRevisions.find(
       (rev) => rev.status === "pending_approval" && rev.parentId === baselineRevisionId,
     );
@@ -244,24 +370,15 @@ export async function executeEvolutionCycle<
       config: baselineEffectiveConfig,
     };
 
-    const recentRuns = await store.listRuns({
+    const revisionsById = new Map(scopeRevisions.map((rev) => [rev.id, rev] as const));
+    const { failingRuns, signalsByRunId } = await selectEvolutionEvidence({
+      store,
       agentId: harness.id,
-      revisionId: baselineRevision.id,
+      baselineRevision,
       scopeKey,
-      limit: (coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE) * 4,
-    });
-    const runIds = recentRuns.map((run) => run.runId);
-    const signals =
-      runIds.length === 0
-        ? []
-        : await store.listSignals({
-            agentId: harness.id,
-            revisionId: baselineRevision.id,
-            runIds,
-          });
-    const { failingRuns, signalsByRunId } = triageFailingRuns(recentRuns, signals, {
+      coach,
       negativeFeedbackThreshold,
-      maxRuns: coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE,
+      revisionsById,
     });
     const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
 

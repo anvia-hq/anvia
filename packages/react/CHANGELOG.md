@@ -1,5 +1,11 @@
 # @anvia/react
 
+## 1.4.1
+
+### Patch Changes
+
+- c889681: Allow custom `submitMessage` handlers and explicit `Composer.Input` `disabled` overrides while streaming, guard Enter key submission when a composer trigger menu is active, reconcile smoothed stream items by key, isolate scoped child agent events in `useChat`, and settle in-flight tool parts to `AbortError` on `useChat.stop()`.
+
 ## 1.4.0
 
 ### Minor Changes

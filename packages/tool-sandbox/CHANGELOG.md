@@ -1,5 +1,11 @@
 # @anvia/sandbox
 
+## 1.5.1
+
+### Patch Changes
+
+- 81aedc4: Guard `readFile` and `listFiles` against symlink traversal across all path components, and avoid stopping/restarting already-running containers in `resumeSandbox`.
+
 ## 1.5.0
 
 ### Minor Changes

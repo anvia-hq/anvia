@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import type { Agent } from "../agent/agent";
 import { AgentRunBlockedError } from "../agent/errors";
 import type { AgentInput, AgentRunOptions, AgentRunSettings } from "../agent/run-types";
@@ -145,6 +146,7 @@ type InternalPipelineOptions<Input, Output> = {
     executor: PipelineExecutor<Input, Output>;
     state: PipelineState;
     observability: PipelineOptions<Input>["observability"];
+    inputSchema: z.ZodType;
   };
 };
 
@@ -155,6 +157,8 @@ export class Pipeline<Input, Output = Input> {
   readonly description: string | undefined;
   readonly metadata: JsonObject | undefined;
   readonly observability: PipelineOptions<Input>["observability"];
+  /** Zod schema that validates this Pipeline's input; carried through every derived stage. */
+  readonly inputSchema: z.ZodType;
 
   private readonly executor: PipelineExecutor<Input, Output>;
   private readonly state: PipelineState;
@@ -165,6 +169,7 @@ export class Pipeline<Input, Output = Input> {
       this.executor = options[internalPipelineOptions].executor;
       this.state = options[internalPipelineOptions].state;
       this.observability = options[internalPipelineOptions].observability;
+      this.inputSchema = options[internalPipelineOptions].inputSchema;
     } else {
       const id = normalizePipelineId(options.id);
 
@@ -173,6 +178,7 @@ export class Pipeline<Input, Output = Input> {
       }
 
       const inputSchema = options.inputSchema;
+      this.inputSchema = inputSchema;
       this.executor = (async (input, context) => {
         throwIfAborted(context.abortSignal);
         return inputSchema.parseAsync(input) as Promise<Output>;
@@ -519,7 +525,7 @@ export class Pipeline<Input, Output = Input> {
     executor: PipelineExecutor<Input, DerivedOutput>,
     state: PipelineState,
   ): Pipeline<Input, DerivedOutput> {
-    return createDerivedPipeline(executor, state, this.observability);
+    return createDerivedPipeline(executor, state, this.observability, this.inputSchema);
   }
 
   private async execute(
@@ -536,9 +542,10 @@ function createDerivedPipeline<Input, Output>(
   executor: PipelineExecutor<Input, Output>,
   state: PipelineState,
   observability: PipelineOptions<Input>["observability"],
+  inputSchema: z.ZodType,
 ): Pipeline<Input, Output> {
   const options: InternalPipelineOptions<Input, Output> = {
-    [internalPipelineOptions]: { executor, state, observability },
+    [internalPipelineOptions]: { executor, state, observability, inputSchema },
   };
   return new Pipeline<Input, Output>(options as unknown as PipelineOptions<Input, Output>);
 }

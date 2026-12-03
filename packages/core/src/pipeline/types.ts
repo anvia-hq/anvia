@@ -89,10 +89,14 @@ type PipelineRunEventBase = {
 };
 
 export type PipelineRunEvent =
-  | (PipelineRunEventBase & { type: "stage_started" })
+  | (PipelineRunEventBase & {
+      type: "stage_started";
+      input?: unknown;
+    })
   | (PipelineRunEventBase & {
       type: "stage_completed";
       durationMs: number;
+      output?: unknown;
     })
   | (PipelineRunEventBase & {
       type: "stage_failed";

@@ -223,6 +223,28 @@ describe("CompletionStreamAccumulator", () => {
     expect(accumulator.response().choice).toEqual([AssistantContent.text("hello")]);
   });
 
+  it("keeps text deltas with distinct ids as separate text parts", () => {
+    const accumulator = new CompletionStreamAccumulator();
+
+    expect(accumulator.accept({ type: "text_delta", id: "msg_1:0", delta: "Checking " })).toEqual({
+      type: "text_delta",
+      id: "msg_1:0",
+      delta: "Checking ",
+    });
+    accumulator.accept({ type: "text_delta", id: "msg_1:0", delta: "policy." });
+    accumulator.accept({ type: "text_delta", id: "msg_2:0", delta: "### TICKET-1001" });
+    finish(accumulator);
+
+    expect(accumulator.response().choice).toEqual([
+      AssistantContent.text("Checking policy."),
+      AssistantContent.text("### TICKET-1001"),
+    ]);
+
+    expect(() =>
+      new CompletionStreamAccumulator().accept({ type: "text_delta", id: "   ", delta: "bad" }),
+    ).toThrowError(expect.objectContaining({ kind: "invalid-stream-event" }));
+  });
+
   it("rejects a terminal text snapshot that conflicts with streamed text", () => {
     const conflicting = new CompletionStreamAccumulator();
     conflicting.accept({ type: "text_delta", delta: "partial" });
@@ -235,6 +257,91 @@ describe("CompletionStreamAccumulator", () => {
       },
     });
     expect(() => conflicting.response()).toThrowError(
+      expect.objectContaining({ kind: "invalid-stream-event" }),
+    );
+  });
+
+  it("accepts a terminal snapshot that splits streamed text across multiple text parts", () => {
+    const accumulator = new CompletionStreamAccumulator();
+    accumulator.accept({ type: "text_delta", delta: "Checking policy." });
+    accumulator.accept({ type: "text_delta", delta: "### Summary" });
+    accumulator.accept({
+      type: "final",
+      response: {
+        choice: [AssistantContent.text("Checking policy."), AssistantContent.text("### Summary")],
+        usage: Usage.empty(),
+        rawResponse: {},
+      },
+    });
+
+    expect(accumulator.response().choice).toEqual([
+      AssistantContent.text("Checking policy."),
+      AssistantContent.text("### Summary"),
+    ]);
+  });
+
+  it("accepts split terminal text parts separated by final-only encrypted reasoning", () => {
+    const accumulator = new CompletionStreamAccumulator();
+    accumulator.accept({ type: "text_delta", delta: "Checking policy." });
+    accumulator.accept({ type: "text_delta", delta: "### Summary" });
+    const encryptedReasoning = {
+      type: "reasoning" as const,
+      id: "rs_2",
+      text: "",
+      details: [{ type: "encrypted" as const, data: "opaque" }],
+    };
+    accumulator.accept({
+      type: "final",
+      response: {
+        choice: [
+          AssistantContent.text("Checking policy."),
+          encryptedReasoning,
+          AssistantContent.text("### Summary"),
+        ],
+        usage: Usage.empty(),
+        rawResponse: {},
+      },
+    });
+
+    expect(accumulator.response().choice).toEqual([
+      AssistantContent.text("Checking policy."),
+      encryptedReasoning,
+      AssistantContent.text("### Summary"),
+    ]);
+  });
+
+  it("rejects split terminal text parts that do not match streamed text or cross unstreamed reasoning", () => {
+    const mismatched = new CompletionStreamAccumulator();
+    mismatched.accept({ type: "text_delta", delta: "Checking policy." });
+    mismatched.accept({ type: "text_delta", delta: "### Summary" });
+    mismatched.accept({
+      type: "final",
+      response: {
+        choice: [AssistantContent.text("Checking policy."), AssistantContent.text("### Different")],
+        usage: Usage.empty(),
+        rawResponse: {},
+      },
+    });
+    expect(() => mismatched.response()).toThrowError(
+      expect.objectContaining({ kind: "invalid-stream-event" }),
+    );
+
+    const unstreamedReasoning = new CompletionStreamAccumulator();
+    unstreamedReasoning.accept({ type: "text_delta", delta: "Checking policy." });
+    unstreamedReasoning.accept({ type: "text_delta", delta: "### Summary" });
+    unstreamedReasoning.accept({
+      type: "final",
+      response: {
+        choice: [
+          AssistantContent.text("Checking policy."),
+          { type: "reasoning", id: "rs_2", text: "Unstreamed thought." },
+          AssistantContent.text("### Summary"),
+        ],
+        usage: Usage.empty(),
+        rawResponse: {},
+      },
+    });
+    expect(() => unstreamedReasoning.response()).toThrowError(
       expect.objectContaining({ kind: "invalid-stream-event" }),
     );
   });

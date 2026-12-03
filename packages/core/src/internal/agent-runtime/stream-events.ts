@@ -7,7 +7,11 @@ import type { CompletionModelStreamEvent } from "../../completion/types";
 
 export function addTurn(turn: number, event: AgentDeltaEvent): AgentStreamEvent {
   if (event.type === "text_delta") {
-    return { type: "text_delta", turn, delta: event.delta };
+    const mapped: AgentStreamEvent = { type: "text_delta", turn, delta: event.delta };
+
+    if (event.id !== undefined) mapped.id = event.id;
+
+    return mapped;
   }
 
   if (event.type === "reasoning_delta") {

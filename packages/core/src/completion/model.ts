@@ -244,6 +244,7 @@ export type CompletionStreamPart =
   | {
       type: "text_delta";
       delta: string;
+      id?: string;
     }
   | {
       type: "reasoning_delta";

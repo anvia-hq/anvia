@@ -1440,7 +1440,7 @@ describe("Chat primitives", () => {
     expect(screen.queryByText("controlled.txt")).toBeNull();
   });
 
-  it("does not call custom composer submit when empty or streaming", () => {
+  it("allows custom composer submit while streaming and blocks empty submits", async () => {
     const submitMessage = vi.fn<ComposerSubmitMessage>(async () => {});
     const { rerender } = render(
       <ChatProvider controller={createChatController()}>
@@ -1457,16 +1457,60 @@ describe("Chat primitives", () => {
 
     rerender(
       <ChatProvider controller={createChatController({ status: "streaming" })}>
-        <Composer.Root aria-label="Chat form" input="busy" submitMessage={submitMessage}>
-          <Composer.Input />
+        <Composer.Root aria-label="Chat form" input="queued" submitMessage={submitMessage}>
+          <Composer.Input disabled={false} />
           <Composer.Submit />
         </Composer.Root>
       </ChatProvider>,
     );
 
+    const editorWrapper = screen.getByLabelText("Chat form").querySelector('[data-role="editor"]');
+    expect(editorWrapper?.getAttribute("data-state")).toBe("enabled");
+    expect(screen.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(false);
+
     fireEvent.submit(screen.getByLabelText("Chat form"));
 
-    expect(submitMessage).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(submitMessage).toHaveBeenCalledTimes(1);
+    });
+    expect(submitMessage.mock.calls[0]?.[0].input).toBe("queued");
+  });
+
+  it("does not submit on Enter when a composer trigger menu is active", () => {
+    const sendMessage = vi.fn(async () => {});
+
+    render(
+      <ChatProvider controller={createChatController({ sendMessage })}>
+        <Composer.Root defaultInput="@ad" triggers={[peopleTrigger]}>
+          <Composer.Input />
+          <ComposerTriggerOpener />
+          <Composer.TriggerMenu />
+          <Composer.Submit />
+        </Composer.Root>
+      </ChatProvider>,
+    );
+
+    fireEvent.click(screen.getByText("Open people"));
+
+    const editorWrapper = document.querySelector('[data-role="editor"]');
+    expect(editorWrapper).not.toBeNull();
+    fireEvent.keyDown(editorWrapper!, { key: "Enter" });
+
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("respects explicit disabled prop on initial Composer.Input mount", () => {
+    render(
+      <ChatProvider controller={createChatController({ status: "ready" })}>
+        <Composer.Root defaultInput="hello">
+          <Composer.Input disabled={true} />
+        </Composer.Root>
+      </ChatProvider>,
+    );
+
+    const editorWrapper = document.querySelector('[data-role="editor"]');
+    expect(editorWrapper?.getAttribute("data-state")).toBe("disabled");
+    expect(editorWrapper?.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("respects prevented composer submit and supports stop", () => {

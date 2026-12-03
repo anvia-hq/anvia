@@ -151,7 +151,7 @@ const ComposerRoot = forwardRef<HTMLFormElement, ComposerRootProps>(function Com
   const hasMessageContent =
     input.trim().length > 0 || attachments.length > 0 || entities.length > 0 || quote !== undefined;
   const active = chat.status === "submitted" || chat.status === "streaming";
-  const canSubmit = hasMessageContent && !active;
+  const canSubmit = hasMessageContent && (!active || submitMessage !== undefined);
   const canStop = active;
 
   const setInput = useCallback(
@@ -248,8 +248,7 @@ const ComposerRoot = forwardRef<HTMLFormElement, ComposerRootProps>(function Com
         attachments.length === 0 &&
         entities.length === 0 &&
         quote === undefined) ||
-      chat.status === "submitted" ||
-      chat.status === "streaming"
+      (submitMessage === undefined && (chat.status === "submitted" || chat.status === "streaming"))
     ) {
       return;
     }
@@ -506,11 +505,16 @@ const ComposerInput = forwardRef<HTMLDivElement, ComposerInputProps>(function Co
       }),
     [customEntityView, placeholder, triggers],
   );
+  const ariaDisabled = props["aria-disabled"] === true || props["aria-disabled"] === "true";
+  const composerDisabled =
+    disabled !== undefined
+      ? disabled || ariaDisabled
+      : ariaDisabled || composer.status === "submitted" || composer.status === "streaming";
   const editor = useEditor(
     {
       extensions,
       content: plainTextToComposerContent(composer.input),
-      editable: composer.status !== "submitted" && composer.status !== "streaming",
+      editable: !composerDisabled,
       editorProps: {
         attributes: {
           "aria-label": props["aria-label"] ?? "Message",
@@ -536,12 +540,6 @@ const ComposerInput = forwardRef<HTMLDivElement, ComposerInputProps>(function Co
     },
     [extensions],
   );
-  const ariaDisabled = props["aria-disabled"] === true || props["aria-disabled"] === "true";
-  const composerDisabled =
-    disabled === true ||
-    ariaDisabled ||
-    composer.status === "submitted" ||
-    composer.status === "streaming";
   const inputStyle = useMemo<CSSProperties | undefined>(() => {
     if (!autoResize) {
       return style;
@@ -561,7 +559,8 @@ const ComposerInput = forwardRef<HTMLDivElement, ComposerInputProps>(function Co
         event.defaultPrevented ||
         event.key !== "Enter" ||
         event.shiftKey ||
-        event.nativeEvent.isComposing
+        event.nativeEvent.isComposing ||
+        composerRef.current.activeTrigger !== undefined
       ) {
         return;
       }

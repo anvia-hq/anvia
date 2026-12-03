@@ -159,13 +159,6 @@ function toolResultText(output: ToolResultOutput): string {
 }
 
 function appendAssistantTranscriptText(transcript: StudioTranscriptEntry[], text: string): void {
-  const last = transcript.at(-1);
-
-  if (last?.kind === "message" && last.role === "assistant") {
-    last.text = `${last.text}${text}`;
-    return;
-  }
-
   transcript.push({
     entryId: transcript.length,
     kind: "message",

@@ -19,7 +19,7 @@ export function usePlaygroundTranscript(): {
   setMessages: Dispatch<SetStateAction<TranscriptEntry[]>>;
   appendAgentToolEvent: (event: ClientStreamEvent) => void;
   appendAssistantError: (message: string) => void;
-  appendAssistantText: (delta: string) => void;
+  appendAssistantText: (delta: string, textId?: string) => void;
   appendReasoningText: (delta: string, reasoningId: string | undefined) => void;
   appendToolCall: (toolName: string, args: string, callId: string | undefined) => void;
   appendToolResult: (props: {
@@ -46,7 +46,8 @@ export function usePlaygroundTranscript(): {
     appendAgentToolEvent: (event) => setMessages((current) => appendAgentToolEvent(current, event)),
     appendAssistantError: (message) =>
       setMessages((current) => appendAssistantError(current, message)),
-    appendAssistantText: (delta) => setMessages((current) => appendAssistantText(current, delta)),
+    appendAssistantText: (delta, textId) =>
+      setMessages((current) => appendAssistantText(current, delta, textId)),
     appendReasoningText: (delta, reasoningId) =>
       setMessages((current) => appendReasoningText(current, delta, reasoningId)),
     appendToolCall: (toolName, args, callId) =>
@@ -211,26 +212,44 @@ export function completeTranscriptRun(
   return next;
 }
 
-function appendAssistantText(entries: TranscriptEntry[], delta: string): TranscriptEntry[] {
+function appendAssistantText(
+  entries: TranscriptEntry[],
+  delta: string,
+  textId?: string,
+): TranscriptEntry[] {
   const next = [...entries];
   const last = next.at(-1);
 
   if (last?.kind === "message" && last.role === "assistant") {
     if (last.tone === "pending") {
       const { tone: _tone, ...readyMessage } = last;
-      next[next.length - 1] = { ...readyMessage, text: delta };
-    } else {
-      next[next.length - 1] = { ...last, text: `${last.text}${delta}` };
+      const entry: Extract<TranscriptEntry, { kind: "message" }> = {
+        ...readyMessage,
+        text: delta,
+      };
+
+      if (textId !== undefined) entry.textId = textId;
+
+      next[next.length - 1] = entry;
+      return next;
     }
-  } else {
-    next.push({
-      entryId: nextTranscriptId(),
-      kind: "message",
-      role: "assistant",
-      text: delta,
-    });
+
+    if (last.tone !== "error" && (last.textId ?? "") === (textId ?? "")) {
+      next[next.length - 1] = { ...last, text: `${last.text}${delta}` };
+      return next;
+    }
   }
 
+  const entry: Extract<TranscriptEntry, { kind: "message" }> = {
+    entryId: nextTranscriptId(),
+    kind: "message",
+    role: "assistant",
+    text: delta,
+  };
+
+  if (textId !== undefined) entry.textId = textId;
+
+  next.push(entry);
   return next;
 }
 

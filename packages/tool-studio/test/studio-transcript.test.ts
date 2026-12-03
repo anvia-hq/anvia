@@ -49,6 +49,20 @@ describe("Studio transcript helpers", () => {
     ]);
   });
 
+  it("keeps separate assistant text parts as separate transcript entries", () => {
+    expect(
+      transcriptFromMessages([
+        Message.assistant([
+          { type: "text", text: "Checking policy." },
+          { type: "text", text: "### TICKET-1001" },
+        ]),
+      ]),
+    ).toEqual([
+      { entryId: 0, kind: "message", role: "assistant", text: "Checking policy." },
+      { entryId: 1, kind: "message", role: "assistant", text: "### TICKET-1001" },
+    ]);
+  });
+
   it("extracts user history from non-empty chat messages", () => {
     expect(
       toHistory([

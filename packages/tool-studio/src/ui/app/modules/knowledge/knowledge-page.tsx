@@ -1,13 +1,11 @@
-import { ArrowClockwise } from "@phosphor-icons/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StudioKnowledgeItemsPage, StudioKnowledgeSummary } from "../../../../types";
-import { Button } from "../../components/ui/button";
-import { StudioIcon } from "../../components/ui/icon";
 import {
   StudioEmptyState,
   StudioPageContent,
   StudioPageHeader,
   StudioPageShell,
+  StudioRefreshButton,
 } from "../../components/ui/studio";
 import type { KnowledgeTab } from "../shared/types";
 import {
@@ -242,18 +240,7 @@ export function KnowledgePage(props: {
       <StudioPageHeader
         title={tabLabel(props.activeTab)}
         description={knowledgePageDescription(props.activeTab)}
-        action={
-          <Button
-            className="h-8 min-h-8 gap-2"
-            type="button"
-            variant="secondary"
-            disabled={!props.enabled}
-            onClick={props.onRefresh}
-          >
-            <StudioIcon icon={ArrowClockwise} aria-hidden="true" />
-            Refresh
-          </Button>
-        }
+        action={<StudioRefreshButton disabled={!props.enabled} onClick={props.onRefresh} />}
       />
       <StudioPageContent className="grid grid-rows-[minmax(0,1fr)] overflow-hidden">
         {content}

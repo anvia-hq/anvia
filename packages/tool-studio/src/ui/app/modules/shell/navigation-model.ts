@@ -6,6 +6,7 @@ import type { IconName } from "./nav-button";
 export type NavigationFeatures = {
   graphsEnabled: boolean;
   hasAgents: boolean;
+  hasTeams: boolean;
   knowledgeEnabled: boolean;
   mcpsEnabled: boolean;
   memoryEnabled: boolean;
@@ -112,8 +113,9 @@ const allGroups: NavigationGroup[] = [
 export function pageIsServed(page: ActivePage, features: NavigationFeatures): boolean {
   switch (page) {
     case "home":
-    case "playground":
       return true;
+    case "playground":
+      return features.hasAgents || features.hasTeams;
     case "agents":
       return features.hasAgents;
     case "pipelines":

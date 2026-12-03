@@ -30,6 +30,7 @@ export type StudioConsoleContextValue = {
   graphs: StudioConfig["graphs"];
   graphsEnabled: boolean;
   hasAgents: boolean;
+  hasTeams: boolean;
   hasMessages: boolean;
   isStreaming: boolean;
   knowledgeEnabled: boolean;

@@ -15,6 +15,7 @@ export function StudioConsoleLayout() {
     activePage: studio.activePage,
     graphsEnabled: studio.graphsEnabled,
     hasAgents: studio.hasAgents,
+    hasTeams: studio.hasTeams,
     knowledgeEnabled: studio.knowledgeEnabled,
     mcpsEnabled: studio.mcpsEnabled,
     memoryEnabled: studio.memoryEnabled,

@@ -4,8 +4,10 @@ import {
   ArrowsOutLineVertical,
   BracketsCurly,
   CaretRight,
+  ChatCircle,
   Clock,
   MagnifyingGlass,
+  Pulse,
   Timer,
   TreeStructure,
 } from "@phosphor-icons/react";
@@ -53,6 +55,7 @@ export function TraceBrowser(props: {
   onRefresh: () => void;
   onSelectTrace: (traceId: string) => void;
   onShowSessionTraces: (sessionId: string) => void;
+  onStartChat?: (() => void) | undefined;
 }) {
   if (!props.tracesEnabled) {
     return (
@@ -81,6 +84,7 @@ export function TraceBrowser(props: {
           traces={props.traces}
           traceLoadState={props.traceLoadState}
           onSelectTrace={props.onSelectTrace}
+          onStartChat={props.onStartChat}
         />
       ) : (
         <TraceDetailRoute
@@ -101,15 +105,24 @@ function TraceTable(props: {
   traces: StudioTrace[];
   traceLoadState: TraceLoadState;
   onSelectTrace: (traceId: string) => void;
+  onStartChat?: (() => void) | undefined;
 }) {
   if (props.traces.length === 0) {
-    return (
+    return props.traceLoadState === "loading" ? (
+      <StudioEmptyState title="Loading traces" text="Reading runtime trace records." />
+    ) : (
       <StudioEmptyState
-        title={props.traceLoadState === "loading" ? "Loading traces" : "No traces found"}
-        text={
-          props.traceLoadState === "loading"
-            ? "Reading runtime trace records."
-            : "Run an agent to populate the tracing timeline."
+        size="hero"
+        icon={<StudioIcon icon={Pulse} />}
+        title="No traces yet"
+        text="Each agent run records a trace: generations, tool calls, token usage, and timing."
+        action={
+          props.onStartChat ? (
+            <Button look="mono" type="button" onClick={props.onStartChat}>
+              <StudioIcon icon={ChatCircle} aria-hidden="true" />
+              Run an agent in Chat
+            </Button>
+          ) : undefined
         }
       />
     );

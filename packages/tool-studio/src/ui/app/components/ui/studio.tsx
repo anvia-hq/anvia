@@ -1,6 +1,7 @@
-import { ArrowUpRight, ChevronDown } from "@mynaui/icons-react";
+import { ArrowUpRight, ChevronDown, Refresh } from "@mynaui/icons-react";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 
 export function StudioPageShell({ className, ...props }: React.ComponentProps<"section">) {
   return (
@@ -14,6 +15,10 @@ export function StudioPageShell({ className, ...props }: React.ComponentProps<"s
   );
 }
 
+/**
+ * Page toolbar under the console header. The page name already sits in the header breadcrumb,
+ * so the title is kept for assistive tech while the bar shows the description and actions.
+ */
 export function StudioPageHeader(
   props: {
     title: string;
@@ -25,14 +30,16 @@ export function StudioPageHeader(
   return (
     <header
       className={cn(
-        "flex flex-col gap-3 px-4 pt-4 sm:flex-row sm:items-end sm:justify-between md:px-6 md:pt-6",
+        "flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-hair px-4 py-2 md:px-6",
         className,
       )}
       {...headerProps}
     >
-      <div className="grid min-w-0 gap-1">
-        <h1 className="m-0 font-heading text-2xl font-medium tracking-tight">{title}</h1>
-        <p className="m-0 max-w-[68ch] text-sm text-muted-foreground">{description}</p>
+      <div className="min-w-0 flex-1">
+        <h2 className="sr-only">{title}</h2>
+        <p className="m-0 max-w-[80ch] truncate text-sm text-muted-foreground" title={description}>
+          {description}
+        </p>
       </div>
       {action}
     </header>
@@ -41,7 +48,7 @@ export function StudioPageHeader(
 
 export function StudioPageContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div className={cn("min-h-0 min-w-0 px-4 pb-4 pt-6 md:px-6 md:pb-6", className)} {...props} />
+    <div className={cn("min-h-0 min-w-0 px-4 pb-4 pt-5 md:px-6 md:pb-6", className)} {...props} />
   );
 }
 
@@ -53,7 +60,7 @@ export function StudioHeaderMetric(props: {
   return (
     <span
       className={cn(
-        "inline-flex h-8 items-center gap-2 rounded-md border border-hair px-2.5 text-xs font-medium text-muted-foreground",
+        "inline-flex h-8 items-center gap-1.5 px-1 text-xs text-muted-foreground",
         props.className,
       )}
     >
@@ -224,4 +231,27 @@ export function StudioStatusBadge({ className, ...props }: React.ComponentProps<
 
 export function StudioTabs({ className, ...props }: React.ComponentProps<"div">) {
   return <div className={cn("grid gap-1 rounded-lg bg-muted p-1", className)} {...props} />;
+}
+
+/** The page-level refresh action; spins its icon while `loading`. */
+export function StudioRefreshButton(props: {
+  disabled?: boolean | undefined;
+  loading?: boolean | undefined;
+  className?: string | undefined;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      className={props.className}
+      disabled={props.disabled === true || props.loading === true}
+      look="mono"
+      size="sm"
+      type="button"
+      variant="outline"
+      onClick={props.onClick}
+    >
+      <Refresh aria-hidden="true" className={cn(props.loading === true && "animate-spin")} />
+      Refresh
+    </Button>
+  );
 }

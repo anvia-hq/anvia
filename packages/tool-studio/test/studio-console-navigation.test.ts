@@ -13,6 +13,7 @@ import { pushRecentPage } from "../src/ui/app/modules/shell/recent-pages";
 const noFeatures: NavigationFeatures = {
   graphsEnabled: false,
   hasAgents: false,
+  hasTeams: false,
   knowledgeEnabled: false,
   mcpsEnabled: false,
   memoryEnabled: false,
@@ -43,6 +44,18 @@ describe("Studio navigation model", () => {
       "agents",
       "tracing",
     ]);
+  });
+
+  it("hides Chat when the runtime has neither agents nor teams", () => {
+    const pipelinesOnly = navigationLeaves(
+      navigationGroups({ ...noFeatures, pipelinesEnabled: true }),
+    ).map((leaf) => leaf.key);
+    const teamsOnly = navigationLeaves(navigationGroups({ ...noFeatures, hasTeams: true })).map(
+      (leaf) => leaf.key,
+    );
+
+    expect(pipelinesOnly).toEqual(["home", "pipelines"]);
+    expect(teamsOnly).toEqual(["home", "playground"]);
   });
 
   it("flattens the knowledge branch into one leaf per inspector tab", () => {

@@ -22,7 +22,7 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: () => <Navigate to="/playground" replace />,
+  component: () => <Navigate to="/home" replace />,
 });
 
 const homeRoute = createRoute({

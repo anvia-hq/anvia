@@ -16,6 +16,7 @@ export function SessionsRoute() {
         onOpenSession={(sessionId) => void studio.sessions.loadSession(sessionId)}
         onViewSessionTracing={(sessionId) => void studio.traces.showSessionTraces(sessionId)}
         onDeleteSession={studio.setDeleteCandidate}
+        onStartChat={() => studio.startNewChat()}
       />
     </Suspense>
   );

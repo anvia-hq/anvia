@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import type { StudioStatusSummary } from "../../../../types";
 import { Badge } from "../../components/ui/badge";
-import { Button } from "../../components/ui/button";
 import {
   StudioEmptyState,
   StudioHeaderMetric,
   StudioPageContent,
   StudioPageHeader,
   StudioPageShell,
+  StudioRefreshButton,
 } from "../../components/ui/studio";
 import { formatRelativeTime } from "../shared/format";
 import { JsonSyntax } from "../shared/renderers";
@@ -80,15 +80,7 @@ export function StatusPage(props: { enabled: boolean }) {
             <StudioHeaderMetric label="agents" value={summary?.counts.agents ?? 0} />
             <StudioHeaderMetric label="sessions" value={summary?.counts.sessions ?? "-"} />
             <StudioHeaderMetric label="traces" value={summary?.counts.traces ?? "-"} />
-            <Button
-              className="h-8 min-h-8 rounded-md px-3 text-xs"
-              type="button"
-              variant="secondary"
-              disabled={loading}
-              onClick={() => void loadStatus()}
-            >
-              Refresh
-            </Button>
+            <StudioRefreshButton loading={loading} onClick={() => void loadStatus()} />
           </div>
         }
       />

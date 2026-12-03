@@ -8,6 +8,7 @@ import { StudioHeader, type StudioNavigationProps } from "../src/ui/app/modules/
 const navigation: StudioNavigationProps = {
   activePage: "tools",
   hasAgents: true,
+  hasTeams: false,
   graphsEnabled: true,
   knowledgeEnabled: true,
   mcpsEnabled: true,

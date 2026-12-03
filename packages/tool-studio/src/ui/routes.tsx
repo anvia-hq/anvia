@@ -265,7 +265,7 @@ function normalizeUiPath(path: string): string {
 }
 
 export function studioUiEntryPath(_options: ResolvedStudioUiOptions): string {
-  return "/playground";
+  return "/home";
 }
 
 async function readBundledUiIndex(): Promise<string> {

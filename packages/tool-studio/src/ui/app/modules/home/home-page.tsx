@@ -1,5 +1,5 @@
 import { ArrowUpRight } from "@mynaui/icons-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   StudioConfig,
   StudioSessionSummary,
@@ -8,7 +8,14 @@ import type {
 } from "../../../../types";
 import { StudioDisclosure, StudioLinkCard, StudioRefreshButton } from "../../components/ui/studio";
 import { cn } from "../../lib/utils";
-import { agentLabel, errorMessage, formatDuration, formatRelativeTime } from "../shared/format";
+import { sessionListLimit } from "../sessions/use-studio-sessions";
+import {
+  agentLabel,
+  errorMessage,
+  formatDuration,
+  formatRelativeTime,
+  formatTimeAgo,
+} from "../shared/format";
 import { requestJson } from "../shared/request";
 import type { ActivePage } from "../shared/types";
 import { navIcons } from "../shell/nav-button";
@@ -49,45 +56,57 @@ export function HomePage(props: HomePageProps) {
   const [error, setError] = useState("");
   const { statusEnabled, tracesEnabled, onRefreshSessions } = props;
 
+  const loadController = useRef<AbortController | undefined>(undefined);
+  const [, setClock] = useState(0);
+
   const load = useCallback(
-    async (signal?: AbortSignal, refreshSessions = false) => {
+    async (refreshSessions = false) => {
+      loadController.current?.abort();
+      const controller = new AbortController();
+      loadController.current = controller;
+      const { signal } = controller;
       setLoading(true);
       setError("");
-      try {
-        const [nextStatus, nextTraces] = await Promise.all([
-          statusEnabled
-            ? requestJson<StudioStatusSummary>("/status", "Status", signal, "no-store")
-            : Promise.resolve(undefined),
-          tracesEnabled
-            ? requestJson<{ traces: StudioTraceSummary[] }>(
-                `/traces?limit=${traceSampleLimit}`,
-                "Traces",
-                signal,
-                "no-store",
-              ).then((body) => body.traces)
-            : Promise.resolve([]),
-          refreshSessions ? onRefreshSessions() : Promise.resolve(),
-        ]);
+      const [statusResult, tracesResult, sessionsResult] = await Promise.allSettled([
+        statusEnabled
+          ? requestJson<StudioStatusSummary>("/status", "Status", signal, "no-store")
+          : Promise.resolve(undefined),
+        tracesEnabled
+          ? requestJson<{ traces: StudioTraceSummary[] }>(
+              `/traces?limit=${traceSampleLimit}`,
+              "Traces",
+              signal,
+              "no-store",
+            ).then((body) => body.traces)
+          : Promise.resolve([]),
+        refreshSessions ? onRefreshSessions() : Promise.resolve(),
+      ]);
 
-        if (signal?.aborted) return;
+      if (signal.aborted) return;
 
-        setStatus(nextStatus);
-        setTraces(nextTraces);
-        setLoadedAt(new Date());
-      } catch (loadError) {
-        if (!signal?.aborted) setError(errorMessage(loadError));
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
+      if (statusResult.status === "fulfilled") setStatus(statusResult.value);
+
+      if (tracesResult.status === "fulfilled") setTraces(tracesResult.value);
+
+      const failures = [statusResult, tracesResult, sessionsResult].flatMap((result) =>
+        result.status === "rejected" ? [errorMessage(result.reason)] : [],
+      );
+      setError(failures.join(" "));
+      setLoadedAt(new Date());
+      setLoading(false);
     },
     [onRefreshSessions, statusEnabled, tracesEnabled],
   );
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    void load();
+    return () => loadController.current?.abort();
   }, [load]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock((tick) => tick + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const metrics = useMemo(() => {
     const now = loadedAt ?? new Date(0);
@@ -100,6 +119,7 @@ export function HomePage(props: HomePageProps) {
     );
     const seriesOptions = { days: homeWindowDays, now };
     const oldestTrace = traces.at(-1);
+    const oldestSession = props.sessions.at(-1);
     return {
       recentTraces,
       recentSessions,
@@ -117,6 +137,11 @@ export function HomePage(props: HomePageProps) {
         traces.length >= traceSampleLimit &&
         oldestTrace !== undefined &&
         recentTraces.includes(oldestTrace),
+      /** Same for the session list, which feeds the session activity figures. */
+      sessionSampleTruncated:
+        props.sessions.length >= sessionListLimit &&
+        oldestSession !== undefined &&
+        recentSessions.includes(oldestSession),
     };
   }, [loadedAt, props.agents, props.sessions, traces]);
 
@@ -127,9 +152,9 @@ export function HomePage(props: HomePageProps) {
           <p className="m-0 text-sm text-muted-foreground">
             {loadedAt === undefined
               ? "Loading overview"
-              : `Last updated ${formatUpdatedAt(loadedAt)}`}
+              : `Last updated ${formatTimeAgo(loadedAt.toISOString())}`}
           </p>
-          <StudioRefreshButton loading={loading} onClick={() => void load(undefined, true)} />
+          <StudioRefreshButton loading={loading} onClick={() => void load(true)} />
         </div>
 
         {error.length > 0 ? (
@@ -195,7 +220,7 @@ export function HomePage(props: HomePageProps) {
               title="Sessions"
               value={
                 props.sessionsEnabled
-                  ? formatCompactNumber(status?.counts.sessions ?? props.sessions.length)
+                  ? sampledTotal(status?.counts.sessions, props.sessions.length, sessionListLimit)
                   : "–"
               }
               caption={
@@ -210,7 +235,7 @@ export function HomePage(props: HomePageProps) {
               title="Runs"
               value={
                 props.tracesEnabled
-                  ? formatCompactNumber(status?.counts.traces ?? traces.length)
+                  ? sampledTotal(status?.counts.traces, traces.length, traceSampleLimit)
                   : "–"
               }
               caption={
@@ -237,6 +262,12 @@ export function HomePage(props: HomePageProps) {
             <p className="m-0 text-xs text-muted-foreground">
               Run and token figures for the last {homeWindowDays} days cover the latest{" "}
               {traceSampleLimit} runs.
+            </p>
+          ) : null}
+          {metrics.sessionSampleTruncated ? (
+            <p className="m-0 text-xs text-muted-foreground">
+              Session activity for the last {homeWindowDays} days covers the latest{" "}
+              {sessionListLimit} sessions.
             </p>
           ) : null}
         </StudioDisclosure>
@@ -508,7 +539,9 @@ function traceStatusLabel(status: StudioTraceSummary["status"]): string {
   return status === "success" ? "" : status;
 }
 
-function formatUpdatedAt(date: Date): string {
-  const relative = formatRelativeTime(date.toISOString());
-  return relative === "now" ? "just now" : `${relative} ago`;
+/** Exact total when Status reports it; otherwise the loaded count, marked when the list was capped. */
+function sampledTotal(reported: number | undefined, loaded: number, limit: number): string {
+  if (reported !== undefined) return formatCompactNumber(reported);
+
+  return loaded >= limit ? `${limit}+` : formatCompactNumber(loaded);
 }

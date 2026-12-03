@@ -10,6 +10,9 @@ import { studioControlsMetadataKey, studioModelMetadataKey } from "../../app-hel
 import { errorMessage } from "../shared/format";
 import type { ActivePage, RunState, SessionLoadState } from "../shared/types";
 
+/** The session list endpoint returns at most this many sessions. */
+export const sessionListLimit = 100;
+
 export function useStudioSessions(props: {
   activePage: ActivePage;
   currentAgentId: string;
@@ -97,7 +100,9 @@ export function useStudioSessions(props: {
     allSessionsAbortRef.current = controller;
 
     try {
-      const response = await fetch("/sessions?limit=100", { signal: controller.signal });
+      const response = await fetch(`/sessions?limit=${sessionListLimit}`, {
+        signal: controller.signal,
+      });
 
       if (!response.ok) {
         throw new Error(`Sessions failed with HTTP ${response.status}`);

@@ -23,6 +23,7 @@ import {
 } from "../../components/ui/dialog";
 import { cn } from "../../lib/utils";
 import type { ActivePage, KnowledgeTab } from "../shared/types";
+import { commandPaletteShortcutLabel } from "./command-palette";
 import { NavButton } from "./nav-button";
 import {
   activePageLabel,
@@ -34,12 +35,11 @@ import {
   navigationGroups,
 } from "./navigation-model";
 
-export const docsUrl = "https://docs.anvia.dev";
+const docsUrl = "https://docs.anvia.dev";
 const githubUrl = "https://github.com/anvia-hq/anvia";
 
 export type StudioNavigationProps = NavigationFeatures & {
   activePage: ActivePage;
-  status: string;
   knowledgeTab: KnowledgeTab;
   onNavigate: (page: ActivePage) => void;
   onNavigateKnowledgeTab: (tab: KnowledgeTab) => void;
@@ -93,7 +93,9 @@ function SearchTrigger(props: { onClick: () => void }) {
     >
       <Search aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 text-left">Search</span>
-      <kbd className="font-mono text-[11px] tracking-wide text-muted-foreground/80">⌘K</kbd>
+      <kbd className="font-mono text-[11px] tracking-wide text-muted-foreground/80">
+        {commandPaletteShortcutLabel()}
+      </kbd>
     </button>
   );
 }
@@ -159,7 +161,8 @@ function SidebarEntry(props: {
 }) {
   const { entry, navigation } = props;
   const branchActive = entry.kind === "branch" && entry.page === navigation.activePage;
-  const [expanded, setExpanded] = useState(branchActive);
+  /** Undefined until the user toggles: the branch then follows whether one of its pages is open. */
+  const [expanded, setExpanded] = useState<boolean | undefined>(undefined);
 
   if (entry.kind === "page") {
     return (
@@ -172,7 +175,7 @@ function SidebarEntry(props: {
     );
   }
 
-  const open = expanded || branchActive;
+  const open = expanded ?? branchActive;
   return (
     <>
       <NavButton

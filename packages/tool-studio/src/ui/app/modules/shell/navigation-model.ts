@@ -110,7 +110,7 @@ const allGroups: NavigationGroup[] = [
   },
 ];
 
-export function pageIsServed(page: ActivePage, features: NavigationFeatures): boolean {
+function pageIsServed(page: ActivePage, features: NavigationFeatures): boolean {
   switch (page) {
     case "home":
       return true;

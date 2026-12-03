@@ -11,6 +11,7 @@ import type { ResolvedStudioTheme, StudioTheme } from "./app-theme";
 import type { BrowserWorkspace } from "./modules/playground/browser-workspace";
 import type { useStudioSessions } from "./modules/sessions/use-studio-sessions";
 import type { ActivePage, KnowledgeTab, RunState, TranscriptEntry } from "./modules/shared/types";
+import type { NavigationLeaf } from "./modules/shell/navigation-model";
 import type { useTraces } from "./modules/tracing/use-traces";
 
 type StudioSessionsController = ReturnType<typeof useStudioSessions>;
@@ -55,8 +56,11 @@ export type StudioConsoleContextValue = {
   sessionTraceSummaries: StudioTraceSummary[];
   sessions: StudioSessionsController;
   sessionsEnabled: boolean;
+  /** Connection state: "Loading", "Connected", "Authentication required" or "Config error". */
   status: string;
   statusEnabled: boolean;
+  /** True once `/config` has loaded; pages are not rendered before then. */
+  configLoaded: boolean;
   studioName: string | undefined;
   theme: StudioTheme;
   toolsEnabled: boolean;
@@ -69,6 +73,11 @@ export type StudioConsoleContextValue = {
   activateRoute: (page: ActivePage) => void;
   navigatePage: (page: ActivePage) => void;
   navigateKnowledgeTab: (tab: KnowledgeTab) => void;
+  /** Open a sidebar destination, including Knowledge tabs. */
+  navigateLeaf: (leaf: NavigationLeaf) => void;
+  /** Open Chat with an agent, selecting it first when needed. */
+  chatWithAgent: (agentId: string) => void;
+  reloadConfig: () => void;
   setDeleteCandidate: (session: StudioSessionSummary | undefined) => void;
   closeBrowserWorkspace: () => void;
   openBrowserWorkspace: () => void;

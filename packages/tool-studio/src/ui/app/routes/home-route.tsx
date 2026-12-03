@@ -22,15 +22,9 @@ export function HomeRoute() {
         statusEnabled={studio.statusEnabled}
         tracesEnabled={studio.tracesEnabled}
         recentLeaves={recentLeaves.slice(0, 3)}
-        onChatWithAgent={(agentId) => {
-          if (agentId === studio.selectedAgentId) studio.navigatePage("playground");
-          else studio.selectPlaygroundAgent(agentId);
-        }}
+        onChatWithAgent={studio.chatWithAgent}
         onNavigate={studio.navigatePage}
-        onNavigateLeaf={(leaf) => {
-          if (leaf.knowledgeTab === undefined) studio.navigatePage(leaf.page);
-          else studio.navigateKnowledgeTab(leaf.knowledgeTab);
-        }}
+        onNavigateLeaf={studio.navigateLeaf}
         onOpenSession={(sessionId) => void studio.sessions.loadSession(sessionId)}
         onOpenTrace={studio.traces.selectTrace}
         onRefreshSessions={studio.sessions.loadAllSessions}

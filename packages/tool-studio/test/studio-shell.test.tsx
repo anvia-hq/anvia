@@ -16,7 +16,6 @@ const navigation: StudioNavigationProps = {
   pipelinesEnabled: true,
   sandboxesEnabled: true,
   sessionsEnabled: true,
-  status: "Connected",
   statusEnabled: true,
   toolsEnabled: true,
   tracesEnabled: true,

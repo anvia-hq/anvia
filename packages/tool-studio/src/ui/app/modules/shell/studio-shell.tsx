@@ -6,7 +6,6 @@ import {
   type Icon,
   Menu,
   Moon,
-  Plus,
   Search,
   Servers,
   Sun,
@@ -200,15 +199,11 @@ function SidebarEntry(props: {
 }
 
 export function StudioHeader(props: {
-  showNewSession?: boolean;
   activePage: ActivePage;
   knowledgeTab: KnowledgeTab;
   navigation: StudioNavigationProps;
-  selectedAgentLabel: string;
-  sessionsEnabled: boolean;
   studioName?: string | undefined;
   theme: StudioTheme;
-  onNewSession: () => void;
   onToggleTheme: () => void;
 }) {
   const pageLabel = activePageLabel(props.activePage, props.knowledgeTab);
@@ -236,14 +231,6 @@ export function StudioHeader(props: {
             <h1 className="m-0 truncate text-sm font-medium tracking-tight">{pageLabel}</h1>
           </>
         )}
-        {props.activePage === "playground" ? (
-          <>
-            <BreadcrumbSeparator />
-            <span className="truncate text-sm text-muted-foreground">
-              {props.selectedAgentLabel}
-            </span>
-          </>
-        ) : null}
       </nav>
       <div className="flex shrink-0 items-center gap-1.5">
         <Button asChild className="max-sm:hidden" look="mono" size="sm" variant="outline">
@@ -262,18 +249,6 @@ export function StudioHeader(props: {
         >
           <ThemeIcon aria-hidden="true" className="size-4" />
         </Button>
-        {props.showNewSession !== false && props.activePage === "playground" ? (
-          <Button
-            type="button"
-            look="mono"
-            size="sm"
-            disabled={!props.sessionsEnabled}
-            onClick={props.onNewSession}
-          >
-            <Plus aria-hidden="true" />
-            New session
-          </Button>
-        ) : null}
       </div>
     </header>
   );

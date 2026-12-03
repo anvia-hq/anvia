@@ -36,10 +36,7 @@ describe("Studio Lens shell", () => {
           activePage="playground"
           knowledgeTab="static-context"
           navigation={{ ...navigation, onNavigate }}
-          selectedAgentLabel="Support"
-          sessionsEnabled
           theme="dark"
-          onNewSession={vi.fn()}
           onToggleTheme={vi.fn()}
         />,
       ),

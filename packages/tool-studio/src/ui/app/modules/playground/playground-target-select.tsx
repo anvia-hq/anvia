@@ -1,4 +1,5 @@
 import type { StudioConfig } from "../../../../types";
+import { toolbarSelectClassName } from "./playground-page";
 import {
   Select,
   SelectContent,
@@ -26,13 +27,10 @@ export function PlaygroundTargetSelect(props: {
         );
       }}
     >
-      <SelectTrigger
-        aria-label="Select agent or team"
-        className="h-8 w-auto min-w-32 max-w-64 text-sm"
-      >
+      <SelectTrigger aria-label="Select agent or team" className={toolbarSelectClassName}>
         <SelectValue placeholder="Agent or team" />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent align="start">
         {props.agents.map((agent) => (
           <SelectItem key={`agent:${agent.id}`} value={`agent:${agent.id}`}>
             {agent.name ?? agent.id}

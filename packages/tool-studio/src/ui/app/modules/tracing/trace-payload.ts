@@ -356,7 +356,7 @@ function parseTool(value: unknown, key: string): TracePayloadTool {
 
   if (description !== undefined) tool.description = description;
 
-  if (typeof value.type === "string" && value.type.endsWith("result")) tool.result = true;
+  if (toolResultTypes.has(String(value.type))) tool.result = true;
 
   return tool;
 }
@@ -370,6 +370,13 @@ function parseJsonString(value: unknown): unknown {
     return value;
   }
 }
+
+const toolResultTypes = new Set([
+  "tool_result",
+  "server_tool_result",
+  "tool-result",
+  "server-tool-result",
+]);
 
 function isToolPayload(value: Record<string, unknown>): boolean {
   return [

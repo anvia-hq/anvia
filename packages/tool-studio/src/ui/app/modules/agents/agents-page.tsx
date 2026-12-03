@@ -22,6 +22,7 @@ export function AgentsPage(props: {
 
   useEffect(() => {
     let cancelled = false;
+    setLoaded(false);
     async function loadRuntimeSummaries() {
       const entries = await Promise.all(
         props.agents.map(async (agent) => {

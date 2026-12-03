@@ -1189,6 +1189,78 @@ export type RsiRuntime<
   close(): Promise<void>;
 };
 
+/** Options accepted by `createRsiAdmin()` for lightweight control-plane & API usage without a model or harness. */
+export type CreateRsiAdminOptions = {
+  readonly agentId: string;
+  readonly store: RsiStore;
+  readonly rollout?: RsiRolloutOptions | undefined;
+  readonly budgets?: RsiBudgetOptions | undefined;
+  readonly minFailedRunsToTrigger?: number | undefined;
+  readonly maxRunsPerCycle?: number | undefined;
+  readonly negativeFeedbackThreshold?: number | undefined;
+  readonly redactor?: Redactor | false | undefined;
+  readonly now?: (() => Date) | undefined;
+  readonly idGenerator?: (() => string) | undefined;
+};
+
+/**
+ * Lightweight control-plane handle returned by `createRsiAdmin()`.
+ * Supports reading state, checking evolution readiness, recording feedback, reconciling
+ * orphaned evaluations, and managing rollouts without constructing a `CompletionModel` or harness.
+ */
+export type RsiAdmin = {
+  readonly agentId: string;
+  readonly store: RsiStore;
+  listRevisions(limit?: number, filter?: ListScopeFilter): Promise<readonly HarnessRevision[]>;
+  getRevision(revisionId: string): Promise<HarnessRevision | undefined>;
+  getLatestEvalReceipt(revisionId: string): Promise<RsiEvalReceipt | undefined>;
+  listEvalReceipts(limit?: number): Promise<readonly RsiEvalReceipt[]>;
+  listCycles(options?: {
+    readonly since?: string | undefined;
+    readonly limit?: number | undefined;
+    readonly scopeKey?: string | undefined;
+    readonly allScopes?: boolean | undefined;
+  }): Promise<readonly RsiCycleRecord[]>;
+  listRuns(options?: Omit<ListRunsOptions, "agentId">): Promise<readonly RsiRunRecord[]>;
+  getRun(runId: string): Promise<RsiRunRecord | undefined>;
+  getRollout(options?: {
+    readonly scopeKey?: string | undefined;
+  }): Promise<RolloutState | undefined>;
+  listRollouts(): Promise<readonly RolloutState[]>;
+  getEvolveReadiness(options?: {
+    readonly scopeKey?: string | undefined;
+  }): Promise<RsiEvolveReadiness>;
+  getEvolutionLock(options?: {
+    readonly scopeKey?: string | undefined;
+  }): Promise<RsiLockLease | undefined>;
+  reconcileStaleEvaluations(
+    options?: RsiReconcileEvaluationsOptions,
+  ): Promise<RsiReconcileEvaluationsResult>;
+  diffRevisions(fromRevisionId: string, toRevisionId: string): Promise<readonly HarnessDiffEntry[]>;
+  getRevisionMetrics(
+    revisionId: string,
+    since?: string,
+    options?: { readonly scopeKey?: string | undefined },
+  ): Promise<RsiRevisionMetrics>;
+  recordFeedback(runId: string, feedback: RsiFeedbackInput): Promise<RsiSignalRecord>;
+  checkRollouts(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutCheckResult>;
+  approve(
+    revisionId: string,
+    options?: { readonly directPromote?: boolean | undefined },
+  ): Promise<RolloutState>;
+  reject(revisionId: string, reason?: string): Promise<HarnessRevision>;
+  promote(revisionId: string): Promise<RolloutState>;
+  rollback(options?: {
+    readonly targetRevisionId?: string | undefined;
+    readonly reason?: string | undefined;
+    readonly scopeKey?: string | undefined;
+  }): Promise<RolloutState>;
+  pause(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutState>;
+  resume(options?: { readonly scopeKey?: string | undefined }): Promise<RolloutState>;
+  clearScope(scopeKey: string): Promise<void>;
+  close(): Promise<void>;
+};
+
 export type ModelControlsOf<M extends CompletionModel> = CompletionControlValues<
   CompletionModelControlsOf<M>
 >;

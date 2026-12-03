@@ -79,6 +79,17 @@ describe("Pipeline", () => {
     ).toThrow('Pipeline primaryTrace "lens" must name a configured observer');
   });
 
+  it("exposes the input schema and keeps it on every derived Pipeline", () => {
+    const inputSchema = z.object({ ticket: z.string() });
+    const base = new Pipeline({ id: "with-schema", inputSchema });
+    const derived = base
+      .step({ id: "read", run: ({ input }) => input.ticket })
+      .step({ id: "shout", run: ({ input }) => input.toUpperCase() });
+
+    expect(base.inputSchema).toBe(inputSchema);
+    expect(derived.inputSchema).toBe(inputSchema);
+  });
+
   it("observes runs and stages and propagates the primary stage trace to Agents", async () => {
     const events: string[] = [];
     let agentStart: AgentRunStartArgs | undefined;

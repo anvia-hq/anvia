@@ -27,7 +27,7 @@ export async function runNode<Output>(
   };
   const observers = await context.observability.startStage({ ...eventBase, input });
   try {
-    await emitEvent(context, { type: "stage_started", ...eventBase });
+    await emitEvent(context, { type: "stage_started", ...eventBase, input });
   } catch (error) {
     await observers.error({ ...eventBase, error, durationMs: Date.now() - startedAt });
     throw error;
@@ -41,6 +41,7 @@ export async function runNode<Output>(
       type: "stage_completed",
       ...eventBase,
       durationMs,
+      output,
     });
     await observers.end({ ...eventBase, output, durationMs });
     return output;

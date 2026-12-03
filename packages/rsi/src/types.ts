@@ -820,11 +820,16 @@ export type RsiOfflineToolOptions = {
 
 /** Optional side-effect isolation applied when building agents for static evaluation gates. */
 export type RsiEvalIsolationOptions = {
+  /**
+   * Strips MCP servers from static eval agents. Defaults to `true` whenever `disableLiveTools`
+   * is `true`; pass `false` explicitly to keep MCP servers enabled.
+   */
   readonly disableMcpServers?: boolean | undefined;
   readonly disableMemory?: boolean | undefined;
   /**
-   * When `true`, wraps all tools with `createOfflineToolTransform()` so non-allowlisted tools
-   * can never execute live side effects during static eval runs.
+   * When `true`, wraps all tools with `createOfflineToolTransform()` and defaults
+   * `disableMcpServers` to `true` so non-allowlisted tools and MCP servers cannot execute live
+   * side effects during static eval runs.
    */
   readonly disableLiveTools?: boolean | undefined;
   readonly allowLiveTools?: readonly string[] | undefined;

@@ -89,9 +89,43 @@ describe("coach billable token accounting and cost-ratio gate floors", () => {
     const inflatedCache = makeUsage(1_000, 200, 5_000);
     expect(computeEffectiveCoachTokens(inflatedCache, { cachedInputTokenWeight: 0 })).toBe(200);
 
+    const missingTotal = {
+      inputTokens: 800,
+      outputTokens: 200,
+      totalTokens: 0,
+      cachedInputTokens: 0,
+      cacheCreationInputTokens: 0,
+    };
+    expect(computeEffectiveCoachTokens(missingTotal, { mode: "total" })).toBe(1_000);
+
+    const zeroInputWithOutput = {
+      inputTokens: 0,
+      outputTokens: 300,
+      totalTokens: 500,
+      cachedInputTokens: 400,
+      cacheCreationInputTokens: 0,
+    };
+    expect(computeEffectiveCoachTokens(zeroInputWithOutput, { cachedInputTokenWeight: 0 })).toBe(
+      300,
+    );
+
+    const nanCached = {
+      inputTokens: 1_000,
+      outputTokens: 200,
+      totalTokens: 1_200,
+      cachedInputTokens: Number.NaN,
+      cacheCreationInputTokens: 0,
+    };
+    expect(computeEffectiveCoachTokens(nanCached)).toBe(1_200);
+
     expect(() => computeEffectiveCoachTokens(cachedHeavy, { cachedInputTokenWeight: 1.5 })).toThrow(
       RsiBoundsError,
     );
+    expect(() =>
+      computeEffectiveCoachTokens(cachedHeavy, {
+        mode: "invalid" as "billable",
+      }),
+    ).toThrow(RsiBoundsError);
   });
 
   it("applies billable cached-token accounting and exposes budget + abortSignal to custom coaches", async () => {
@@ -237,6 +271,101 @@ describe("coach billable token accounting and cost-ratio gate floors", () => {
       gate: { maxCostRatio: 1.25, maxTokenDeltaAllowance: 600 },
     });
     expect(exceedsDeltaAllowance.cycle.status).toBe("gate_failed");
+  });
+
+  it("blocks dollar-cost tier regressions even when token counts stay within token floor/allowance", async () => {
+    const store = createInMemoryRsiStore();
+    const cheapModel = createTokenControlledModel({ baselineInput: 900, candidateInput: 900 });
+    const expensiveModel = createTokenControlledModel({ baselineInput: 900, candidateInput: 900 });
+    const harness = defineEvolvableAgent({
+      id: "dollar-cost-agent",
+      models: { cheap: cheapModel, expensive: expensiveModel },
+      evolvable: {
+        instructions: { initial: "Baseline instructions.", maxLength: 1_000 },
+        model: { initial: "cheap", allowed: ["cheap", "expensive"] },
+      },
+    });
+    const baseSuite = createEvalSuite();
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        propose: async () => ({
+          proposal: {
+            diagnosis: "Switch to expensive model and add RULE.",
+            rationale: "Upgrade model tier.",
+            patch: { instructions: "Follow RULE.", model: "expensive" },
+          },
+        }),
+      },
+      evals: {
+        suite: {
+          ...baseSuite,
+          targetUsage: () => makeUsage(900, 100),
+          cost: {
+            currency: "USD",
+            calculate: ({ output }) => (output === "GOOD" ? 1.0 : 0.1),
+          },
+        },
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: {
+          primaryMetric: "matches",
+          minQualityDelta: 0.5,
+          maxCostRatio: 1.25,
+          minBaselineTokensForCostGate: 5_000,
+          maxTokenDeltaAllowance: 600,
+        },
+      },
+    });
+
+    const run = await rsi.generate({ prompt: "hi" });
+    await rsi.recordFeedback(run.rsi.runId, { score: 0 });
+    const cycle = await rsi.evolve();
+    expect(cycle.status).toBe("gate_failed");
+    expect(cycle.reason).toContain("Cost ratio (10.000)");
+  });
+
+  it("rejects candidate revision cleanly if abortSignal aborts mid-evaluation", async () => {
+    const store = createInMemoryRsiStore();
+    const controller = new AbortController();
+    const model = createTokenControlledModel({ baselineInput: 900, candidateInput: 900 });
+    const rsi = createRsi({
+      harness: createHarness(model),
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        propose: async () => ({
+          proposal: {
+            diagnosis: "Needs RULE.",
+            rationale: "Add RULE.",
+            patch: { instructions: "Follow RULE." },
+          },
+        }),
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => {
+              controller.abort(new Error("Worker shutdown"));
+              return response.text;
+            },
+          }),
+      },
+    });
+
+    const run = await rsi.generate({ prompt: "hi" });
+    await rsi.recordFeedback(run.rsi.runId, { score: 0 });
+    const cycle = await rsi.evolve({ abortSignal: controller.signal });
+    expect(cycle.status).toBe("error");
+    const candidate = await store.getRevision(cycle.candidateRevisionId!);
+    expect(candidate?.status).toBe("rejected");
   });
 
   it("rejects negative budget weights or cost-gate floors at creation time", () => {

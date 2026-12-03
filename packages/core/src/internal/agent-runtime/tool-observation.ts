@@ -161,8 +161,10 @@ export function agentToolEventPayload(
     event: event.event as AgentChildStreamEvent<unknown, unknown>,
   };
 
-  if (toolCall.callId !== undefined) {
-    payload.toolCallId = toolCall.callId;
+  const payloadToolCallId = toolCall.toolCallId ?? toolCall.callId;
+
+  if (payloadToolCallId !== undefined) {
+    payload.toolCallId = payloadToolCallId;
   }
 
   if (event.agentName !== undefined) {

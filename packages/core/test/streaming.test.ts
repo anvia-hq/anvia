@@ -1665,6 +1665,7 @@ describe("Agent streaming", () => {
         type: "agent_tool_event",
         turn: 1,
         toolName: "ask_child",
+        toolCallId: "call_child",
         internalCallId: expect.any(String),
         agentId: "child",
         agentName: "Child Agent",

@@ -367,15 +367,13 @@ export function usePlaygroundRun(props: {
         completeWorkingRun();
       }
     } finally {
-      if (runEpochRef.current === epoch) {
-        activeRunInFlightRef.current = false;
+      activeRunInFlightRef.current = false;
 
-        if (!playgroundWaitingRef.current) {
-          completeWorkingRun();
-          playgroundRunRequestRef.current = undefined;
-          playgroundChat.reset();
-          onRunStateChange("idle");
-        }
+      if (runEpochRef.current === epoch && !playgroundWaitingRef.current) {
+        completeWorkingRun();
+        playgroundRunRequestRef.current = undefined;
+        playgroundChat.reset();
+        onRunStateChange("idle");
       }
     }
   }
@@ -407,12 +405,19 @@ export function usePlaygroundRun(props: {
       return;
     }
 
-    await finalizeCompletedRun(epoch);
+    try {
+      await finalizeCompletedRun(epoch);
+    } catch (refreshError) {
+      if (runEpochRef.current === epoch) {
+        onError(errorMessage(refreshError));
+      }
+    }
 
     if (runEpochRef.current !== epoch || playgroundWaitingRef.current) {
       return;
     }
 
+    activeRunInFlightRef.current = false;
     completeWorkingRun();
     playgroundRunRequestRef.current = undefined;
     playgroundChat.reset();

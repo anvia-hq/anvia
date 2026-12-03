@@ -428,7 +428,7 @@ export function StudioConsole() {
       }
 
       if (page === "knowledge") {
-        traces.clearTraceSelection();
+        traces.clearTraceSelection({ cancelPending: true });
         void studioRouter.navigate({
           to: "/knowledge/$tab",
           params: { tab: knowledgeTab },
@@ -436,7 +436,7 @@ export function StudioConsole() {
         return;
       }
 
-      traces.clearTraceSelection();
+      traces.clearTraceSelection({ cancelPending: true });
 
       if (page === "playground" && sessions.selectedSessionId.length > 0) {
         navigateSessionPath(sessions.selectedSessionId);
@@ -451,7 +451,7 @@ export function StudioConsole() {
   function navigateKnowledgeTab(tab: KnowledgeTab) {
     setActivePage("knowledge");
     setKnowledgeTab(tab);
-    traces.clearTraceSelection();
+    traces.clearTraceSelection({ cancelPending: true });
     void studioRouter.navigate({
       to: "/knowledge/$tab",
       params: { tab },
@@ -463,7 +463,7 @@ export function StudioConsole() {
       setActivePage(page);
 
       if (page !== "tracing") {
-        traces.clearTraceSelection();
+        traces.clearTraceSelection({ cancelPending: true });
       }
     },
     [traces],

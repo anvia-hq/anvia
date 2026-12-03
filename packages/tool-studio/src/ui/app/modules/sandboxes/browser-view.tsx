@@ -74,6 +74,33 @@ export function StudioBrowserView(props: {
   );
 
   useEffect(() => {
+    viewEpochRef.current += 1;
+    controlSeqRef.current += 1;
+    leaseRef.current = undefined;
+    setLease(undefined);
+    setControl({ mode: "agent" });
+    setPending(false);
+
+    return () => {
+      viewEpochRef.current += 1;
+      controlSeqRef.current += 1;
+      mutationAbortRef.current?.abort();
+      mutationAbortRef.current = undefined;
+      const activeLease = leaseRef.current;
+      leaseRef.current = undefined;
+
+      if (activeLease === undefined) return;
+
+      void fetch(`${base}/control/release`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ leaseId: activeLease.id }),
+        keepalive: true,
+      });
+    };
+  }, [base]);
+
+  useEffect(() => {
     const controller = new AbortController();
     void refreshControl(controller.signal).catch((error: unknown) => {
       if (!controller.signal.aborted) reportError(error);
@@ -95,8 +122,9 @@ export function StudioBrowserView(props: {
     const epoch = viewEpochRef.current;
     const controller = new AbortController();
     const interval = window.setInterval(() => {
-      const seq = controlSeqRef.current + 1;
-      controlSeqRef.current = seq;
+      if (mutationAbortRef.current !== undefined) return;
+
+      const seq = controlSeqRef.current;
       void requestJson<BrowserControlLeaseResponse>(
         `${base}/control/renew`,
         "Browser control renewal",
@@ -138,33 +166,6 @@ export function StudioBrowserView(props: {
       window.clearInterval(interval);
     };
   }, [base, leaseId, reportError]);
-
-  useEffect(() => {
-    viewEpochRef.current += 1;
-    controlSeqRef.current += 1;
-    leaseRef.current = undefined;
-    setLease(undefined);
-    setControl({ mode: "agent" });
-    setPending(false);
-
-    return () => {
-      viewEpochRef.current += 1;
-      controlSeqRef.current += 1;
-      mutationAbortRef.current?.abort();
-      mutationAbortRef.current = undefined;
-      const activeLease = leaseRef.current;
-      leaseRef.current = undefined;
-
-      if (activeLease === undefined) return;
-
-      void fetch(`${base}/control/release`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ leaseId: activeLease.id }),
-        keepalive: true,
-      });
-    };
-  }, [base]);
 
   useEffect(() => {
     const target = targetRef.current;
@@ -281,17 +282,17 @@ export function StudioBrowserView(props: {
         },
       );
 
-      if (viewEpochRef.current !== epoch || controller.signal.aborted) {
+      if (
+        viewEpochRef.current !== epoch ||
+        controlSeqRef.current !== seq ||
+        controller.signal.aborted
+      ) {
         void fetch(`${base}/control/release`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ leaseId: next.id }),
           keepalive: true,
         });
-        return;
-      }
-
-      if (controlSeqRef.current !== seq) {
         return;
       }
 

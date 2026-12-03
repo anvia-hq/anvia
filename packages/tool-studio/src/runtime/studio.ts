@@ -37,6 +37,7 @@ import {
   runnerId,
   unsupportedCapabilities,
 } from "./config";
+import { serializeError } from "./errors";
 import { registerEvalRoutes } from "./evals";
 import { registerGraphRoutes } from "./graphs";
 import { createStudioHostGuard, errorResponse, unsupportedCapability } from "./http";
@@ -484,6 +485,9 @@ function createStudioApp(options: StudioRuntimeOptions): StudioApp {
 
   if (options.hostname !== undefined) guardOptions.hostname = options.hostname;
 
+  app.onError((error, c) =>
+    errorResponse(c, 500, "internal_error", "Internal server error", serializeError(error)),
+  );
   app.use(createStudioHostGuard(guardOptions));
   const maxBodyBytes = options.maxBodyBytes ?? defaultStudioMaxBodyBytes;
 
@@ -555,13 +559,14 @@ function createStudioApp(options: StudioRuntimeOptions): StudioApp {
 
   registerModelRoutes(app, { registry: modelRegistry, agentMap });
   registerMcpRoutes(app, { agentMap });
-  registerToolRoutes(app, { agentMap });
+  registerToolRoutes(app, { agentMap, runLifecycle });
   registerSandboxRoutes(app, sandboxRegistry);
   const closeSandboxViews = registerSandboxViewRoutes(app, sandboxRegistry);
   registerObservabilityRoutes(app, observabilityHub);
   registerEvalRoutes(app, {
     evals: options.evals,
     evalMap,
+    runLifecycle,
   });
   registerGraphRoutes(app, options.graphs);
   const knowledgeOptions: Parameters<typeof registerKnowledgeRoutes>[1] = { agents };

@@ -302,15 +302,17 @@ async function executePipelineRun(
     if (body.metadata !== undefined) successRecord.metadata = body.metadata;
 
     await savePipelineRun(props.runStore, successRecord);
-    await appendPipelineLog(
-      props.logStore,
-      pipelineRunCompletedLog({
-        pipelineId: pipeline.id,
-        runId,
-        durationMs: endedAt - startedAt,
-        output: jsonOutput,
-      }),
-    );
+    try {
+      await appendPipelineLog(
+        props.logStore,
+        pipelineRunCompletedLog({
+          pipelineId: pipeline.id,
+          runId,
+          durationMs: endedAt - startedAt,
+          output: jsonOutput,
+        }),
+      );
+    } catch {}
     const response: StudioPipelineRunResponse = {
       runId,
       pipelineId: pipeline.id,
@@ -332,11 +334,15 @@ async function executePipelineRun(
 
     if (body.metadata !== undefined) errorRecord.metadata = body.metadata;
 
-    await savePipelineRun(props.runStore, errorRecord);
-    await appendPipelineLog(
-      props.logStore,
-      pipelineRunFailedLog(pipeline.id, runId, error, startedAt),
-    );
+    try {
+      await savePipelineRun(props.runStore, errorRecord);
+    } catch {}
+    try {
+      await appendPipelineLog(
+        props.logStore,
+        pipelineRunFailedLog(pipeline.id, runId, error, startedAt),
+      );
+    } catch {}
     return errorResponse(c, 500, "internal_error", "Pipeline run failed", serializeError(error));
   } finally {
     lease.finish();
@@ -367,7 +373,51 @@ function streamPipelineRun(
     onFinish: () => void;
   },
 ): Response {
-  return streamStudioJsonl(pipelineRunEvents(props));
+  const streamAbort = new AbortController();
+  const combinedAbortSignal =
+    props.abortSignal !== undefined
+      ? AbortSignal.any([props.abortSignal, streamAbort.signal])
+      : streamAbort.signal;
+  const inner = pipelineRunEvents({ ...props, abortSignal: combinedAbortSignal });
+  const iterator = inner[Symbol.asyncIterator]();
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+
+    finished = true;
+    props.onFinish();
+  };
+
+  const tracked: AsyncIterable<AgentRunStreamEvent> = {
+    [Symbol.asyncIterator](): AsyncIterator<AgentRunStreamEvent> {
+      return {
+        async next(): Promise<IteratorResult<AgentRunStreamEvent>> {
+          try {
+            const result = await iterator.next();
+
+            if (result.done === true) {
+              finish();
+            }
+
+            return result;
+          } catch (error) {
+            finish();
+            throw error;
+          }
+        },
+        async return(): Promise<IteratorResult<AgentRunStreamEvent>> {
+          streamAbort.abort(new Error("Pipeline stream cancelled in Anvia Studio."));
+          try {
+            return (await iterator.return?.()) ?? { done: true, value: undefined };
+          } finally {
+            finish();
+          }
+        },
+      };
+    },
+  };
+
+  return streamStudioJsonl(tracked);
 }
 
 async function* pipelineRunEvents(props: {
@@ -382,97 +432,105 @@ async function* pipelineRunEvents(props: {
   abortSignal?: AbortSignal;
   onFinish: () => void;
 }): AsyncIterable<AgentRunStreamEvent> {
-  yield* emitPipelineLog(props.logStore, pipelineRunStartedLog(props.pipeline, props.runId));
+  let run: Promise<void> | undefined;
 
-  const events = new AsyncEventQueue<AgentRunStreamEvent>();
-  const run = props.pipeline.pipeline
-    .run({
-      input: props.input,
-      runId: props.runId,
-      metadata: props.metadata,
-      abortSignal: props.abortSignal,
-      observer: {
-        async onEvent(event: PipelineRunEvent) {
+  try {
+    yield* emitPipelineLog(props.logStore, pipelineRunStartedLog(props.pipeline, props.runId));
+
+    const events = new AsyncEventQueue<AgentRunStreamEvent>();
+    run = props.pipeline.pipeline
+      .run({
+        input: props.input,
+        runId: props.runId,
+        metadata: props.metadata,
+        abortSignal: props.abortSignal,
+        observer: {
+          async onEvent(event: PipelineRunEvent) {
+            const log = await appendPipelineLog(
+              props.logStore,
+              pipelineStageLog(event, props.pipeline.id),
+            );
+
+            if (log !== undefined) {
+              events.push({ type: "pipeline_log", log });
+            }
+          },
+        },
+        failOnObserverError: true,
+      })
+      .then(async ({ output }) => {
+        const jsonOutput = toJsonValue(output);
+        const endedAt = Date.now();
+        const successRecord: StudioPipelineRunSaveInput = {
+          runId: props.runId,
+          pipelineId: props.pipeline.id,
+          status: "success",
+          input: props.input,
+          output: jsonOutput,
+          startedAt: props.startedAtIso,
+          endedAt: new Date(endedAt).toISOString(),
+          durationMs: endedAt - props.startedAt,
+        };
+
+        if (props.metadata !== undefined) successRecord.metadata = props.metadata;
+
+        await savePipelineRun(props.runStore, successRecord);
+        try {
           const log = await appendPipelineLog(
             props.logStore,
-            pipelineStageLog(event, props.pipeline.id),
+            pipelineRunCompletedLog({
+              pipelineId: props.pipeline.id,
+              runId: props.runId,
+              durationMs: endedAt - props.startedAt,
+              output: jsonOutput,
+            }),
           );
 
           if (log !== undefined) {
             events.push({ type: "pipeline_log", log });
           }
-        },
-      },
-      failOnObserverError: true,
-    })
-    .then(async ({ output }) => {
-      const jsonOutput = toJsonValue(output);
-      const endedAt = Date.now();
-      const successRecord: StudioPipelineRunSaveInput = {
-        runId: props.runId,
-        pipelineId: props.pipeline.id,
-        status: "success",
-        input: props.input,
-        output: jsonOutput,
-        startedAt: props.startedAtIso,
-        endedAt: new Date(endedAt).toISOString(),
-        durationMs: endedAt - props.startedAt,
-      };
+        } catch {}
 
-      if (props.metadata !== undefined) successRecord.metadata = props.metadata;
-
-      await savePipelineRun(props.runStore, successRecord);
-      const log = await appendPipelineLog(
-        props.logStore,
-        pipelineRunCompletedLog({
-          pipelineId: props.pipeline.id,
+        events.push({
+          type: "pipeline_final",
           runId: props.runId,
-          durationMs: endedAt - props.startedAt,
+          pipelineId: props.pipeline.id,
           output: jsonOutput,
-        }),
-      );
+        });
+      })
+      .catch(async (error) => {
+        const endedAt = Date.now();
+        const errorRecord: StudioPipelineRunSaveInput = {
+          runId: props.runId,
+          pipelineId: props.pipeline.id,
+          status: "error",
+          input: props.input,
+          error: serializeError(error),
+          startedAt: props.startedAtIso,
+          endedAt: new Date(endedAt).toISOString(),
+          durationMs: endedAt - props.startedAt,
+        };
 
-      if (log !== undefined) {
-        events.push({ type: "pipeline_log", log });
-      }
+        if (props.metadata !== undefined) errorRecord.metadata = props.metadata;
 
-      events.push({
-        type: "pipeline_final",
-        runId: props.runId,
-        pipelineId: props.pipeline.id,
-        output: jsonOutput,
-      });
-    })
-    .catch(async (error) => {
-      const endedAt = Date.now();
-      const errorRecord: StudioPipelineRunSaveInput = {
-        runId: props.runId,
-        pipelineId: props.pipeline.id,
-        status: "error",
-        input: props.input,
-        error: serializeError(error),
-        startedAt: props.startedAtIso,
-        endedAt: new Date(endedAt).toISOString(),
-        durationMs: endedAt - props.startedAt,
-      };
+        try {
+          await savePipelineRun(props.runStore, errorRecord);
+        } catch {}
+        try {
+          const log = await appendPipelineLog(
+            props.logStore,
+            pipelineRunFailedLog(props.pipeline.id, props.runId, error, props.startedAt),
+          );
 
-      if (props.metadata !== undefined) errorRecord.metadata = props.metadata;
+          if (log !== undefined) {
+            events.push({ type: "pipeline_log", log });
+          }
+        } catch {}
 
-      await savePipelineRun(props.runStore, errorRecord);
-      const log = await appendPipelineLog(
-        props.logStore,
-        pipelineRunFailedLog(props.pipeline.id, props.runId, error, props.startedAt),
-      );
+        events.push({ type: "error", error: serializeError(error), usage: Usage.empty() });
+      })
+      .finally(() => events.close());
 
-      if (log !== undefined) {
-        events.push({ type: "pipeline_log", log });
-      }
-
-      events.push({ type: "error", error: serializeError(error), usage: Usage.empty() });
-    })
-    .finally(() => events.close());
-
-  try {
     while (true) {
       const next = await events.next();
 
@@ -483,10 +541,8 @@ async function* pipelineRunEvents(props: {
       yield next.value;
     }
   } finally {
-    try {
+    if (run !== undefined) {
       await run;
-    } finally {
-      props.onFinish();
     }
   }
 }

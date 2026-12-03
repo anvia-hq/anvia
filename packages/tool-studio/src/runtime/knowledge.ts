@@ -189,8 +189,12 @@ async function inspectableCount(
     return undefined;
   }
 
-  const page = await inspect({ limit: 1, filter });
-  return page.totalCount;
+  try {
+    const page = await inspect({ limit: 1, filter });
+    return page.totalCount;
+  } catch {
+    return undefined;
+  }
 }
 
 async function knowledgeItemsPage(
@@ -443,8 +447,14 @@ function dynamicSourceIndex(
     return undefined;
   }
 
-  const index = Number(sourceId.slice(prefix.length));
-  return Number.isInteger(index) && index >= 0 ? index : undefined;
+  const suffix = sourceId.slice(prefix.length);
+
+  if (!/^(?:0|[1-9]\d*)$/.test(suffix)) {
+    return undefined;
+  }
+
+  const index = Number(suffix);
+  return Number.isSafeInteger(index) ? index : undefined;
 }
 
 async function recentKnowledgeEvidence(

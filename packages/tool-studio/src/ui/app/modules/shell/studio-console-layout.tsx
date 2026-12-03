@@ -70,7 +70,7 @@ export function StudioConsoleLayout() {
     <div className="flex h-[100dvh] min-h-0 overflow-hidden bg-[var(--ops-bg)] text-foreground">
       <StudioSidebar {...navigation} />
 
-      <div className="flex min-h-0 min-w-0 flex-1 p-2 lg:pl-0">
+      <div className="flex min-h-0 min-w-0 flex-1 p-3 lg:p-4 lg:pl-1">
         <main className="grid h-full min-h-0 w-full min-w-0 grid-cols-1 grid-rows-[48px_minmax(0,1fr)] overflow-hidden rounded-xl border border-border/70 bg-background">
           <StudioHeader
             activePage={studio.activePage}

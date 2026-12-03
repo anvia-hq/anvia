@@ -3,7 +3,10 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TranscriptItem } from "../src/ui/app/modules/playground/transcript-item";
+import {
+  ResponseMetricsTooltip,
+  TranscriptItem,
+} from "../src/ui/app/modules/playground/transcript-item";
 
 describe("TranscriptItem response actions", () => {
   let container: HTMLDivElement;
@@ -65,16 +68,45 @@ describe("TranscriptItem response actions", () => {
     expect(html).toContain('aria-label="Copy response"');
     expect(html).toContain('aria-label="Response metrics"');
     expect(html).toContain('aria-label="Open trace trace_1"');
-    expect(html).toContain("Cost");
-    expect(html).toContain("Unavailable");
-    expect(html).toContain("30 tokens");
-    expect(html).toContain("1,200 tokens");
-    expect(html).toContain("MCP tools");
     expect(html).toContain("Finished - 1s");
     expect(html.indexOf("Answer")).toBeLessThan(html.indexOf("Copy response"));
     expect(html.indexOf("Copy response")).toBeLessThan(html.indexOf("Response metrics"));
     expect(html.indexOf("Response metrics")).toBeLessThan(html.indexOf("Open trace trace_1"));
     expect(html.indexOf("Open trace trace_1")).toBeLessThan(html.indexOf("Finished - 1s"));
+  });
+
+  it("renders usage, cache and context details in the metrics popover content", () => {
+    const html = render(
+      <ResponseMetricsTooltip
+        metrics={{
+          durationMs: 2_000,
+          usage: {
+            inputTokens: 100,
+            outputTokens: 20,
+            totalTokens: 120,
+            cachedInputTokens: 60,
+            cacheCreationInputTokens: 10,
+          },
+          context: {
+            segments: [
+              { id: "instructions", label: "System prompt", tokens: 900, items: 1 },
+              { id: "mcpTools", label: "MCP tools", tokens: 300, items: 4 },
+            ],
+            totalTokens: 1_200,
+            reportedInputTokens: 1_200,
+          },
+        }}
+      />,
+    );
+
+    expect(html).toContain("120 tokens");
+    expect(html).toContain("Unavailable");
+    expect(html).toContain("Uncached input");
+    expect(html).toContain("Cache hit rate");
+    expect(html).toContain("60.0%");
+    expect(html).toContain("10 tok/s");
+    expect(html).toContain("1,200 tokens");
+    expect(html).toContain("MCP tools");
   });
 
   it.each([
@@ -174,6 +206,10 @@ describe("TranscriptItem response actions", () => {
     expect(html).toContain('aria-label="Expand search_docs tool call"');
     expect(html).toContain("search_docs");
     expect(html).toContain('data-entry-kind="tool"');
+    expect(html).toContain("query");
+    expect(html).toContain("typography");
+    expect(html).not.toContain("&quot;typography");
+    expect(html).not.toContain("\\");
 
     const toggle = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Expand search_docs tool call"]',

@@ -1,3 +1,4 @@
+import * as HoverCard from "@radix-ui/react-hover-card";
 import { CaretDown, ChartBar, Check, Copy, Lightning, Path } from "@phosphor-icons/react";
 import { memo, useEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge";
@@ -6,17 +7,59 @@ import { StudioIcon } from "../../components/ui/icon";
 import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
 import { approvalLabel } from "../shared/format";
+import { isRecord } from "../shared/object";
 import { MarkdownText, ToolPayload } from "../shared/renderers";
 import type { ToolApproval, ToolMessage, ToolQuestion, TranscriptEntry } from "../shared/types";
 import { ContextBreakdownSummary } from "../shared/context-breakdown";
-import type { AssistantResponseMetrics, ResponseUsageMetrics } from "./response-metrics";
+import type { AssistantResponseMetrics } from "./response-metrics";
+import { AssistantAvatar } from "./assistant-turn";
 import { WorkingDuration } from "./working-duration";
+
+function useCopyText(text: string) {
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== undefined) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  async function copy() {
+    if (typeof navigator === "undefined" || navigator.clipboard === undefined) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+
+      if (copyTimerRef.current !== undefined) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = undefined;
+        setCopied(false);
+      }, 1200);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return { copied, copy };
+}
 
 export const TranscriptItem = memo(function TranscriptItem(props: {
   entry: TranscriptEntry;
   displayText?: string | undefined;
   live?: boolean | undefined;
   isFinalResponse?: boolean | undefined;
+  /** Render inside an AssistantTurn, which supplies the avatar and duration header. */
+  grouped?: boolean | undefined;
   metrics?: AssistantResponseMetrics | undefined;
   decidingApprovals: Set<string>;
   answeringQuestions: Set<string>;
@@ -68,139 +111,179 @@ export const TranscriptItem = memo(function TranscriptItem(props: {
     !isPending &&
     props.entry.text.trim().length > 0;
   const persistedDurationMs = props.entry.durationMs ?? props.metrics?.durationMs;
-  const showAssistantFooter =
+  const showDuration =
     props.isFinalResponse === true &&
     !props.live &&
-    (showAssistantActions || persistedDurationMs !== undefined);
+    props.entry.role === "assistant" &&
+    !isPending &&
+    persistedDurationMs !== undefined;
 
   if (props.entry.role === "user") {
     return (
-      <article
-        className="grid w-fit max-w-[min(64ch,82%)] justify-items-end justify-self-end self-start text-foreground"
+      <UserTranscriptMessage
+        entryId={props.entry.entryId}
+        text={props.entry.text}
+        attachments={props.entry.attachments}
+      />
+    );
+  }
+
+  if (props.grouped === true) {
+    return (
+      <div
+        className={cn(
+          "min-w-0",
+          hasTable ? "w-full" : "max-w-[min(82ch,100%)]",
+          isError && "text-destructive",
+        )}
         data-entry-id={String(props.entry.entryId)}
         data-entry-kind="message"
       >
-        {props.entry.text.trim().length === 0 ? null : (
-          <div className="rounded-lg bg-muted px-4 py-2.5">
-            <MarkdownText size="base" text={props.entry.text} />
-          </div>
+        {isPending ? <AssistantLoadingIndicator /> : null}
+        {displayText.trim().length === 0 ? null : (
+          <MarkdownText live={props.live} size="base" text={displayText} />
         )}
-        {props.entry.attachments !== undefined ? (
-          <MessageAttachments attachments={props.entry.attachments} />
+        {showAssistantActions || showDuration ? (
+          <AssistantResponseFooter
+            durationMs={persistedDurationMs}
+            metrics={props.metrics}
+            showActions={showAssistantActions}
+            showDuration={showDuration}
+            text={props.entry.text}
+            traceId={traceId}
+            onOpenTrace={props.onOpenTrace}
+          />
         ) : null}
-      </article>
+      </div>
     );
   }
 
   return (
     <article
       className={cn(
-        "self-start",
-        hasTable ? "w-full max-w-full" : "max-w-[min(82ch,100%)]",
-        props.entry.role === "assistant" &&
-          cn("justify-self-start text-foreground", isError && "text-destructive"),
+        "flex items-start gap-3 justify-self-start self-start text-foreground",
+        hasTable ? "w-full max-w-full" : "w-full max-w-[min(82ch,100%)]",
+        isError && "text-destructive",
       )}
       data-entry-id={String(props.entry.entryId)}
       data-entry-kind="message"
     >
-      {isPending ? <AssistantLoadingIndicator /> : null}
-      {displayText.trim().length === 0 ? null : (
-        <MarkdownText live={props.live} size="base" text={displayText} />
-      )}
-      {showAssistantFooter ? (
-        <AssistantResponseFooter
-          metrics={props.metrics}
-          showActions={showAssistantActions}
-          text={props.entry.text}
-          traceId={traceId}
-          durationMs={persistedDurationMs}
-          onOpenTrace={props.onOpenTrace}
-        />
-      ) : null}
+      <AssistantAvatar />
+      <div className="min-w-0 flex-1">
+        {isPending ? <AssistantLoadingIndicator /> : null}
+        {displayText.trim().length === 0 ? null : (
+          <MarkdownText live={props.live} size="base" text={displayText} />
+        )}
+        {showAssistantActions || showDuration ? (
+          <AssistantResponseFooter
+            durationMs={persistedDurationMs}
+            metrics={props.metrics}
+            showActions={showAssistantActions}
+            showDuration={showDuration}
+            text={props.entry.text}
+            traceId={traceId}
+            onOpenTrace={props.onOpenTrace}
+          />
+        ) : null}
+      </div>
     </article>
   );
 });
+
+function UserTranscriptMessage(props: {
+  entryId: number;
+  text: string;
+  attachments?:
+    | (TranscriptEntry extends infer T
+        ? T extends { kind: "message"; attachments?: infer A }
+          ? A
+          : never
+        : never)
+    | undefined;
+}) {
+  const hasText = props.text.trim().length > 0;
+
+  return (
+    <article
+      className="flex w-full max-w-[min(82ch,100%)] items-start gap-3 justify-self-start self-start text-foreground"
+      data-entry-id={String(props.entryId)}
+      data-entry-kind="message"
+    >
+      <div
+        aria-hidden="true"
+        className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-accent text-xs font-semibold text-foreground"
+      >
+        U
+      </div>
+      <div className="min-w-0 flex-1">
+        {hasText ? (
+          <div className="pt-0.5">
+            <MarkdownText size="base" text={props.text} />
+          </div>
+        ) : null}
+        {props.attachments !== undefined ? (
+          <MessageAttachments attachments={props.attachments} />
+        ) : null}
+      </div>
+    </article>
+  );
+}
 
 function AssistantResponseFooter(props: {
   durationMs?: number | undefined;
   metrics?: AssistantResponseMetrics | undefined;
   showActions: boolean;
+  showDuration: boolean;
   text: string;
   traceId?: string | undefined;
   onOpenTrace: (traceId: string) => void;
 }) {
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<number | undefined>(undefined);
+  const { copied, copy } = useCopyText(props.text);
   const traceId = props.traceId;
 
-  useEffect(
-    () => () => {
-      if (copyTimerRef.current !== undefined) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  async function copyResponse() {
-    if (typeof navigator === "undefined" || navigator.clipboard === undefined) {
-      return;
-    }
-
-    try {
-      await navigator.clipboard.writeText(props.text);
-      setCopied(true);
-
-      if (copyTimerRef.current !== undefined) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = undefined;
-        setCopied(false);
-      }, 1200);
-    } catch {
-      setCopied(false);
-    }
-  }
-
   return (
-    <div className="mt-3 flex min-w-0 items-center gap-1.5">
+    <div className="mt-2.5 flex min-w-0 items-center gap-1">
       {props.showActions ? (
         <Button
           aria-label={copied ? "Response copied" : "Copy response"}
-          className="h-8 min-h-8 w-8 rounded-lg border border-hair bg-muted p-0 text-muted-foreground shadow-none hover:border-foreground hover:bg-transparent hover:text-foreground"
+          className="h-7 min-h-7 w-7 rounded-md p-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
           title={copied ? "Copied" : "Copy response"}
           type="button"
           variant="ghost"
-          onClick={() => void copyResponse()}
+          onClick={() => void copy()}
         >
           <StudioIcon icon={copied ? Check : Copy} aria-hidden="true" />
         </Button>
       ) : null}
       {props.showActions ? (
-        <div className="group relative">
-          <Button
-            aria-label="Response metrics"
-            className="h-8 min-h-8 w-8 rounded-lg border border-hair bg-muted p-0 text-muted-foreground shadow-none hover:border-foreground hover:bg-transparent hover:text-foreground"
-            title={metricsTitle(props.metrics)}
-            type="button"
-            variant="ghost"
-          >
-            <StudioIcon icon={ChartBar} aria-hidden="true" />
-          </Button>
-          <div
-            className="pointer-events-none absolute left-0 top-full z-30 mt-2 hidden w-64 rounded-lg border border-hair bg-popover p-3 text-popover-foreground shadow-md group-focus-within:grid group-hover:grid"
-            role="tooltip"
-          >
-            <ResponseMetricsTooltip metrics={props.metrics} />
-          </div>
-        </div>
+        <HoverCard.Root openDelay={80} closeDelay={120}>
+          <HoverCard.Trigger asChild>
+            <Button
+              aria-label="Response metrics"
+              className="h-7 min-h-7 w-7 rounded-md p-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+              type="button"
+              variant="ghost"
+            >
+              <StudioIcon icon={ChartBar} aria-hidden="true" />
+            </Button>
+          </HoverCard.Trigger>
+          <HoverCard.Portal>
+            <HoverCard.Content
+              align="start"
+              className="z-50 max-h-[var(--radix-hover-card-content-available-height)] w-80 overflow-y-auto rounded-xl border border-hair bg-popover p-4 text-popover-foreground shadow-lg outline-none"
+              collisionPadding={12}
+              side="bottom"
+              sideOffset={8}
+            >
+              <ResponseMetricsTooltip metrics={props.metrics} />
+            </HoverCard.Content>
+          </HoverCard.Portal>
+        </HoverCard.Root>
       ) : null}
       {!props.showActions || traceId === undefined ? null : (
         <Button
           aria-label={`Open trace ${traceId}`}
-          className="h-8 min-h-8 w-8 rounded-lg border border-hair bg-muted p-0 text-muted-foreground shadow-none hover:border-foreground hover:bg-transparent hover:text-foreground"
+          className="h-7 min-h-7 w-7 rounded-md p-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
           title={`Open trace ${traceId}`}
           type="button"
           variant="ghost"
@@ -209,27 +292,87 @@ function AssistantResponseFooter(props: {
           <StudioIcon icon={Path} aria-hidden="true" />
         </Button>
       )}
-      <WorkingDuration
-        className={props.showActions ? "ml-1.5" : undefined}
-        durationMs={props.durationMs}
-      />
+      {props.showDuration && props.durationMs !== undefined ? (
+        <WorkingDuration
+          className={props.showActions ? "ml-2" : undefined}
+          durationMs={props.durationMs}
+        />
+      ) : null}
     </div>
   );
 }
 
-function ResponseMetricsTooltip(props: { metrics?: AssistantResponseMetrics | undefined }) {
-  const rows = responseMetricRows(props.metrics);
+type UsageSegment = { label: string; tokens: number; color: string };
+
+export function ResponseMetricsTooltip(props: { metrics?: AssistantResponseMetrics | undefined }) {
+  const usage = props.metrics?.usage;
+  const duration = props.metrics?.durationMs;
+  const hasUsage = usage?.totalTokens !== undefined;
+  const input = usage?.inputTokens;
+  const output = usage?.outputTokens;
+  const cacheRead = usage?.cachedInputTokens;
+  const cacheWrite = usage?.cacheCreationInputTokens;
+  const hasCache = cacheRead !== undefined || cacheWrite !== undefined;
+  const stats: Array<{ label: string; value: string }> = [{ label: "Cost", value: "Unavailable" }];
+
+  if (duration !== undefined) {
+    stats.push({ label: "Duration", value: formatResponseDuration(duration) });
+  }
+
+  if (input !== undefined && input > 0 && cacheRead !== undefined) {
+    stats.push({ label: "Cache hit rate", value: `${((cacheRead / input) * 100).toFixed(1)}%` });
+  }
+
+  if (output !== undefined && output > 0 && duration !== undefined && duration > 0) {
+    stats.push({
+      label: "Output speed",
+      value: `${formatMetricNumber(Math.round(output / (duration / 1000)))} tok/s`,
+    });
+  }
+
+  const segments: UsageSegment[] = [];
+
+  if (input !== undefined) {
+    segments.push({
+      label: "Uncached input",
+      tokens: Math.max(0, input - (cacheRead ?? 0) - (cacheWrite ?? 0)),
+      color: "bg-chart-1",
+    });
+  }
+
+  if (cacheRead !== undefined) {
+    segments.push({ label: "Cache read", tokens: cacheRead, color: "bg-chart-3" });
+  }
+
+  if (cacheWrite !== undefined) {
+    segments.push({ label: "Cache write", tokens: cacheWrite, color: "bg-chart-4" });
+  }
+
+  if (output !== undefined) {
+    segments.push({ label: "Output", tokens: output, color: "bg-chart-2" });
+  }
+
   return (
-    <div className="grid min-w-0 gap-2 text-xs leading-5">
+    <div className="grid min-w-0 gap-5 text-xs leading-5">
       <div className="font-semibold text-foreground">Response metrics</div>
-      <div className="grid min-w-0 gap-1">
-        <MetricRow label="Cost" value="Unavailable" />
-        {rows.length === 0 ? (
-          <div className="text-muted-foreground">No usage metrics yet</div>
-        ) : (
-          rows.map((row) => <MetricRow label={row.label} value={row.value} key={row.label} />)
-        )}
-      </div>
+      {hasUsage ? (
+        <UsageBreakdown
+          hasCache={hasCache}
+          input={input}
+          segments={segments}
+          total={usage?.totalTokens ?? 0}
+        />
+      ) : (
+        <div className="text-muted-foreground">No usage metrics yet</div>
+      )}
+      <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3">
+        {stats.map((stat) => (
+          <div className="grid gap-0.5" key={stat.label}>
+            <dt className="text-muted-foreground">{stat.label}</dt>
+            <dd className="m-0 text-sm font-medium tabular-nums text-foreground">{stat.value}</dd>
+          </div>
+        ))}
+      </dl>
       {props.metrics?.context === undefined ? null : (
         <ContextBreakdownSummary view={props.metrics.context} />
       )}
@@ -237,71 +380,71 @@ function ResponseMetricsTooltip(props: { metrics?: AssistantResponseMetrics | un
   );
 }
 
-function MetricRow(props: { label: string; value: string }) {
+function UsageBreakdown(props: {
+  hasCache: boolean;
+  input?: number | undefined;
+  segments: UsageSegment[];
+  total: number;
+}) {
+  const sum = props.segments.reduce((acc, segment) => acc + segment.tokens, 0);
+  const visible = props.hasCache
+    ? props.segments
+    : props.segments.filter((segment) => segment.label !== "Uncached input");
+
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3">
-      <span className="text-muted-foreground">{props.label}</span>
-      <span className="shrink-0 font-medium tabular-nums text-foreground">{props.value}</span>
+    <div className="grid gap-3">
+      <div className="grid gap-0.5">
+        <span className="text-muted-foreground">Total</span>
+        <span className="text-2xl font-semibold leading-8 tracking-tight tabular-nums text-foreground">
+          {formatMetricNumber(props.total)} tokens
+        </span>
+      </div>
+      {sum > 0 ? (
+        <div
+          className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full"
+          role="img"
+          aria-label="Token usage breakdown"
+        >
+          {props.segments
+            .filter((segment) => segment.tokens > 0)
+            .map((segment) => (
+              <span
+                className={`h-full rounded-full ${segment.color}`}
+                key={segment.label}
+                style={{ width: `${(segment.tokens / sum) * 100}%` }}
+                title={`${segment.label}: ${formatMetricNumber(segment.tokens)}`}
+              />
+            ))}
+        </div>
+      ) : null}
+      <ul className="m-0 grid list-none gap-1.5 p-0">
+        {props.input === undefined ? null : (
+          <li className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="size-1.5 shrink-0 rounded-full border border-muted-foreground/60"
+            />
+            <span className="text-muted-foreground">Input</span>
+            <span className="ml-auto tabular-nums text-foreground">
+              {formatMetricNumber(props.input)}
+            </span>
+          </li>
+        )}
+        {visible.map((segment) => (
+          <li className="flex items-center gap-2" key={segment.label}>
+            <span
+              aria-hidden="true"
+              className={`size-1.5 shrink-0 rounded-full ${segment.color}`}
+            />
+            <span className="text-muted-foreground">{segment.label}</span>
+            <span className="ml-auto tabular-nums text-foreground">
+              {formatMetricNumber(segment.tokens)}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
-}
-
-function responseMetricRows(metrics: AssistantResponseMetrics | undefined): Array<{
-  label: string;
-  value: string;
-}> {
-  const rows: Array<{ label: string; value: string }> = [];
-  const usage = metrics?.usage;
-
-  if (usage?.totalTokens !== undefined) {
-    rows.push({ label: "Total", value: `${formatMetricNumber(usage.totalTokens)} tokens` });
-  }
-
-  if (usage?.inputTokens !== undefined) {
-    rows.push({ label: "Input", value: formatMetricNumber(usage.inputTokens) });
-  }
-
-  if (usage?.outputTokens !== undefined) {
-    rows.push({ label: "Output", value: formatMetricNumber(usage.outputTokens) });
-  }
-
-  pushOptionalUsageRow(rows, "Cached", usage, "cachedInputTokens");
-  pushOptionalUsageRow(rows, "Cache create", usage, "cacheCreationInputTokens");
-
-  if (metrics?.durationMs !== undefined) {
-    rows.push({ label: "Duration", value: formatResponseDuration(metrics.durationMs) });
-  }
-
-  return rows;
-}
-
-function pushOptionalUsageRow(
-  rows: Array<{ label: string; value: string }>,
-  label: string,
-  usage: ResponseUsageMetrics | undefined,
-  key: keyof ResponseUsageMetrics,
-) {
-  const value = usage?.[key];
-
-  if (value !== undefined && value > 0) {
-    rows.push({ label, value: formatMetricNumber(value) });
-  }
-}
-
-function metricsTitle(metrics: AssistantResponseMetrics | undefined): string {
-  const rows = responseMetricRows(metrics);
-  const context =
-    metrics?.context === undefined
-      ? undefined
-      : `Context: ${metrics.context.totalTokens.toLocaleString()} tokens`;
-
-  if (rows.length === 0 && context === undefined) {
-    return "Cost unavailable. No usage metrics yet.";
-  }
-
-  return ["Cost unavailable", ...rows.map((row) => `${row.label}: ${row.value}`), context]
-    .filter((part): part is string => part !== undefined)
-    .join(". ");
 }
 
 function formatMetricNumber(value: number): string {
@@ -426,6 +569,7 @@ function ToolEntry(props: {
     childEvents.length > 0 ||
     approval !== undefined ||
     question !== undefined;
+  const argsPreview = toolArgsPreview(props.entry.args);
   const cancelledInteraction = approval?.status === "cancelled" || question?.status === "cancelled";
   const rejectedApproval = approval?.status === "rejected";
   const timedOutApproval = approval?.status === "timed_out";
@@ -453,26 +597,59 @@ function ToolEntry(props: {
       data-entry-id={String(props.entry.entryId)}
       data-entry-kind="tool"
     >
-      <div className="flex min-w-0 items-center gap-2 py-0.5">
+      <div className="flex min-w-0 items-center gap-2">
         <Button
           aria-expanded={hasPayload ? !collapsed : undefined}
           aria-label={`${collapsed ? "Expand" : "Collapse"} ${props.entry.toolName} tool call`}
-          className="h-auto min-h-9 min-w-0 flex-1 justify-start gap-2.5 rounded-lg border-0 bg-transparent px-1 py-0.5 text-left text-inherit shadow-none hover:bg-transparent hover:text-inherit"
+          className="-mx-2 h-8 min-h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg border-0 bg-transparent px-2 py-0 text-left text-inherit shadow-none hover:bg-muted/50 hover:text-inherit"
           type="button"
           variant="ghost"
           onClick={() => setCollapsed((current) => !current)}
         >
-          <span
-            className="grid size-6 shrink-0 place-items-center rounded-md border border-hair bg-muted text-muted-foreground"
+          <StudioIcon
+            icon={Lightning}
+            className="size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
             data-tool-icon="action"
-          >
-            <StudioIcon icon={Lightning} className="size-2.5" weight="fill" aria-hidden="true" />
-          </span>
-          <strong className="min-w-0 truncate font-mono text-sm font-medium text-foreground">
+          />
+          <strong className="shrink-0 font-mono text-sm font-medium text-foreground">
             {props.entry.toolName}
           </strong>
+          {collapsed && argsPreview.length > 0 ? (
+            <span className="flex min-w-0 items-center gap-3 overflow-hidden text-sm font-normal">
+              {argsPreview.map((arg, index) => (
+                <span
+                  className="flex min-w-0 shrink items-baseline gap-1.5"
+                  key={`${arg.key ?? "value"}-${index}`}
+                >
+                  {arg.key === undefined ? null : (
+                    <span className="shrink-0 text-muted-foreground">{arg.key}</span>
+                  )}
+                  <span
+                    className={cn(
+                      "min-w-0 truncate",
+                      arg.key === undefined ? "text-muted-foreground" : "text-foreground",
+                    )}
+                  >
+                    {arg.value}
+                  </span>
+                </span>
+              ))}
+            </span>
+          ) : null}
+          {hasPayload ? (
+            <StudioIcon
+              icon={CaretDown}
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform",
+                collapsed && "-rotate-90",
+              )}
+              aria-hidden="true"
+            />
+          ) : null}
+          <span className="flex-1" />
           {status === undefined ? null : (
-            <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-sm font-normal text-muted-foreground">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-normal text-muted-foreground">
               <span
                 className={cn(
                   "size-1.5 rounded-full bg-dim",
@@ -485,15 +662,6 @@ function ToolEntry(props: {
               {status}
             </span>
           )}
-          {hasPayload ? (
-            <span className="grid size-6 shrink-0 place-items-center text-muted-foreground">
-              <StudioIcon
-                icon={CaretDown}
-                className={cn("size-4 transition-transform", collapsed && "-rotate-90")}
-                aria-hidden="true"
-              />
-            </span>
-          ) : null}
         </Button>
         {pendingApproval && approval !== undefined ? (
           <ToolApprovalActions
@@ -503,7 +671,7 @@ function ToolEntry(props: {
         ) : null}
       </div>
       {collapsed || !hasPayload ? null : (
-        <div className="ml-8 grid gap-3 py-2">
+        <div className="ml-6 grid gap-3 py-2">
           {approval === undefined ? null : <ToolApprovalPanel approval={approval} />}
           {question === undefined ? null : (
             <ToolQuestionPanel
@@ -525,10 +693,70 @@ function ToolEntry(props: {
   );
 }
 
+const ARGS_PREVIEW_MAX_PAIRS = 3;
+const ARGS_PREVIEW_MAX_VALUE = 32;
+
+type ArgPreview = { key?: string; value: string };
+
+/** Key/value preview of a tool call's input, for the collapsed row. */
+function toolArgsPreview(args: unknown): ArgPreview[] {
+  const value = parseJsonArgs(args);
+
+  if (value === undefined || value === null) {
+    return [];
+  }
+
+  if (!isRecord(value)) {
+    return [{ value: previewArgValue(value) }];
+  }
+
+  const entries = Object.entries(value);
+  const shown: ArgPreview[] = entries
+    .slice(0, ARGS_PREVIEW_MAX_PAIRS)
+    .map(([key, item]) => ({ key, value: previewArgValue(item) }));
+
+  if (entries.length > ARGS_PREVIEW_MAX_PAIRS) {
+    shown.push({ value: `+${entries.length - ARGS_PREVIEW_MAX_PAIRS} more` });
+  }
+
+  return shown;
+}
+
+/** Tool inputs often arrive as a serialized JSON string. */
+function parseJsonArgs(args: unknown): unknown {
+  if (typeof args !== "string") {
+    return args;
+  }
+
+  try {
+    return JSON.parse(args) as unknown;
+  } catch {
+    return args;
+  }
+}
+
+function previewArgValue(value: unknown): string {
+  if (typeof value === "string") {
+    return value.length > ARGS_PREVIEW_MAX_VALUE
+      ? `${value.slice(0, ARGS_PREVIEW_MAX_VALUE)}…`
+      : value;
+  }
+
+  if (Array.isArray(value)) {
+    return `${value.length} items`;
+  }
+
+  if (isRecord(value)) {
+    return "{…}";
+  }
+
+  return String(value);
+}
+
 function ChildAgentActivity(props: { events: NonNullable<ToolMessage["childEvents"]> }) {
   return (
     <div className="overflow-hidden rounded-none border border-hair bg-background">
-      <div className="bg-muted px-3 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+      <div className="bg-muted px-3 py-2 text-xs font-semibold uppercase tracking-label text-muted-foreground">
         Subagent activity
       </div>
       <div className="grid gap-3 p-3">
@@ -636,7 +864,7 @@ function ToolQuestionPanel(props: {
     if (pending) {
       return (
         <div className="flex min-w-0 items-center justify-between gap-3 rounded-none bg-muted px-3 py-2">
-          <div className="min-w-0 text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          <div className="min-w-0 text-xs font-semibold uppercase tracking-label text-muted-foreground">
             {answeredCount}/{total} answered
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -672,7 +900,7 @@ function ToolQuestionPanel(props: {
     if (total > 1) {
       return (
         <div className="flex min-w-0 items-center justify-between gap-3 rounded-none bg-muted px-3 py-2">
-          <div className="min-w-0 text-xs font-semibold uppercase tracking-[0.2em] text-foreground">
+          <div className="min-w-0 text-xs font-semibold uppercase tracking-label text-foreground">
             Answered
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -743,7 +971,7 @@ function QuestionPromptControl(props: {
     <section className="grid gap-4 rounded-none border border-hair bg-background p-4">
       <div className="flex min-w-0 items-start justify-between gap-4">
         <div className="grid min-w-0 gap-2">
-          <div className=" text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          <div className=" text-xs font-semibold uppercase tracking-label text-muted-foreground">
             Question {props.index + 1} of {props.total}
           </div>
           <h3 className="m-0 text-base font-semibold leading-7 text-foreground [overflow-wrap:anywhere]">
@@ -752,7 +980,7 @@ function QuestionPromptControl(props: {
         </div>
         <span
           className={cn(
-            "shrink-0 text-xs font-semibold uppercase tracking-[0.18em]",
+            "shrink-0 text-xs font-semibold uppercase tracking-label",
             state === "Answered" && "text-foreground",
             state === "Ready" && "text-foreground",
             state === "Waiting" && "text-muted-foreground",

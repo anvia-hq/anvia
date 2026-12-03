@@ -123,7 +123,7 @@ export function ContextBreakdown(props: { view: ContextBreakdownView }) {
     <section className="grid min-w-0 gap-3" aria-label="Context breakdown">
       <header className="flex min-w-0 items-center gap-3">
         <h3 className="m-0 text-sm font-semibold">Context</h3>
-        <span className="ml-auto font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+        <span className="ml-auto font-mono text-xs uppercase tracking-wide text-muted-foreground">
           {props.view.reportedInputTokens === undefined
             ? "Estimated split"
             : "Split of reported input"}
@@ -156,31 +156,36 @@ export function ContextBreakdown(props: { view: ContextBreakdownView }) {
   );
 }
 
-/** Compact breakdown for a metric card: bar plus the segments that cost the most. */
+/** Compact breakdown for a metric card: bar plus every segment, largest first. */
 export function ContextBreakdownSummary(props: { view: ContextBreakdownView }) {
   const total = props.view.totalTokens;
-  const leading = [...props.view.segments]
-    .sort((left, right) => right.tokens - left.tokens)
-    .slice(0, 3);
+  const segments = [...props.view.segments].sort((left, right) => right.tokens - left.tokens);
   return (
-    <div className="grid min-w-0 gap-1.5">
-      <div className="flex min-w-0 items-center justify-between gap-3">
+    <div className="grid min-w-0 gap-3">
+      <div className="grid gap-0.5">
         <span className="text-muted-foreground">Context</span>
-        <span className="shrink-0 font-medium tabular-nums">
+        <span className="text-sm font-medium tabular-nums">
           {formatContextTokens(total)} tokens
         </span>
       </div>
       <ContextBreakdownBar view={props.view} />
-      <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-        {leading.map((segment) => (
-          <span className="min-w-0" key={segment.id}>
-            <span className="text-muted-foreground">{segment.label}</span>{" "}
-            <span className="tabular-nums text-foreground">
+      <ul className="m-0 grid min-w-0 list-none gap-1.5 p-0">
+        {segments.map((segment) => (
+          <li className="flex min-w-0 items-center gap-2" key={segment.id}>
+            <span
+              aria-hidden="true"
+              className={cn("size-1.5 shrink-0 rounded-full", contextSegmentColor(segment.id))}
+            />
+            <span className="min-w-0 truncate text-muted-foreground">{segment.label}</span>
+            <span className="ml-auto shrink-0 tabular-nums text-foreground">
               {formatContextTokens(segment.tokens)}
             </span>
-          </span>
+            <span className="w-9 shrink-0 text-right tabular-nums text-muted-foreground">
+              {contextSegmentPercent(segment, total).toFixed(0)}%
+            </span>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }

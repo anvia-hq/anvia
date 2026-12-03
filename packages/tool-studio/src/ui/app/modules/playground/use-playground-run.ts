@@ -3,7 +3,7 @@ import { createHttpClientTransport } from "@anvia/client";
 import { EventStreamHttpError } from "@anvia/client/transport";
 import type { Message } from "@anvia/core/completion";
 import { useChat } from "@anvia/react";
-import { type RefObject, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import type { StudioConfig, StudioSessionLogEntry, StudioTraceSummary } from "../../../../types";
 import { agentRunErrorMessage, serializedStreamErrorText } from "../../app-errors";
 import {
@@ -93,7 +93,57 @@ export function usePlaygroundRun(props: {
   const playgroundRunTerminalRef = useRef(false);
   const playgroundWaitingRef = useRef(false);
   const playgroundRunStartedAtRef = useRef<number | undefined>(undefined);
-  const playgroundVisibleEventRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingPaintRef = useRef<Promise<void> | undefined>(undefined);
+  const runEpochRef = useRef(0);
+  const activeRunInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
+  const activeSessionMetaRef = useRef<{ sessionId: string; shouldCreateSession: boolean }>({
+    sessionId: "",
+    shouldCreateSession: false,
+  });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      runEpochRef.current += 1;
+    };
+  }, []);
+
+  const scheduleSinglePaint = useCallback(() => {
+    if (
+      pendingPaintRef.current !== undefined ||
+      playgroundRunStoppedRef.current ||
+      !mountedRef.current ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden")
+    ) {
+      return;
+    }
+
+    const paint = nextPaint().finally(() => {
+      if (pendingPaintRef.current === paint) {
+        pendingPaintRef.current = undefined;
+      }
+    });
+    pendingPaintRef.current = paint;
+  }, []);
+
+  const waitSinglePaintIfVisible = useCallback(async (epoch: number) => {
+    if (
+      playgroundRunStoppedRef.current ||
+      !mountedRef.current ||
+      runEpochRef.current !== epoch ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden")
+    ) {
+      return;
+    }
+
+    const paint = pendingPaintRef.current;
+
+    if (paint !== undefined) {
+      await paint;
+    }
+  }, []);
 
   const playgroundTransport = useMemo<ClientTransport<ClientStreamRequest>>(
     () => ({
@@ -146,7 +196,7 @@ export function usePlaygroundRun(props: {
       const visibleDelta = acceptStreamEvent(event);
 
       if (visibleDelta) {
-        playgroundVisibleEventRef.current = playgroundVisibleEventRef.current.then(nextPaint);
+        scheduleSinglePaint();
       }
     },
     onError(error) {
@@ -163,6 +213,44 @@ export function usePlaygroundRun(props: {
     },
   });
 
+  async function finalizeCompletedRun(epoch: number) {
+    if (
+      !mountedRef.current ||
+      runEpochRef.current !== epoch ||
+      playgroundRunErrorRef.current !== undefined
+    ) {
+      return;
+    }
+
+    const { sessionId, shouldCreateSession } = activeSessionMetaRef.current;
+    await sessions.loadAllSessions();
+
+    if (!mountedRef.current || runEpochRef.current !== epoch) {
+      return;
+    }
+
+    if (sessionId.length > 0) {
+      sessions.setSelectedSessionId(sessionId);
+      const [traceSummaries] = await Promise.all([
+        traces.loadSessionTraceSummaries(sessionId),
+        sessions.loadSessionLogs(sessionId),
+      ]);
+
+      if (!mountedRef.current || runEpochRef.current !== epoch) {
+        return;
+      }
+
+      onSessionTraceSummariesChange(traceSummaries);
+      transcript.setMessages((current) => enrichTranscriptWithTraceIds(current, traceSummaries));
+
+      if (shouldCreateSession) {
+        sessions.openSessionPath(sessionId);
+      }
+    }
+
+    onStatus(playgroundRunStoppedRef.current ? "Stopped" : "Connected");
+  }
+
   async function runPrompt(text: string) {
     const trimmed = text.trim();
     const promptAttachments = attachments;
@@ -171,6 +259,7 @@ export function usePlaygroundRun(props: {
     if (
       (trimmed.length === 0 && promptAttachments.length === 0) ||
       agentId.length === 0 ||
+      activeRunInFlightRef.current ||
       runState !== "idle" ||
       playgroundChat.status === "submitted" ||
       playgroundChat.status === "streaming"
@@ -178,9 +267,13 @@ export function usePlaygroundRun(props: {
       return;
     }
 
+    activeRunInFlightRef.current = true;
+    const epoch = runEpochRef.current + 1;
+    runEpochRef.current = epoch;
     playgroundRunStoppedRef.current = false;
     playgroundRunTerminalRef.current = false;
     playgroundWaitingRef.current = false;
+    pendingPaintRef.current = undefined;
     onRunStateChange("running");
     onBeforeRun();
     onActivePageChange("playground");
@@ -218,9 +311,14 @@ export function usePlaygroundRun(props: {
       const sessionId = shouldCreateSession
         ? (await sessions.createSession(titleFromText(trimmed), { updatePath: false })).id
         : sessions.selectedSessionId;
+
+      if (!mountedRef.current || runEpochRef.current !== epoch) {
+        return;
+      }
+
+      activeSessionMetaRef.current = { sessionId, shouldCreateSession };
       const history = sessionsEnabled ? undefined : toHistory(messages);
       playgroundRunErrorRef.current = undefined;
-      playgroundVisibleEventRef.current = Promise.resolve();
       const metadata: StudioAgentRunRequest["metadata"] = { source: "anvia-studio" };
 
       if (selectedModelRef.length > 0) metadata.studioModel = selectedModelRef;
@@ -249,35 +347,19 @@ export function usePlaygroundRun(props: {
         text: trimmed,
         attachments: uiAttachmentsForPrompt(promptAttachments),
       });
-      await playgroundVisibleEventRef.current;
+      await waitSinglePaintIfVisible(epoch);
 
-      if (playgroundWaitingRef.current) {
+      if (playgroundWaitingRef.current || runEpochRef.current !== epoch) {
         return;
       }
 
-      if (playgroundRunErrorRef.current === undefined) {
-        await sessions.loadAllSessions();
-
-        if (sessionId.length > 0) {
-          sessions.setSelectedSessionId(sessionId);
-          const [traceSummaries] = await Promise.all([
-            traces.loadSessionTraceSummaries(sessionId),
-            sessions.loadSessionLogs(sessionId),
-          ]);
-          onSessionTraceSummariesChange(traceSummaries);
-          transcript.setMessages((current) =>
-            enrichTranscriptWithTraceIds(current, traceSummaries),
-          );
-
-          if (shouldCreateSession) {
-            sessions.openSessionPath(sessionId);
-          }
-        }
-
-        onStatus(playgroundRunStoppedRef.current ? "Stopped" : "Connected");
-      }
+      await finalizeCompletedRun(epoch);
     } catch (runError) {
-      if (!playgroundRunStoppedRef.current && !playgroundRunTerminalRef.current) {
+      if (
+        runEpochRef.current === epoch &&
+        !playgroundRunStoppedRef.current &&
+        !playgroundRunTerminalRef.current
+      ) {
         playgroundRunTerminalRef.current = true;
         const message = errorMessage(runError);
         onError(message);
@@ -285,11 +367,15 @@ export function usePlaygroundRun(props: {
         completeWorkingRun();
       }
     } finally {
-      if (!playgroundWaitingRef.current) {
-        completeWorkingRun();
-        playgroundRunRequestRef.current = undefined;
-        playgroundChat.reset();
-        onRunStateChange("idle");
+      if (runEpochRef.current === epoch) {
+        activeRunInFlightRef.current = false;
+
+        if (!playgroundWaitingRef.current) {
+          completeWorkingRun();
+          playgroundRunRequestRef.current = undefined;
+          playgroundChat.reset();
+          onRunStateChange("idle");
+        }
       }
     }
   }
@@ -310,40 +396,95 @@ export function usePlaygroundRun(props: {
     onStatus("Stopping");
   }
 
-  function decideToolApproval(interactionId: string, approved: boolean) {
+  async function finishInteractionPhase(epoch: number) {
+    if (runEpochRef.current !== epoch || playgroundWaitingRef.current) {
+      return;
+    }
+
+    await waitSinglePaintIfVisible(epoch);
+
+    if (runEpochRef.current !== epoch || playgroundWaitingRef.current) {
+      return;
+    }
+
+    await finalizeCompletedRun(epoch);
+
+    if (runEpochRef.current !== epoch || playgroundWaitingRef.current) {
+      return;
+    }
+
+    completeWorkingRun();
+    playgroundRunRequestRef.current = undefined;
+    playgroundChat.reset();
+    onRunStateChange("idle");
+  }
+
+  const latestRef = useRef({
+    answerToolQuestionImpl: (
+      _interactionId: string,
+      _answers: Array<{ questionId: string; answer: string; choice?: string; custom?: boolean }>,
+    ) => {},
+    decideToolApprovalImpl: (_interactionId: string, _approved: boolean) => {},
+  });
+
+  latestRef.current.decideToolApprovalImpl = (interactionId: string, approved: boolean) => {
+    const epoch = runEpochRef.current + 1;
+    runEpochRef.current = epoch;
     onError("");
     playgroundWaitingRef.current = false;
+    playgroundRunStoppedRef.current = false;
     playgroundRunTerminalRef.current = false;
     playgroundRunErrorRef.current = undefined;
+    pendingPaintRef.current = undefined;
     const decision = playgroundChat.respondToInteraction({
       interactionId,
       response: { type: "tool-approval", approved },
     });
     void decision
-      .then(() => {
+      .then(async () => {
+        if (runEpochRef.current !== epoch || playgroundRunStoppedRef.current) {
+          if (runEpochRef.current === epoch && playgroundRunStoppedRef.current) {
+            completeWorkingRun();
+            playgroundRunRequestRef.current = undefined;
+            playgroundChat.reset();
+            onRunStateChange("idle");
+            onStatus("Stopped");
+          }
+
+          return;
+        }
+
         transcript.resolveToolApproval(interactionId, approved);
-        finishInteractionPhase();
+        await finishInteractionPhase(epoch);
       })
       .catch((decisionError) => {
+        if (runEpochRef.current !== epoch) {
+          return;
+        }
+
         onError(errorMessage(decisionError));
 
         if (
           isPermanentInteractionError(decisionError) ||
           isPermanentInteractionError(playgroundRunErrorRef.current)
         ) {
-          finishInteractionPhase();
+          void finishInteractionPhase(epoch);
         }
       });
-  }
+  };
 
-  function answerToolQuestion(
+  latestRef.current.answerToolQuestionImpl = (
     interactionId: string,
     answers: Array<{ questionId: string; answer: string; choice?: string; custom?: boolean }>,
-  ) {
+  ) => {
+    const epoch = runEpochRef.current + 1;
+    runEpochRef.current = epoch;
     onError("");
     playgroundWaitingRef.current = false;
+    playgroundRunStoppedRef.current = false;
     playgroundRunTerminalRef.current = false;
     playgroundRunErrorRef.current = undefined;
+    pendingPaintRef.current = undefined;
     void playgroundChat
       .respondToInteraction({
         interactionId,
@@ -355,30 +496,51 @@ export function usePlaygroundRun(props: {
           })),
         },
       })
-      .then(() => {
+      .then(async () => {
+        if (runEpochRef.current !== epoch || playgroundRunStoppedRef.current) {
+          if (runEpochRef.current === epoch && playgroundRunStoppedRef.current) {
+            completeWorkingRun();
+            playgroundRunRequestRef.current = undefined;
+            playgroundChat.reset();
+            onRunStateChange("idle");
+            onStatus("Stopped");
+          }
+
+          return;
+        }
+
         transcript.resolveToolQuestion(interactionId, answers);
-        finishInteractionPhase();
+        await finishInteractionPhase(epoch);
       })
       .catch((answerError) => {
+        if (runEpochRef.current !== epoch) {
+          return;
+        }
+
         onError(errorMessage(answerError));
 
         if (
           isPermanentInteractionError(answerError) ||
           isPermanentInteractionError(playgroundRunErrorRef.current)
         ) {
-          finishInteractionPhase();
+          void finishInteractionPhase(epoch);
         }
       });
-  }
+  };
 
-  function finishInteractionPhase() {
-    if (playgroundWaitingRef.current) return;
+  const decideToolApproval = useCallback((interactionId: string, approved: boolean) => {
+    latestRef.current.decideToolApprovalImpl(interactionId, approved);
+  }, []);
 
-    completeWorkingRun();
-    playgroundRunRequestRef.current = undefined;
-    playgroundChat.reset();
-    onRunStateChange("idle");
-  }
+  const answerToolQuestion = useCallback(
+    (
+      interactionId: string,
+      answers: Array<{ questionId: string; answer: string; choice?: string; custom?: boolean }>,
+    ) => {
+      latestRef.current.answerToolQuestionImpl(interactionId, answers);
+    },
+    [],
+  );
 
   function acceptStreamEvent(event: ClientStreamEvent): boolean {
     if (event.scope?.parentToolCallId !== undefined) {
@@ -517,9 +679,16 @@ export function usePlaygroundRun(props: {
     return Date.now() - startedAt;
   }
 
+  const respondingInteractionsKey = [...playgroundChat.respondingInteractions].sort().join("\0");
+  const respondingInteractionSet = useMemo(
+    () =>
+      new Set(respondingInteractionsKey.length === 0 ? [] : respondingInteractionsKey.split("\0")),
+    [respondingInteractionsKey],
+  );
+
   return {
-    answeringQuestions: new Set(playgroundChat.respondingInteractions),
-    decidingApprovals: new Set(playgroundChat.respondingInteractions),
+    answeringQuestions: respondingInteractionSet,
+    decidingApprovals: respondingInteractionSet,
     isStreaming: playgroundChat.status === "submitted" || playgroundChat.status === "streaming",
     answerToolQuestion,
     decideToolApproval,

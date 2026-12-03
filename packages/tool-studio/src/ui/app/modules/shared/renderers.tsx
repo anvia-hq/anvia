@@ -1,5 +1,5 @@
 import { StreamMarkdown, type StreamMarkdownProps } from "@anvia/react/stream";
-import type React from "react";
+import { memo, useMemo } from "react";
 import { cn } from "../../lib/utils";
 import { parseToolDisplayValue } from "./format";
 import { isRecord } from "./object";
@@ -116,36 +116,91 @@ function toolPayloadDisplay(value: string): string {
   }
 }
 
-export function JsonSyntax(props: { text: string }) {
-  const tokenPattern =
-    /"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\btrue\b|\bfalse\b|\bnull\b|[{}[\],:]/g;
-  const nodes: React.ReactNode[] = [];
+export type JsonSyntaxTokenKind =
+  | "key"
+  | "string"
+  | "number"
+  | "boolean"
+  | "null"
+  | "punctuation"
+  | "plain";
+
+export type JsonSyntaxToken = {
+  kind: JsonSyntaxTokenKind;
+  text: string;
+  index: number;
+};
+
+const JSON_TOKEN_PATTERN =
+  /"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\btrue\b|\bfalse\b|\bnull\b|[{}[\],:]/g;
+
+function nextNonWhitespaceChar(text: string, startIndex: number): string | undefined {
+  for (let index = startIndex; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+
+    if (code !== 32 && code !== 9 && code !== 10 && code !== 13) {
+      return text[index];
+    }
+  }
+
+  return undefined;
+}
+
+export function tokenizeJson(text: string): JsonSyntaxToken[] {
+  const tokens: JsonSyntaxToken[] = [];
+  const pattern = new RegExp(JSON_TOKEN_PATTERN.source, "g");
   let lastIndex = 0;
-  let match = tokenPattern.exec(props.text);
+  let match = pattern.exec(text);
 
   while (match !== null) {
     if (match.index > lastIndex) {
-      nodes.push(props.text.slice(lastIndex, match.index));
+      tokens.push({
+        kind: "plain",
+        text: text.slice(lastIndex, match.index),
+        index: lastIndex,
+      });
     }
 
     const token = match[0];
-    const nextNonSpace = props.text.slice(tokenPattern.lastIndex).match(/\S/)?.[0];
-    const kind = jsonTokenKind(token, nextNonSpace);
-    nodes.push(
-      <span className={jsonTokenClass(kind)} key={`${match.index}:${token}`}>
-        {token}
-      </span>,
-    );
-    lastIndex = tokenPattern.lastIndex;
-    match = tokenPattern.exec(props.text);
+    const nextChar = token.startsWith('"')
+      ? nextNonWhitespaceChar(text, pattern.lastIndex)
+      : undefined;
+    tokens.push({
+      kind: jsonTokenKind(token, nextChar),
+      text: token,
+      index: match.index,
+    });
+    lastIndex = pattern.lastIndex;
+    match = pattern.exec(text);
   }
 
-  if (lastIndex < props.text.length) {
-    nodes.push(props.text.slice(lastIndex));
+  if (lastIndex < text.length) {
+    tokens.push({
+      kind: "plain",
+      text: text.slice(lastIndex),
+      index: lastIndex,
+    });
   }
 
-  return <>{nodes}</>;
+  return tokens;
 }
+
+export const JsonSyntax = memo(function JsonSyntax(props: { text: string }) {
+  const tokens = useMemo(() => tokenizeJson(props.text), [props.text]);
+  return (
+    <>
+      {tokens.map((token) =>
+        token.kind === "plain" ? (
+          token.text
+        ) : (
+          <span className={jsonTokenClass(token.kind)} key={token.index}>
+            {token.text}
+          </span>
+        ),
+      )}
+    </>
+  );
+});
 
 function jsonTokenKind(
   token: string,

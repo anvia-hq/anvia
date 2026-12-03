@@ -41,30 +41,76 @@ export function useStudioSessions(props: {
     onSessionLoaded,
     onStatus,
   } = props;
-  const [selectedSessionId, setSelectedSessionId] = useState("");
+  const [selectedSessionId, setSelectedSessionIdState] = useState("");
   const [allSessions, setAllSessions] = useState<StudioSessionSummary[]>([]);
   const [sessionLogs, setSessionLogs] = useState<StudioSessionLogEntry[]>([]);
   const [sessionLoadState, setSessionLoadState] = useState<SessionLoadState>("idle");
   const [sessionLogLoadState, setSessionLogLoadState] = useState<SessionLoadState>("idle");
-  const sessionLoadRequestRef = useRef("");
+  const selectedSessionIdRef = useRef("");
+  const sessionLoadSeqRef = useRef(0);
+  const sessionLoadAbortRef = useRef<AbortController | undefined>(undefined);
+  const sessionLogsSeqRef = useRef(0);
+  const sessionLogsAbortRef = useRef<AbortController | undefined>(undefined);
+  const allSessionsSeqRef = useRef(0);
+  const allSessionsAbortRef = useRef<AbortController | undefined>(undefined);
+  const deletingSessionsRef = useRef(new Set<string>());
+
+  const setSelectedSessionId = useCallback((sessionId: string) => {
+    selectedSessionIdRef.current = sessionId;
+    setSelectedSessionIdState(sessionId);
+  }, []);
+
+  const invalidateSessionLoads = useCallback(() => {
+    sessionLoadSeqRef.current += 1;
+    sessionLoadAbortRef.current?.abort();
+    sessionLoadAbortRef.current = undefined;
+    sessionLogsSeqRef.current += 1;
+    sessionLogsAbortRef.current?.abort();
+    sessionLogsAbortRef.current = undefined;
+  }, []);
+
+  useEffect(
+    () => () => {
+      invalidateSessionLoads();
+      allSessionsSeqRef.current += 1;
+      allSessionsAbortRef.current?.abort();
+      allSessionsAbortRef.current = undefined;
+    },
+    [invalidateSessionLoads],
+  );
 
   const loadAllSessions = useCallback(async () => {
+    allSessionsSeqRef.current += 1;
+    const requestSeq = allSessionsSeqRef.current;
+    allSessionsAbortRef.current?.abort();
+
     if (!enabled) {
+      allSessionsAbortRef.current = undefined;
       setAllSessions([]);
       return;
     }
 
+    const controller = new AbortController();
+    allSessionsAbortRef.current = controller;
+
     try {
-      const response = await fetch("/sessions?limit=100");
+      const response = await fetch("/sessions?limit=100", { signal: controller.signal });
 
       if (!response.ok) {
         throw new Error(`Sessions failed with HTTP ${response.status}`);
       }
 
       const body = (await response.json()) as { sessions: StudioSessionSummary[] };
+
+      if (allSessionsSeqRef.current !== requestSeq || controller.signal.aborted) {
+        return;
+      }
+
       setAllSessions(body.sessions);
     } catch (loadError) {
-      onError(errorMessage(loadError));
+      if (allSessionsSeqRef.current === requestSeq && !controller.signal.aborted) {
+        onError(errorMessage(loadError));
+      }
     }
   }, [enabled, onError]);
 
@@ -74,29 +120,48 @@ export function useStudioSessions(props: {
 
   const loadSessionLogs = useCallback(
     async (sessionId: string): Promise<StudioSessionLogEntry[]> => {
+      sessionLogsSeqRef.current += 1;
+      const requestSeq = sessionLogsSeqRef.current;
+      sessionLogsAbortRef.current?.abort();
+
       if (!enabled) {
+        sessionLogsAbortRef.current = undefined;
         setSessionLogs([]);
         return [];
       }
 
+      const controller = new AbortController();
+      sessionLogsAbortRef.current = controller;
       setSessionLogLoadState("loading");
       try {
         const params = new URLSearchParams({ limit: "1000" });
-        const response = await fetch(`/sessions/${encodeURIComponent(sessionId)}/logs?${params}`);
+        const response = await fetch(`/sessions/${encodeURIComponent(sessionId)}/logs?${params}`, {
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
           throw new Error(`Session logs failed with HTTP ${response.status}`);
         }
 
         const body = (await response.json()) as { logs: StudioSessionLogEntry[] };
+
+        if (sessionLogsSeqRef.current !== requestSeq || controller.signal.aborted) {
+          return [];
+        }
+
         setSessionLogs(body.logs);
         return body.logs;
       } catch (loadError) {
-        onError(errorMessage(loadError));
-        setSessionLogs([]);
+        if (sessionLogsSeqRef.current === requestSeq && !controller.signal.aborted) {
+          onError(errorMessage(loadError));
+          setSessionLogs([]);
+        }
+
         return [];
       } finally {
-        setSessionLogLoadState("idle");
+        if (sessionLogsSeqRef.current === requestSeq) {
+          setSessionLogLoadState("idle");
+        }
       }
     },
     [enabled, onError],
@@ -107,6 +172,10 @@ export function useStudioSessions(props: {
       title: string,
       options: { updatePath?: boolean } = {},
     ): Promise<StudioSessionSummary> => {
+      invalidateSessionLoads();
+      allSessionsSeqRef.current += 1;
+      allSessionsAbortRef.current?.abort();
+
       const metadata: Record<string, unknown> = { source: "anvia-studio" };
 
       if (selectedModelRef.length > 0) metadata[studioModelMetadataKey] = selectedModelRef;
@@ -137,7 +206,15 @@ export function useStudioSessions(props: {
       await loadSessionLogs(session.id);
       return session;
     },
-    [currentAgentId, loadSessionLogs, onSessionCreated, selectedControls, selectedModelRef],
+    [
+      currentAgentId,
+      invalidateSessionLoads,
+      loadSessionLogs,
+      onSessionCreated,
+      selectedControls,
+      selectedModelRef,
+      setSelectedSessionId,
+    ],
   );
 
   const loadSession = useCallback(
@@ -146,23 +223,34 @@ export function useStudioSessions(props: {
         return;
       }
 
-      sessionLoadRequestRef.current = sessionId;
+      sessionLoadSeqRef.current += 1;
+      const requestSeq = sessionLoadSeqRef.current;
+      sessionLoadAbortRef.current?.abort();
+      const controller = new AbortController();
+      sessionLoadAbortRef.current = controller;
       setSessionLoadState("loading");
       onError("");
       try {
-        const response = await fetch(`/sessions/${encodeURIComponent(sessionId)}`);
+        const response = await fetch(`/sessions/${encodeURIComponent(sessionId)}`, {
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
           throw new Error(`Session load failed with HTTP ${response.status}`);
         }
 
         const session = (await response.json()) as StudioSession;
+
+        if (sessionLoadSeqRef.current !== requestSeq || controller.signal.aborted) {
+          return;
+        }
+
         const [traceSummaries] = await Promise.all([
           loadSessionTraceSummaries(session.id),
           loadSessionLogs(session.id),
         ]);
 
-        if (sessionLoadRequestRef.current !== sessionId) {
+        if (sessionLoadSeqRef.current !== requestSeq || controller.signal.aborted) {
           return;
         }
 
@@ -170,24 +258,33 @@ export function useStudioSessions(props: {
         onSessionLoaded(session, traceSummaries, options);
         onStatus("Connected");
       } catch (loadError) {
-        if (sessionLoadRequestRef.current === sessionId) {
+        if (sessionLoadSeqRef.current === requestSeq && !controller.signal.aborted) {
           onError(errorMessage(loadError));
         }
       } finally {
-        if (sessionLoadRequestRef.current === sessionId) {
+        if (sessionLoadSeqRef.current === requestSeq) {
           setSessionLoadState("idle");
         }
       }
     },
-    [loadSessionLogs, loadSessionTraceSummaries, onError, onSessionLoaded, onStatus, runState],
+    [
+      loadSessionLogs,
+      loadSessionTraceSummaries,
+      onError,
+      onSessionLoaded,
+      onStatus,
+      runState,
+      setSelectedSessionId,
+    ],
   );
 
   const deleteSession = useCallback(
     async (session: StudioSessionSummary) => {
-      if (runState !== "idle") {
+      if (runState !== "idle" || deletingSessionsRef.current.has(session.id)) {
         return;
       }
 
+      deletingSessionsRef.current.add(session.id);
       onError("");
       try {
         const response = await fetch(`/sessions/${encodeURIComponent(session.id)}`, {
@@ -198,10 +295,13 @@ export function useStudioSessions(props: {
           throw new Error(`Session delete failed with HTTP ${response.status}`);
         }
 
-        const wasSelected = selectedSessionId === session.id;
+        allSessionsSeqRef.current += 1;
+        allSessionsAbortRef.current?.abort();
+        const wasSelected = selectedSessionIdRef.current === session.id;
         setAllSessions((current) => current.filter((item) => item.id !== session.id));
 
         if (wasSelected) {
+          invalidateSessionLoads();
           setSelectedSessionId("");
           setSessionLogs([]);
         }
@@ -210,15 +310,18 @@ export function useStudioSessions(props: {
         onStatus("Connected");
       } catch (deleteError) {
         onError(errorMessage(deleteError));
+      } finally {
+        deletingSessionsRef.current.delete(session.id);
       }
     },
-    [onError, onSessionDeleted, onStatus, runState, selectedSessionId],
+    [invalidateSessionLoads, onError, onSessionDeleted, onStatus, runState, setSelectedSessionId],
   );
 
   const clearSelectedSession = useCallback(() => {
+    invalidateSessionLoads();
     setSelectedSessionId("");
     setSessionLogs([]);
-  }, []);
+  }, [invalidateSessionLoads, setSelectedSessionId]);
 
   const appendSessionLogEntry = useCallback((log: StudioSessionLogEntry) => {
     setSessionLogs((current) => {
@@ -261,6 +364,7 @@ export function useStudioSessions(props: {
       sessionLoadState,
       sessionLogLoadState,
       sessionLogs,
+      setSelectedSessionId,
     ],
   );
 }

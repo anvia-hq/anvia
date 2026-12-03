@@ -651,6 +651,10 @@ function appendChildAgentTranscriptEvent(
 
     if (childEvent.result !== undefined) updated.result = childEvent.result;
 
+    if (childEvent.structuredResult !== undefined) {
+      updated.structuredResult = childEvent.structuredResult;
+    }
+
     childEvents[matchedIndex] = updated;
   }
 }

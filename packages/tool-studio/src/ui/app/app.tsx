@@ -66,7 +66,7 @@ export function StudioConsole() {
   const [knowledgeTab, setKnowledgeTab] = useState<KnowledgeTab>(defaultKnowledgeTab);
   const [deleteCandidate, setDeleteCandidate] = useState<StudioSessionSummary | undefined>();
   const [status, setStatus] = useState("Loading");
-  const [, setError] = useState("");
+  const [error, setError] = useState("");
   const [runState, setRunState] = useState<RunState>("idle");
   const [sandboxes, setSandboxes] = useState<StudioSandboxSummary[]>([]);
   const [browserWorkspace, setBrowserWorkspace] = useState<BrowserWorkspace | undefined>();
@@ -108,32 +108,6 @@ export function StudioConsole() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [activePage, messages]);
-
-  useEffect(() => {
-    if (activePage !== "playground" || typeof ResizeObserver === "undefined") {
-      return;
-    }
-
-    const scroller = transcriptScrollerRef.current;
-
-    if (scroller === null) {
-      return;
-    }
-
-    const content = scroller.querySelector<HTMLElement>("[data-studio-transcript-content]");
-
-    if (content === null) {
-      return;
-    }
-
-    const observer = new ResizeObserver(() => {
-      if (transcriptStickToBottomRef.current) {
-        scroller.scrollTop = scroller.scrollHeight;
-      }
-    });
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [activePage]);
 
   const loadConfig = useCallback(async () => {
     setStatus("Loading");
@@ -560,6 +534,7 @@ export function StudioConsole() {
     browserWorkspaceOpen,
     decidingApprovals,
     deleteCandidate,
+    error,
     graphs,
     graphsEnabled,
     hasAgents,

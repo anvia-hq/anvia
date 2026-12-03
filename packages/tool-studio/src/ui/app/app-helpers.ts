@@ -71,30 +71,36 @@ export function enrichTranscriptWithTraceIds(
     .sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt))
     .map((trace) => trace.id);
   let traceIndex = 0;
+  let pendingTurnOpen = false;
   let pendingAssistantIndex: number | undefined;
   const next = [...transcript];
 
-  function assignPendingTraceId() {
-    if (pendingAssistantIndex === undefined) {
+  function finalizePendingTurn() {
+    if (!pendingTurnOpen && pendingAssistantIndex === undefined) {
       return;
     }
 
     const traceId = sortedTraceIds[traceIndex];
     traceIndex += 1;
-    const entry = next[pendingAssistantIndex];
 
-    if (entry?.kind === "message" && entry.role === "assistant" && entry.traceId === undefined) {
-      if (traceId !== undefined) {
-        next[pendingAssistantIndex] = { ...entry, traceId };
+    if (pendingAssistantIndex !== undefined) {
+      const entry = next[pendingAssistantIndex];
+
+      if (entry?.kind === "message" && entry.role === "assistant" && entry.traceId === undefined) {
+        if (traceId !== undefined) {
+          next[pendingAssistantIndex] = { ...entry, traceId };
+        }
       }
     }
 
+    pendingTurnOpen = false;
     pendingAssistantIndex = undefined;
   }
 
   for (const [index, entry] of next.entries()) {
     if (entry.kind === "message" && entry.role === "user") {
-      assignPendingTraceId();
+      finalizePendingTurn();
+      pendingTurnOpen = true;
       continue;
     }
 
@@ -102,7 +108,7 @@ export function enrichTranscriptWithTraceIds(
       pendingAssistantIndex = index;
     }
   }
-  assignPendingTraceId();
+  finalizePendingTurn();
 
   return next;
 }

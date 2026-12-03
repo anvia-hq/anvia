@@ -26,6 +26,7 @@ export type StudioConsoleContextValue = {
   browserWorkspaceOpen: boolean;
   decidingApprovals: Set<string>;
   deleteCandidate: StudioSessionSummary | undefined;
+  error: string;
   graphs: StudioConfig["graphs"];
   graphsEnabled: boolean;
   hasAgents: boolean;

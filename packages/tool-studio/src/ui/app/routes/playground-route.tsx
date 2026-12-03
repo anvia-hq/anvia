@@ -22,13 +22,16 @@ export function PlaygroundRoute() {
     }
 
     if (studio.runState !== "idle") {
-      handledSessionIdRef.current = sessionId;
       return;
     }
 
     if (sessionId === undefined) {
       handledSessionIdRef.current = sessionId;
-      studio.startNewChat({ updatePath: false });
+
+      if (studio.sessions.selectedSessionId.length > 0) {
+        studio.startNewChat({ updatePath: false });
+      }
+
       return;
     }
 

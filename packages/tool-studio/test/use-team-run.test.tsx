@@ -250,6 +250,8 @@ describe("useTeamRun", () => {
     expect(signal.aborted).toBe(true);
     expect(run.state.status).toBe("cancelled");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => run.reset());
+    expect(run.state.status).toBe("idle");
   });
 
   it("still aborts locally when the cancellation request fails", async () => {

@@ -468,7 +468,11 @@ export function usePipelines(props: {
   function selectPipeline(pipelineId: string) {
     abortActivePipelineStream();
     setPipelineRunState("idle");
+    selectedPipelineIdRef.current = pipelineId;
     setSelectedPipelineId(pipelineId);
+    setPipelineRunInputState(
+      runInputsRef.current.get(pipelineId) ?? defaultPipelineInput(undefined),
+    );
     setPipelineRunOutput("");
     setPipelineRunError("");
     setActivePipelineRunId("");

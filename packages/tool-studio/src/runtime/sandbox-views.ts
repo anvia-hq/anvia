@@ -250,17 +250,17 @@ function createStreamEvents(
     teardown(1001, "Studio closed");
   };
 
-  activeClosers.add(closeForShutdown);
-
   return {
     onOpen(_event: Event, downstream: WSContext) {
       downstreamRef = downstream;
 
       if (closed || isRoutesClosed()) {
-        teardown(1001, "Studio closed");
+        closed = true;
+        downstream.close(1001, "Studio closed");
         return;
       }
 
+      activeClosers.add(closeForShutdown);
       opening = connect({ abortSignal: abort.signal }).then(
         (stream) => {
           if (closed || isRoutesClosed()) {
@@ -383,17 +383,17 @@ function createProxyEvents(
     teardown(1001, "Studio closed", 1001, "Studio closed");
   };
 
-  activeClosers.add(closeForShutdown);
-
   return {
     onOpen(_event: Event, downstream: WSContext) {
       downstreamRef = downstream;
 
       if (closed || isRoutesClosed()) {
-        teardown(1001, "Studio closed", 1001, "Studio closed");
+        closed = true;
+        downstream.close(1001, "Studio closed");
         return;
       }
 
+      activeClosers.add(closeForShutdown);
       const protocols =
         downstream.protocol === null || downstream.protocol.length === 0
           ? undefined

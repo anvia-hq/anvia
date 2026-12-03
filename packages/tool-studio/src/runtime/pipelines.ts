@@ -378,7 +378,26 @@ function streamPipelineRun(
     props.abortSignal !== undefined
       ? AbortSignal.any([props.abortSignal, streamAbort.signal])
       : streamAbort.signal;
-  const inner = pipelineRunEvents({ ...props, abortSignal: combinedAbortSignal });
+  let settled = false;
+  const innerProps: Parameters<typeof pipelineRunEvents>[0] = {
+    pipeline: props.pipeline,
+    runId: props.runId,
+    input: props.input,
+    startedAt: props.startedAt,
+    startedAtIso: props.startedAtIso,
+    abortSignal: combinedAbortSignal,
+    onSettled: () => {
+      settled = true;
+    },
+  };
+
+  if (props.metadata !== undefined) innerProps.metadata = props.metadata;
+
+  if (props.logStore !== undefined) innerProps.logStore = props.logStore;
+
+  if (props.runStore !== undefined) innerProps.runStore = props.runStore;
+
+  const inner = pipelineRunEvents(innerProps);
   const iterator = inner[Symbol.asyncIterator]();
   let finished = false;
   const finish = () => {
@@ -406,10 +425,32 @@ function streamPipelineRun(
           }
         },
         async return(): Promise<IteratorResult<AgentRunStreamEvent>> {
-          streamAbort.abort(new Error("Pipeline stream cancelled in Anvia Studio."));
+          const cancelError = new Error("Pipeline stream cancelled in Anvia Studio.");
+          streamAbort.abort(cancelError);
           try {
             return (await iterator.return?.()) ?? { done: true, value: undefined };
           } finally {
+            if (!settled) {
+              settled = true;
+              const endedAt = Date.now();
+              const cancelledRecord: StudioPipelineRunSaveInput = {
+                runId: props.runId,
+                pipelineId: props.pipeline.id,
+                status: "error",
+                input: props.input,
+                error: serializeError(cancelError),
+                startedAt: props.startedAtIso,
+                endedAt: new Date(endedAt).toISOString(),
+                durationMs: endedAt - props.startedAt,
+              };
+
+              if (props.metadata !== undefined) cancelledRecord.metadata = props.metadata;
+
+              try {
+                await savePipelineRun(props.runStore, cancelledRecord);
+              } catch {}
+            }
+
             finish();
           }
         },
@@ -430,7 +471,7 @@ async function* pipelineRunEvents(props: {
   logStore?: StudioPipelineLogStore;
   runStore?: StudioPipelineRunStore;
   abortSignal?: AbortSignal;
-  onFinish: () => void;
+  onSettled: () => void;
 }): AsyncIterable<AgentRunStreamEvent> {
   let run: Promise<void> | undefined;
 
@@ -475,6 +516,7 @@ async function* pipelineRunEvents(props: {
         if (props.metadata !== undefined) successRecord.metadata = props.metadata;
 
         await savePipelineRun(props.runStore, successRecord);
+        props.onSettled();
         try {
           const log = await appendPipelineLog(
             props.logStore,
@@ -515,6 +557,7 @@ async function* pipelineRunEvents(props: {
 
         try {
           await savePipelineRun(props.runStore, errorRecord);
+          props.onSettled();
         } catch {}
         try {
           const log = await appendPipelineLog(

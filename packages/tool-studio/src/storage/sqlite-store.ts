@@ -528,8 +528,7 @@ class SqliteSessionStore
     const db = this.database();
     const now = new Date().toISOString();
 
-    try {
-      db.exec("BEGIN IMMEDIATE");
+    return this.withTransaction("IMMEDIATE", () => {
       const row = this.getSessionRow(input.sessionId);
 
       if (row === undefined) {
@@ -589,15 +588,8 @@ class SqliteSessionStore
         $metadata: entry.metadata === undefined ? null : JSON.stringify(entry.metadata),
       });
 
-      db.exec("COMMIT");
       return entry;
-    } catch (error) {
-      if (db.isTransaction) {
-        db.exec("ROLLBACK");
-      }
-
-      throw error;
-    }
+    });
   }
 
   listSessionLogs(options: StudioSessionLogListOptions): StudioSessionLogEntry[] {
@@ -626,8 +618,7 @@ class SqliteSessionStore
     const db = this.database();
     const now = new Date().toISOString();
 
-    try {
-      db.exec("BEGIN IMMEDIATE");
+    return this.withTransaction("IMMEDIATE", () => {
       const sequence = this.nextPipelineLogSequence(input.pipelineId);
       const entry: StudioPipelineLogEntry = {
         id: globalThis.crypto.randomUUID(),
@@ -681,15 +672,8 @@ class SqliteSessionStore
         $metadata: entry.metadata === undefined ? null : JSON.stringify(entry.metadata),
       });
 
-      db.exec("COMMIT");
       return entry;
-    } catch (error) {
-      if (db.isTransaction) {
-        db.exec("ROLLBACK");
-      }
-
-      throw error;
-    }
+    });
   }
 
   listPipelineLogs(options: StudioPipelineLogListOptions): StudioPipelineLogEntry[] {
@@ -825,8 +809,7 @@ class SqliteSessionStore
   deleteSession(id: string): boolean {
     const db = this.database();
 
-    try {
-      db.exec("BEGIN IMMEDIATE");
+    return this.withTransaction("IMMEDIATE", () => {
       db.prepare("DELETE FROM anvia_studio_traces WHERE session_id = $id").run({ $id: id });
       db.prepare("DELETE FROM anvia_studio_session_runs WHERE session_id = $id").run({ $id: id });
       db.prepare("DELETE FROM anvia_studio_session_logs WHERE session_id = $id").run({ $id: id });
@@ -835,26 +818,19 @@ class SqliteSessionStore
         .run({ $id: id }) as {
         changes: number | bigint;
       };
-      db.exec("COMMIT");
       return Number(result.changes) > 0;
-    } catch (error) {
-      if (db.isTransaction) {
-        db.exec("ROLLBACK");
-      }
-
-      throw error;
-    }
+    });
   }
 
   listTraces(options: StudioTraceListOptions): StudioTraceSummary[] {
-    return this.queryTraceRows(options).map((row) => toTraceSummary(row));
+    return this.queryTraceRows(options, false).map((row) => toTraceSummary(row));
   }
 
   listTracesDetail(options: StudioTraceListOptions): StudioTrace[] {
-    return this.queryTraceRows(options).map(toTrace);
+    return this.queryTraceRows(options, true).map(toTrace);
   }
 
-  private queryTraceRows(options: StudioTraceListOptions): TraceRow[] {
+  private queryTraceRows(options: StudioTraceListOptions, includeDetail: boolean): TraceRow[] {
     const db = this.database();
     const filters: string[] = [];
     const values: Record<string, string | number | null> = {
@@ -879,10 +855,13 @@ class SqliteSessionStore
     }
 
     const whereClause = filters.length === 0 ? "" : `WHERE ${filters.join(" AND ")}`;
+    const detailColumns = includeDetail
+      ? "t.trace_json, t.input_json, t.observations_json"
+      : "NULL AS trace_json, NULL AS input_json, CASE WHEN t.observation_count IS NULL THEN t.observations_json ELSE '[]' END AS observations_json";
     return db
       .prepare(
-        `SELECT t.id, t.run_id, t.session_id, t.name, t.status, t.trace_json, t.input_json,
-                t.output, t.error_json, t.usage_json, t.metadata_json, t.observations_json,
+        `SELECT t.id, t.run_id, t.session_id, t.name, t.status, ${detailColumns},
+                t.output, t.error_json, t.usage_json, t.metadata_json,
                 t.observation_count, t.context_json, t.started_at, t.ended_at, t.duration_ms
          FROM anvia_studio_traces t
          LEFT JOIN anvia_studio_sessions s ON s.id = t.session_id
@@ -897,9 +876,10 @@ class SqliteSessionStore
     const db = this.database();
     const rows = db
       .prepare(
-        `SELECT id, run_id, session_id, name, status, trace_json, input_json, output, error_json,
-                usage_json, metadata_json, observations_json, observation_count, context_json,
-                started_at, ended_at, duration_ms
+        `SELECT id, run_id, session_id, name, status, NULL AS trace_json, NULL AS input_json,
+                output, error_json, usage_json, metadata_json,
+                CASE WHEN observation_count IS NULL THEN observations_json ELSE '[]' END AS observations_json,
+                observation_count, context_json, started_at, ended_at, duration_ms
          FROM anvia_studio_traces
          WHERE session_id = $sessionId
          ORDER BY started_at DESC
@@ -1632,6 +1612,9 @@ function ensureSessionRunsCompositeKey(db: DatabaseSyncType): void {
     return;
   }
 
+  const titleExpr = columns.some((column) => column.name === "title") ? "title" : "NULL";
+  const errorExpr = columns.some((column) => column.name === "error_json") ? "error_json" : "NULL";
+
   db.exec(`
     CREATE TABLE anvia_studio_session_runs_new (
       run_id TEXT NOT NULL,
@@ -1648,7 +1631,7 @@ function ensureSessionRunsCompositeKey(db: DatabaseSyncType): void {
     INSERT INTO anvia_studio_session_runs_new (
       run_id, session_id, status, title, transcript_json, error_json, created_at, updated_at
     )
-    SELECT run_id, session_id, status, title, transcript_json, error_json, created_at, updated_at
+    SELECT run_id, session_id, status, ${titleExpr}, transcript_json, ${errorExpr}, created_at, updated_at
     FROM anvia_studio_session_runs;
     DROP TABLE anvia_studio_session_runs;
     ALTER TABLE anvia_studio_session_runs_new RENAME TO anvia_studio_session_runs;

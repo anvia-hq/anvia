@@ -86,11 +86,12 @@ export function streamAgentRunEvents(
     runId: string;
     onAbort?: () => void;
     onCancel?: () => void | Promise<void>;
+    onFinish?: () => void;
   },
 ): Response {
   return streamStudioClient({
     events: customAgentEventsToClientStream<AgentRunStreamEvent>({
-      events: withAgentRunCancellation(events, options.onAbort, options.onCancel),
+      events: withAgentRunCancellation(events, options.onAbort, options.onCancel, options.onFinish),
       runId: options.runId,
       mapCustomEvent: studioEventToClientEvent,
     }),
@@ -137,11 +138,22 @@ function withAgentRunCancellation(
   events: AsyncIterable<AgentRunStreamEvent>,
   onAbort: (() => void) | undefined,
   onCancel: (() => void | Promise<void>) | undefined,
+  onFinish: (() => void) | undefined,
 ): AsyncIterable<AgentRunStreamEvent> {
   const iterator = events[Symbol.asyncIterator]();
   let done = false;
   let terminal = false;
   let cancellationHandled = false;
+  let finished = false;
+
+  const finish = () => {
+    if (finished) {
+      return;
+    }
+
+    finished = true;
+    onFinish?.();
+  };
 
   const handleCancellation = async () => {
     if (cancellationHandled) {
@@ -165,9 +177,12 @@ function withAgentRunCancellation(
 
             if (next.done === true) {
               done = true;
-
-              if (!terminal) {
-                await handleCancellation();
+              try {
+                if (!terminal) {
+                  await handleCancellation();
+                }
+              } finally {
+                finish();
               }
 
               return next;
@@ -181,11 +196,13 @@ function withAgentRunCancellation(
           } catch (error) {
             done = true;
             terminal = true;
+            finish();
             throw error;
           }
         },
         async return(): Promise<IteratorResult<AgentRunStreamEvent>> {
           if (done) {
+            finish();
             return { done: true, value: undefined };
           }
 
@@ -201,11 +218,15 @@ function withAgentRunCancellation(
             return { done: true, value: undefined } as IteratorResult<AgentRunStreamEvent>;
           });
 
-          if (!terminal) {
-            await handleCancellation();
-          }
+          try {
+            if (!terminal) {
+              await handleCancellation();
+            }
 
-          await closePromise;
+            await closePromise;
+          } finally {
+            finish();
+          }
 
           if (closeError !== undefined) {
             throw closeError;

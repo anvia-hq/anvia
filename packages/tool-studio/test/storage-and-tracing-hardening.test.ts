@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { MemoryCompactionMessage } from "@anvia/core/memory";
 import type { AgentToolStartArgs } from "@anvia/core/observability";
 import { describe, expect, it } from "vitest";
@@ -205,5 +209,172 @@ describe("Studio storage and tracing hardening", () => {
       observations.some((obs) => obs.name === "delegate_child" && obs.status === "suspended"),
     ).toBe(true);
     expect(observations.some((obs) => obs.name === "Child.child_lookup")).toBe(true);
+  });
+
+  it("migrates legacy SQLite schemas to composite keys, compaction revisions, and trace summary columns", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "anvia-studio-legacy-sqlite-"));
+    const dbPath = join(dir, "studio.sqlite");
+
+    try {
+      const legacy = new DatabaseSync(dbPath);
+      try {
+        legacy.exec(`
+          CREATE TABLE anvia_studio_sessions (
+            id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL,
+            title TEXT,
+            metadata_json TEXT,
+            compaction_state_json TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE TABLE anvia_studio_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            run_id TEXT,
+            turn INTEGER,
+            sequence INTEGER NOT NULL,
+            message_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          );
+          CREATE TABLE anvia_studio_session_runs (
+            run_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            title TEXT,
+            transcript_json TEXT NOT NULL,
+            error_json TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE TABLE anvia_studio_pipeline_runs (
+            run_id TEXT PRIMARY KEY,
+            pipeline_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            input_json TEXT NOT NULL,
+            output_json TEXT,
+            error_json TEXT,
+            metadata_json TEXT,
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            duration_ms INTEGER
+          );
+          CREATE TABLE anvia_studio_traces (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            name TEXT,
+            status TEXT NOT NULL,
+            trace_json TEXT,
+            input_json TEXT,
+            output TEXT,
+            error_json TEXT,
+            usage_json TEXT,
+            metadata_json TEXT,
+            observations_json TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            duration_ms INTEGER
+          );
+        `);
+
+        const now = "2026-06-20T12:00:00.000Z";
+        legacy
+          .prepare(
+            `INSERT INTO anvia_studio_sessions (id, agent_id, title, created_at, updated_at)
+             VALUES ('s1', 'agent-a', 'Legacy Chat', $now, $now)`,
+          )
+          .run({ $now: now });
+        legacy
+          .prepare(
+            `INSERT INTO anvia_studio_session_runs (run_id, session_id, status, title, transcript_json, error_json, created_at, updated_at)
+             VALUES ('shared-run', 's1', 'success', 'Legacy Run', '[{"entryId":0,"kind":"message","role":"user","text":"hi"}]', NULL, $now, $now)`,
+          )
+          .run({ $now: now });
+        legacy
+          .prepare(
+            `INSERT INTO anvia_studio_pipeline_runs (run_id, pipeline_id, status, input_json, started_at)
+             VALUES ('pipe-run', 'pipe-a', 'success', '"a"', $now)`,
+          )
+          .run({ $now: now });
+        legacy
+          .prepare(
+            `INSERT INTO anvia_studio_traces (id, session_id, name, status, metadata_json, observations_json, started_at)
+             VALUES ('legacy-trace', 's1', 'legacy.run', 'success', $metadata, $observations, $now)`,
+          )
+          .run({
+            $metadata: JSON.stringify({ runId: "legacy-run-1" }),
+            $observations: JSON.stringify([
+              {
+                id: "obs-1",
+                kind: "generation",
+                name: "model.generate",
+                status: "success",
+                turn: 1,
+                startedAt: now,
+                metadata: {
+                  context: {
+                    estimatedTokens: 42,
+                    segments: [],
+                  },
+                },
+              },
+            ]),
+            $now: now,
+          });
+      } finally {
+        legacy.close();
+      }
+
+      const migrated = createSqliteSessionStore({ path: dbPath });
+      try {
+        const s1 = await migrated.getSession("s1");
+        expect(s1?.title).toBe("Legacy Chat");
+        expect(s1?.transcript).toMatchObject([{ kind: "message", role: "user", text: "hi" }]);
+
+        await migrated.createSession({ id: "s2", agentId: "agent-b" });
+        await migrated.saveSessionRunTranscript({
+          id: "s2",
+          runId: "shared-run",
+          transcript: [{ entryId: 0, kind: "message", role: "user", text: "from s2" }],
+          status: "success",
+        });
+        expect((await migrated.getSession("s1"))?.transcript).toMatchObject([{ text: "hi" }]);
+        expect((await migrated.getSession("s2"))?.transcript).toMatchObject([{ text: "from s2" }]);
+
+        await migrated.savePipelineRun({
+          pipelineId: "pipe-b",
+          runId: "pipe-run",
+          status: "error",
+          input: "b",
+          startedAt: "2026-06-20T12:01:00.000Z",
+        });
+        expect(
+          (await migrated.getPipelineRun({ pipelineId: "pipe-a", runId: "pipe-run" }))?.status,
+        ).toBe("success");
+        expect(
+          (await migrated.getPipelineRun({ pipelineId: "pipe-b", runId: "pipe-run" }))?.status,
+        ).toBe("error");
+
+        const before = await migrated.compaction!.snapshot({ scope: { sessionId: "s1" } });
+        await migrated.append({
+          scope: { sessionId: "s1" },
+          runId: "r-new",
+          turn: 1,
+          messages: [Message.user("after migration")],
+        });
+        const after = await migrated.compaction!.snapshot({ scope: { sessionId: "s1" } });
+        expect(after.revision).not.toBe(before.revision);
+
+        const traces = await migrated.listTraces?.({ limit: 10 });
+        expect(traces).toHaveLength(1);
+        expect(traces?.[0]?.observationCount).toBe(1);
+        expect(traces?.[0]?.runId).toBe("legacy-run-1");
+        expect(traces?.[0]?.context?.estimatedTokens).toBe(42);
+      } finally {
+        migrated.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

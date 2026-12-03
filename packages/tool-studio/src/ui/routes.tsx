@@ -1,7 +1,15 @@
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Context, Hono, Next } from "hono";
 import type { StudioUiOptions } from "../types";
+
+const SAFE_UI_ASSET_NAME = /^[A-Za-z0-9._-]+$/;
+const UI_ASSET_DIRECTORIES = [
+  fileURLToPath(new URL("./assets", import.meta.url)),
+  fileURLToPath(new URL("./ui/assets", import.meta.url)),
+  fileURLToPath(new URL("../../dist/ui/assets", import.meta.url)),
+].map((directory) => path.resolve(directory));
 
 export type ResolvedStudioUiOptions = {
   path: string;
@@ -134,7 +142,7 @@ export function registerStudioUi(app: Hono, options: ResolvedStudioUiOptions): v
   app.get(`${options.path}/assets/:asset`, async (c) => {
     const asset = c.req.param("asset");
 
-    if (asset.includes("/") || asset.includes("..")) {
+    if (!isSafeUiAssetName(asset)) {
       return new Response(null, { status: 404 });
     }
 
@@ -287,33 +295,35 @@ async function readBundledUiIndex(): Promise<string> {
   }
 }
 
+function isSafeUiAssetName(asset: string): boolean {
+  return SAFE_UI_ASSET_NAME.test(asset) && asset !== "." && asset !== ".." && !asset.includes("..");
+}
+
+function resolveContainedAssetPath(directory: string, asset: string): string | undefined {
+  if (!isSafeUiAssetName(asset)) return undefined;
+
+  const resolved = path.resolve(directory, asset);
+  return resolved.startsWith(`${directory}${path.sep}`) ? resolved : undefined;
+}
+
 async function readBundledUiAsset(asset: string): Promise<Uint8Array | undefined> {
-  try {
-    return await readFile(fileURLToPath(new URL(`./assets/${asset}`, import.meta.url)));
-  } catch (sourceError) {
-    if (!isNotFoundError(sourceError)) {
-      throw sourceError;
-    }
-  }
-  try {
-    return await readFile(fileURLToPath(new URL(`./ui/assets/${asset}`, import.meta.url)));
-  } catch (error) {
-    if (!isNotFoundError(error)) {
-      throw error;
+  for (const directory of UI_ASSET_DIRECTORIES) {
+    const candidate = resolveContainedAssetPath(directory, asset);
+
+    if (candidate === undefined) {
+      return undefined;
     }
 
     try {
-      return await readFile(
-        fileURLToPath(new URL(`../../dist/ui/assets/${asset}`, import.meta.url)),
-      );
-    } catch (fallbackError) {
-      if (!isNotFoundError(fallbackError)) {
-        throw fallbackError;
+      return await readFile(candidate);
+    } catch (error) {
+      if (!isNotFoundError(error)) {
+        throw error;
       }
-
-      return undefined;
     }
   }
+
+  return undefined;
 }
 
 async function readBundledLegacyStylesheet(): Promise<string> {

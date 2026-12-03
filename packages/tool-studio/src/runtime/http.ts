@@ -19,6 +19,28 @@ function normalizeHostname(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function unbracketHostname(value: string): string {
+  if (value.startsWith("[") && value.endsWith("]")) {
+    return value.slice(1, -1);
+  }
+
+  return value;
+}
+
+function addAllowedHostname(allowed: Set<string>, rawHost: string): void {
+  const unbracketed = unbracketHostname(normalizeHostname(rawHost));
+
+  if (unbracketed === "" || unbracketed === "0.0.0.0" || unbracketed === "::") {
+    return;
+  }
+
+  allowed.add(unbracketed);
+
+  if (unbracketed.includes(":")) {
+    allowed.add(`[${unbracketed}]`);
+  }
+}
+
 /**
  * Hostnames accepted by the Studio HTTP API for this server instance: the
  * loopback set, plus operator-configured `allowedHosts`, plus the explicit
@@ -33,16 +55,11 @@ export function resolveStudioAllowedHostnames(options?: {
 }): Set<string> {
   const allowed = new Set<string>(STUDIO_LOCAL_HOSTNAMES);
   for (const host of options?.allowedHosts ?? []) {
-    const normalized = normalizeHostname(host);
-
-    if (normalized !== "") allowed.add(normalized);
+    addAllowedHostname(allowed, host);
   }
-  const bound = normalizeHostname(options?.hostname ?? "");
 
-  if (bound !== "" && bound !== "0.0.0.0" && bound !== "::" && !allowed.has(bound)) {
-    allowed.add(bound);
-
-    if (bound.includes(":")) allowed.add(`[${bound}]`);
+  if (options?.hostname !== undefined) {
+    addAllowedHostname(allowed, options.hostname);
   }
 
   return allowed;

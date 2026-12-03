@@ -1546,13 +1546,12 @@ describe("protocol and transport", () => {
     const stream = agentToClientStream({
       runId: "run_split_text",
       events: values<AgentStreamEvent>([
-        { type: "turn_start", turn: 1 },
+        { type: "turn_start", turn: 1, prompt: { role: "user", content: "hi" }, history: [] },
         { type: "text_delta", turn: 1, id: "msg_1:0", delta: "Checking policy." },
         { type: "text_delta", turn: 1, id: "msg_2:0", delta: "### TICKET-1001" },
         {
           type: "turn_end",
           turn: 1,
-          usage: Usage.empty(),
           response: {
             choice: [
               { type: "text", text: "Checking policy." },
@@ -1566,6 +1565,12 @@ describe("protocol and transport", () => {
     });
 
     const emitted = await collect(stream);
+    const starts = emitted.filter((event) => event.type === "text_start");
+    const ends = emitted.flatMap((event) => (event.type === "text_end" ? [event.text] : []));
+
+    expect(new Set(starts.map((event) => event.partId)).size).toBe(2);
+    expect(ends).toEqual(["Checking policy.", "### TICKET-1001"]);
+
     const reduced = emitted.reduce<readonly UIMessage[]>(
       (messages, event) => applyClientStreamEvent(messages, event),
       [],

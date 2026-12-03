@@ -1,3 +1,4 @@
+import { ArrowUpRight, ChevronDown } from "@mynaui/icons-react";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 
@@ -71,42 +72,131 @@ export function StudioSurface({ className, ...props }: React.ComponentProps<"div
 export function StudioSection({ className, ...props }: React.ComponentProps<"section">) {
   return (
     <section
-      className={cn("grid gap-3 rounded-none border border-border bg-card p-4", className)}
+      className={cn("grid gap-3 rounded-lg border border-border bg-card p-4", className)}
       {...props}
     />
   );
 }
 
+/**
+ * Collapsible titled group, e.g. "Recents" or "Snapshots" on Home.
+ * Uses native `<details>` so state survives without extra wiring.
+ */
+export function StudioDisclosure(props: {
+  title: string;
+  defaultOpen?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <details
+      className={cn("group/disclosure grid gap-3", props.className)}
+      open={props.defaultOpen ?? true}
+    >
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium text-muted-foreground outline-none transition-colors marker:hidden hover:text-foreground focus-visible:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3.5 -rotate-90 transition-transform group-open/disclosure:rotate-0"
+        />
+        {props.title}
+      </summary>
+      {props.children}
+    </details>
+  );
+}
+
+/** Bordered row/card that navigates somewhere; shows an up-right arrow on the trailing edge. */
+export function StudioLinkCard({
+  className,
+  icon,
+  title,
+  children,
+  ...props
+}: Omit<React.ComponentProps<"button">, "title"> & {
+  icon?: React.ReactNode;
+  title: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "group/link grid min-w-0 cursor-pointer gap-3 rounded-lg border border-border bg-card p-3 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring",
+        className,
+      )}
+      {...props}
+    >
+      <span className="flex min-w-0 items-center gap-2.5">
+        {icon ? (
+          <span
+            aria-hidden="true"
+            className="flex shrink-0 text-muted-foreground transition-colors group-hover/link:text-foreground [&_svg]:size-4"
+          >
+            {icon}
+          </span>
+        ) : null}
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{title}</span>
+        <ArrowUpRight
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover/link:text-foreground"
+        />
+      </span>
+      {children}
+    </button>
+  );
+}
+
 export function StudioMetric(props: { label: string; value: React.ReactNode; className?: string }) {
   return (
-    <div
-      className={cn("grid gap-1 rounded-none border border-border bg-card p-4", props.className)}
-    >
+    <div className={cn("grid gap-1 rounded-lg border border-border bg-card p-4", props.className)}>
       <span className="text-xs font-medium text-muted-foreground">{props.label}</span>
       <span className="text-lg font-semibold tabular-nums text-foreground">{props.value}</span>
     </div>
   );
 }
 
+/**
+ * Empty, loading, and error placeholder.
+ *
+ * - `compact`: dashed inline placeholder inside a panel or list.
+ * - `default`: centered placeholder that fills its panel.
+ * - `hero`: page-level empty state with an icon tile and larger title.
+ */
 export function StudioEmptyState(props: {
   title: string;
   text: string;
   action?: React.ReactNode;
-  size?: "default" | "compact";
+  icon?: React.ReactNode;
+  size?: "default" | "compact" | "hero";
   className?: string;
 }) {
+  const size = props.size ?? "default";
   return (
     <div
-      data-size={props.size ?? "default"}
+      data-size={size}
       data-slot="studio-empty-state"
       className={cn(
-        "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 rounded-none border border-dashed border-border p-6 text-center text-balance",
-        props.size === "compact" ? "min-h-32" : "h-full min-h-64",
+        "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-balance",
+        size === "compact" && "min-h-32 rounded-lg border border-dashed border-border",
+        size === "default" && "h-full min-h-64",
+        size === "hero" && "h-full min-h-80 gap-6",
         props.className,
       )}
     >
+      {props.icon ? (
+        <div
+          aria-hidden="true"
+          className="flex size-11 items-center justify-center rounded-xl border border-border bg-card text-foreground [&_svg]:size-5"
+        >
+          {props.icon}
+        </div>
+      ) : null}
       <div className="flex max-w-sm flex-col items-center gap-2">
-        <h2 className="m-0 font-heading text-sm font-medium tracking-tight text-foreground">
+        <h2
+          className={cn(
+            "m-0 font-heading font-medium tracking-tight text-foreground",
+            size === "hero" ? "text-2xl" : "text-sm",
+          )}
+        >
           {props.title}
         </h2>
         <p className="m-0 text-sm/relaxed text-muted-foreground">{props.text}</p>

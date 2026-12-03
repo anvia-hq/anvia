@@ -81,6 +81,7 @@ export type {
   RsiEvalGateOptions,
   RsiEvalReceipt,
   RsiEvalReplaySummary,
+  RsiEvolveReadiness,
   RsiFeedbackInput,
   RsiGenerateOutcome,
   RsiLockLease,

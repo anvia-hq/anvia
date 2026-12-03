@@ -36,7 +36,11 @@ import type {
   RsiStreamResult,
   RsiToolStubOptions,
 } from "../types.js";
-import { executeEvolutionCycle } from "./evolve.js";
+import {
+  DEFAULT_MIN_FAILED_RUNS,
+  executeEvolutionCycle,
+  selectEvolutionEvidence,
+} from "./evolve.js";
 import { createRsiObserver } from "./observer.js";
 import { computeRevisionMetrics, selectRolloutTarget } from "./routing.js";
 import { normalizeScopeKey, requireScopeKey } from "./scope.js";
@@ -421,6 +425,38 @@ export function createRsi<
       };
       await store.putSignal(signal);
       return signal;
+    },
+
+    async getEvolveReadiness(readinessOptions?: { readonly scopeKey?: string | undefined }) {
+      const scopeKey = normalizeScopeKey(readinessOptions?.scopeKey);
+      const globalRollout = await transitions.ensureGlobalBootstrapped();
+      const globalChampion = await transitions.loadSingleCompatibleRevision(
+        globalRollout.championId,
+      );
+      const activeRollout =
+        scopeKey === undefined ? globalRollout : await store.getRollout(harness.id, scopeKey);
+      const baselineRevisionId = await transitions.resolveLiveChampionId(
+        activeRollout,
+        globalRollout,
+      );
+      const { revision: baselineRevision } = await transitions.resolveEffectiveRevision(
+        baselineRevisionId,
+        globalChampion.config,
+      );
+      const { failingRuns } = await selectEvolutionEvidence({
+        store,
+        agentId: harness.id,
+        baselineRevision,
+        scopeKey,
+        coach,
+        negativeFeedbackThreshold,
+      });
+      const minFailedRuns = coach.minFailedRunsToTrigger ?? DEFAULT_MIN_FAILED_RUNS;
+      return {
+        failingRunCount: failingRuns.length,
+        minFailedRuns,
+        ready: failingRuns.length >= minFailedRuns,
+      };
     },
 
     evolve(evolveOptions?: { readonly scopeKey?: string | undefined }): Promise<RsiCycleRecord> {

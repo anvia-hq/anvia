@@ -1421,4 +1421,81 @@ describe("createRsi production lifecycle", () => {
     expect(inspectedByCycle).toHaveLength(2);
     expect(inspectedByCycle[1]).toEqual([run2.rsi.runId]);
   });
+
+  it("reports read-only evolution readiness across global and scoped runs", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "readiness-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(): Promise<CompletionResponse> {
+        return {
+          choice: [{ type: "text", text: "ok" }],
+          usage: makeUsage(10, 5),
+          rawResponse: undefined,
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "readiness-agent",
+      models: { default: model },
+      defaultModel: "default",
+      evolvable: { instructions: { initial: "Be helpful.", maxLength: 500 } },
+    });
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 2,
+        async propose() {
+          throw new Error("getEvolveReadiness must not invoke the coach.");
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0 },
+      },
+      rollout: { mode: "manual" },
+    });
+
+    await expect(rsi.getEvolveReadiness()).resolves.toEqual({
+      failingRunCount: 0,
+      minFailedRuns: 2,
+      ready: false,
+    });
+
+    const tenantRun1 = await rsi.generate({ prompt: "one", scopeKey: "tenant-a" });
+    await rsi.recordFeedback(tenantRun1.rsi.runId, { score: 0 });
+    await expect(rsi.getEvolveReadiness({ scopeKey: "tenant-a" })).resolves.toEqual({
+      failingRunCount: 1,
+      minFailedRuns: 2,
+      ready: false,
+    });
+    await expect(rsi.getEvolveReadiness({ scopeKey: "tenant-b" })).resolves.toEqual({
+      failingRunCount: 0,
+      minFailedRuns: 2,
+      ready: false,
+    });
+
+    const tenantRun2 = await rsi.generate({ prompt: "two", scopeKey: "tenant-a" });
+    await rsi.recordFeedback(tenantRun2.rsi.runId, { score: 0 });
+    await expect(rsi.getEvolveReadiness({ scopeKey: "tenant-a" })).resolves.toEqual({
+      failingRunCount: 2,
+      minFailedRuns: 2,
+      ready: true,
+    });
+  });
 });

@@ -1,5 +1,17 @@
 # @anvia/core
 
+## 1.26.0
+
+### Minor Changes
+
+- 2ab9225: Expose `Pipeline.inputSchema` (kept through every derived stage) and let Studio render typed input fields for a pipeline from its JSON Schema instead of a raw JSON box. Pipeline run `stage_started` and `stage_completed` events now carry the stage `input` and `output`, and Studio persists a record per stage for each pipeline run.
+
+  Studio's run streams now report the underlying error name and message to the Studio UI instead of a generic failure message, so provider and tool errors are visible while debugging.
+
+### Patch Changes
+
+- f6d1f84: Accept streams whose terminal response splits text into several parts. `text_delta` events may now carry an `id`; deltas with different ids become separate text parts, and a single streamed text part may match consecutive terminal text parts. Previously a model that sent two messages in one turn failed with "Completion provider returned an invalid stream event."
+
 ## 1.25.3
 
 ### Patch Changes

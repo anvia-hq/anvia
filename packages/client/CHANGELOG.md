@@ -1,5 +1,11 @@
 # @anvia/client
 
+## 1.10.1
+
+### Patch Changes
+
+- 4a18c2e: Open a new UI text part when a `text_delta` carries a different id, and keep terminal responses with several text parts as separate parts instead of joining them.
+
 ## 1.10.0
 
 ### Minor Changes

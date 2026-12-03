@@ -1,5 +1,12 @@
 # @anvia/grok
 
+## 1.2.2
+
+### Patch Changes
+
+- Updated dependencies [f01fc0d]
+  - @anvia/openai@1.4.2
+
 ## 1.2.1
 
 ### Patch Changes

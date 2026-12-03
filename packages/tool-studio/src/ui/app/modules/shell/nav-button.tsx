@@ -1,22 +1,22 @@
-import type { Icon } from "@phosphor-icons/react";
 import {
-  BookOpenText,
+  Activity,
+  Archive,
+  BookOpen,
+  Box,
   Chat,
-  Cube,
+  ChartLine,
+  ChartNetwork,
   Database,
-  FlowArrow,
-  Gauge,
-  ListBullets,
-  ListMagnifyingGlass,
-  Plug,
-  Pulse,
-  Robot,
-  ShareNetwork,
-  Toolbox,
+  GitBranch,
+  LayoutDashboard,
+  List,
+  Search,
+  Tool,
   Wrench,
-} from "@phosphor-icons/react";
+} from "@mynaui/icons-react";
+import type { ComponentType } from "react";
+import { McpIcon } from "./mcp-icon";
 import { Button } from "../../components/ui/button";
-import { StudioIcon } from "../../components/ui/icon";
 import { cn } from "../../lib/utils";
 
 export function NavButton(props: {
@@ -25,23 +25,32 @@ export function NavButton(props: {
   label: string;
   onClick: () => void;
 }) {
-  const Icon = navIcon(props.icon);
+  const Icon = navIcons[props.icon];
   return (
     <Button
       className={cn(
-        "h-8 min-h-8 w-full justify-start gap-2 rounded-lg bg-transparent px-2 text-base font-[400] tracking-[-0.006em] text-muted-foreground transition-none hover:bg-transparent hover:text-sidebar-accent-foreground",
-        props.active && "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent",
+        "group h-8 min-h-8 w-full justify-start gap-2.5 rounded-md bg-transparent px-2.5 text-base font-normal text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+        props.active &&
+          "bg-sidebar-accent font-medium text-sidebar-accent-foreground hover:bg-sidebar-accent",
       )}
       aria-current={props.active ? "page" : undefined}
       variant="ghost"
       type="button"
       onClick={props.onClick}
     >
-      <StudioIcon icon={Icon} />
-      <span>{props.label}</span>
+      <Icon
+        aria-hidden="true"
+        className={cn(
+          "size-4 shrink-0 transition-colors",
+          props.active ? "text-foreground" : "text-muted-foreground group-hover:text-foreground",
+        )}
+      />
+      <span className="truncate">{props.label}</span>
     </Button>
   );
 }
+
+type NavIconComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>;
 
 export type IconName =
   | "activity"
@@ -60,37 +69,20 @@ export type IconName =
   | "wrench"
   | "workflow";
 
-export function navIcon(name: IconName): Icon {
-  switch (name) {
-    case "activity":
-      return Pulse;
-    case "bot":
-      return Robot;
-    case "book-open-text":
-      return BookOpenText;
-    case "container":
-      return Cube;
-    case "database":
-      return Database;
-    case "database-lightning":
-      return Database;
-    case "gauge":
-      return Gauge;
-    case "graph":
-      return ShareNetwork;
-    case "list":
-      return ListBullets;
-    case "message":
-      return Chat;
-    case "plug":
-      return Plug;
-    case "search-list":
-      return ListMagnifyingGlass;
-    case "tools":
-      return Toolbox;
-    case "wrench":
-      return Wrench;
-    case "workflow":
-      return FlowArrow;
-  }
-}
+export const navIcons: Record<IconName, NavIconComponent> = {
+  activity: Activity,
+  bot: LayoutDashboard,
+  "book-open-text": BookOpen,
+  container: Box,
+  database: Archive,
+  "database-lightning": Database,
+  gauge: ChartLine,
+  graph: ChartNetwork,
+  list: List,
+  message: Chat,
+  plug: McpIcon,
+  "search-list": Search,
+  tools: Tool,
+  wrench: Wrench,
+  workflow: GitBranch,
+};

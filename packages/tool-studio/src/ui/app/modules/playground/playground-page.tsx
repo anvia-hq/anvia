@@ -58,6 +58,8 @@ export function PlaygroundPage(props: {
   browserWorkspaceOpen: boolean;
   decidingApprovals: Set<string>;
   hasMessages: boolean;
+  sessionMissing?: boolean;
+  onStartNewChat?: () => void;
   isStreaming: boolean;
   transcriptResetKey: string | number;
   messages: TranscriptEntry[];
@@ -169,16 +171,31 @@ export function PlaygroundPage(props: {
             >
               {!props.hasMessages ? (
                 <div className="grid min-h-96 place-items-center text-sm font-medium text-muted-foreground">
-                  <div className="grid max-w-xl gap-4 text-center">
-                    <div className="mx-auto h-px w-28 bg-muted" />
-                    <h1 className="m-0 font-heading text-2xl font-medium tracking-tight text-foreground text-balance">
-                      What should this agent work on?
-                    </h1>
-                    <p className="m-0 text-sm leading-6 text-muted-foreground text-pretty">
-                      Choose a prompt below or write a task. Studio will stream the response, tool
-                      calls, approvals, and trace data here.
-                    </p>
-                  </div>
+                  {props.sessionMissing ? (
+                    <div className="grid max-w-xl justify-items-center gap-4 text-center">
+                      <h1 className="m-0 font-heading text-2xl font-medium tracking-tight text-foreground text-balance">
+                        This session is no longer available
+                      </h1>
+                      <p className="m-0 text-sm leading-6 text-muted-foreground text-pretty">
+                        It may have been deleted, or Studio was restarted and its sessions were
+                        cleared.
+                      </p>
+                      <Button type="button" onClick={props.onStartNewChat}>
+                        Start a new chat
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="grid max-w-xl gap-4 text-center">
+                      <div className="mx-auto h-px w-28 bg-muted" />
+                      <h1 className="m-0 font-heading text-2xl font-medium tracking-tight text-foreground text-balance">
+                        What should this agent work on?
+                      </h1>
+                      <p className="m-0 text-sm leading-6 text-muted-foreground text-pretty">
+                        Choose a prompt below or write a task. Studio will stream the response, tool
+                        calls, approvals, and trace data here.
+                      </p>
+                    </div>
+                  )}
                 </div>
               ) : null}
               <SmoothedTranscript
@@ -202,7 +219,9 @@ export function PlaygroundPage(props: {
               props.onRunPrompt(props.prompt);
             }}
           >
-            {props.hasMessages || props.selectedAgentQuickPrompts.length === 0 ? null : (
+            {props.hasMessages ||
+            props.sessionMissing === true ||
+            props.selectedAgentQuickPrompts.length === 0 ? null : (
               <div className="mx-auto grid w-full max-w-200 grid-cols-3 gap-2 max-md:grid-cols-1">
                 {props.selectedAgentQuickPrompts.map((quickPrompt) => (
                   <Button

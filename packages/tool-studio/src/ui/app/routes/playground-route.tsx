@@ -72,6 +72,8 @@ export function PlaygroundRoute() {
       browserWorkspaceOpen={studio.browserWorkspaceOpen}
       decidingApprovals={studio.decidingApprovals}
       hasMessages={studio.hasMessages}
+      sessionMissing={sessionId !== undefined && studio.sessions.missingSessionId === sessionId}
+      onStartNewChat={() => studio.startNewChat()}
       isStreaming={studio.isStreaming}
       messages={studio.messages}
       prompt={studio.prompt}

@@ -147,7 +147,7 @@ function TraceTable(props: {
           </div>
           {props.traces.map((trace) => (
             <Button
-              className="grid h-auto min-h-14 w-full grid-cols-[minmax(220px,1.3fr)_150px_120px_120px_120px_120px_110px_90px] items-center justify-start gap-4 whitespace-normal rounded-none border-0 border-b bg-transparent px-4 py-2.5 text-left text-muted-foreground shadow-none transition duration-200 hover:bg-transparent hover:text-foreground"
+              className="grid h-auto min-h-14 w-full grid-cols-[minmax(220px,1.3fr)_150px_120px_120px_120px_120px_110px_90px] items-center justify-start gap-4 whitespace-normal rounded-md border-0 bg-transparent px-4 py-2.5 text-left text-muted-foreground shadow-none transition-colors hover:bg-muted/50 hover:text-foreground"
               type="button"
               variant="ghost"
               key={trace.id}
@@ -542,8 +542,8 @@ function TraceTreeRow(props: {
   return (
     <div
       className={cn(
-        "group flex min-w-0 items-stretch text-muted-foreground hover:bg-transparent hover:text-foreground",
-        props.active && "bg-row-selected text-foreground",
+        "group flex min-w-0 items-stretch rounded-md text-muted-foreground transition-colors",
+        props.active ? "bg-muted text-foreground" : "hover:bg-muted/50 hover:text-foreground",
       )}
     >
       <button
@@ -572,7 +572,7 @@ function TraceTreeRow(props: {
         <button
           aria-expanded={!props.collapsed}
           aria-label={props.collapsed ? `Expand ${props.title}` : `Collapse ${props.title}`}
-          className="m-1 grid size-7 shrink-0 place-items-center rounded-md hover:bg-transparent hover:text-foreground"
+          className="m-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
           type="button"
           onClick={props.onToggle}
         >

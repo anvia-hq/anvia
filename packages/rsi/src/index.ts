@@ -9,6 +9,7 @@ export {
   validateHarnessConfig,
 } from "./harness/schema.js";
 export { DEFAULT_RSI_SKILLS_TOOL_NAME } from "./harness/wrappers.js";
+export { createRsiAdmin } from "./runtime/admin.js";
 export { DEFAULT_NEGATIVE_FEEDBACK_THRESHOLD, createRsi } from "./runtime/create-rsi.js";
 export {
   DEFAULT_CACHED_INPUT_TOKEN_WEIGHT,
@@ -60,6 +61,7 @@ export type {
   CoachBudgetContext,
   CoachProposal,
   CoachProposeContext,
+  CreateRsiAdminOptions,
   CreateRsiOptions,
   DefineEvolvableAgentOptions,
   EvolvableAgentHarness,
@@ -87,6 +89,7 @@ export type {
   RevisionStatus,
   RolloutCheckResult,
   RolloutState,
+  RsiAdmin,
   RsiBudgetOptions,
   RsiCanaryOptions,
   RsiCoachOptions,

@@ -107,6 +107,39 @@ function assertValidCanaryStages(stages: readonly number[] | undefined): void {
   }
 }
 
+function assertValidObserverBounds(coach: {
+  readonly maxToolTraceLength?: number | undefined;
+  readonly maxToolSteps?: number | undefined;
+  readonly maxSnippetLength?: number | undefined;
+}): void {
+  const issues: string[] = [];
+
+  if (
+    coach.maxToolTraceLength !== undefined &&
+    (!Number.isSafeInteger(coach.maxToolTraceLength) || coach.maxToolTraceLength < 0)
+  ) {
+    issues.push(`coach.maxToolTraceLength must be a non-negative integer.`);
+  }
+
+  if (
+    coach.maxToolSteps !== undefined &&
+    (!Number.isSafeInteger(coach.maxToolSteps) || coach.maxToolSteps < 0)
+  ) {
+    issues.push(`coach.maxToolSteps must be a non-negative integer.`);
+  }
+
+  if (
+    coach.maxSnippetLength !== undefined &&
+    (!Number.isSafeInteger(coach.maxSnippetLength) || coach.maxSnippetLength < 0)
+  ) {
+    issues.push(`coach.maxSnippetLength must be a non-negative integer.`);
+  }
+
+  if (issues.length > 0) {
+    throw new RsiBoundsError("Invalid coach trace capture bounds.", issues);
+  }
+}
+
 /**
  * Creates a production RSI runtime and control handle backed by an `RsiStore`,
  * connecting live agent execution, signal capture, offline Coach + eval/replay gating,
@@ -137,6 +170,7 @@ export function createRsi<
   >,
 ): RsiRuntime<Output, Models, ContextDocument> {
   assertValidCanaryStages(options.rollout?.canary?.stages);
+  assertValidObserverBounds(options.coach);
 
   const { harness, coach, evals } = options;
   const store: RsiStore = options.store ?? createInMemoryRsiStore();
@@ -273,6 +307,8 @@ export function createRsi<
       store,
       redactor,
       maxToolTraceLength: coach.maxToolTraceLength,
+      maxToolSteps: coach.maxToolSteps,
+      maxSnippetLength: coach.maxSnippetLength,
       estimateCost: coach.estimateCost,
       now,
       idGenerator,

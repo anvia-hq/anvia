@@ -425,6 +425,11 @@ export type RsiToolTraceStep = {
 /** Compact, redacted production run record stored for triage, replay, and rollout health checks. */
 export type RsiRunRecord = {
   readonly runId: string;
+  /**
+   * Underlying `@anvia/core` agent execution run ID (matching `agent_memory_messages.run_id`
+   * in `@anvia/memory`), preserved even when `rsi.stream()` assigns a separate `runId`.
+   */
+  readonly memoryRunId?: string | undefined;
   readonly agentId: string;
   readonly revisionId: string;
   readonly role: RsiRunRole;
@@ -757,6 +762,8 @@ export type RsiCoachOptions = {
   readonly maxRejectedHistory?: number | undefined;
   readonly negativeFeedbackThreshold?: number | undefined;
   readonly maxToolTraceLength?: number | undefined;
+  readonly maxToolSteps?: number | undefined;
+  readonly maxSnippetLength?: number | undefined;
   readonly redactor?: Redactor | false | undefined;
   readonly estimateCost?: ((usage: Usage, modelKey: string) => number | undefined) | undefined;
 };

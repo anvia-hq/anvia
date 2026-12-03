@@ -1519,4 +1519,89 @@ describe("createRsi production lifecycle", () => {
       ready: true,
     });
   });
+
+  it("does not starve lineage evidence when unrelated revisions fill the recent run window", async () => {
+    const store = createInMemoryRsiStore();
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "starvation-model",
+      capabilities: {
+        streaming: false,
+        tools: false,
+        toolChoice: false,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(request: CompletionRequest): Promise<CompletionResponse> {
+        const text = (request.instructions ?? "").includes("YYYY-MM-DD")
+          ? "Order ORD-42 found."
+          : "Order not found.";
+        return {
+          choice: [{ type: "text", text }],
+          usage: makeUsage(10, 5),
+          rawResponse: undefined,
+        };
+      },
+    };
+    const harness = defineEvolvableAgent({
+      id: "starvation-agent",
+      models: { default: model },
+      defaultModel: "default",
+      evolvable: { instructions: { initial: "Find orders.", maxLength: 500 } },
+    });
+    const inspectedRunIds: string[] = [];
+    const rsi = createRsi({
+      harness,
+      store,
+      coach: {
+        minFailedRunsToTrigger: 1,
+        maxRunsPerCycle: 1,
+        async propose(context) {
+          inspectedRunIds.push(...context.failingRuns.map((run) => run.runId));
+          return {
+            proposal: {
+              diagnosis: "Missing ISO date rule.",
+              rationale: "Specify YYYY-MM-DD.",
+              patch: { instructions: "Use YYYY-MM-DD dates." },
+            },
+          };
+        },
+      },
+      evals: {
+        suite: createEvalSuite(),
+        createTarget: (agent) =>
+          agentEvalTarget({
+            agent,
+            output: ({ response }) => response.text,
+          }),
+        gate: { primaryMetric: "order_found", minQualityDelta: 0 },
+      },
+      rollout: { mode: "auto" },
+    });
+
+    const failingGlobalRun = await rsi.generate({ prompt: "Find order" });
+    await rsi.recordFeedback(failingGlobalRun.rsi.runId, { score: 0 });
+
+    await rsi.setScopeOverride(
+      "noisy-tenant",
+      { instructions: "Tenant override instructions." },
+      { evaluate: false, directPromote: true },
+    );
+
+    for (let index = 0; index < 20; index += 1) {
+      await rsi.generate({ prompt: `noise-${index}`, scopeKey: "noisy-tenant" });
+    }
+
+    await expect(rsi.getEvolveReadiness()).resolves.toEqual({
+      failingRunCount: 1,
+      minFailedRuns: 1,
+      ready: true,
+    });
+
+    const cycle = await rsi.evolve();
+    expect(cycle.status).toBe("promoted");
+    expect(inspectedRunIds).toEqual([failingGlobalRun.rsi.runId]);
+  });
 });

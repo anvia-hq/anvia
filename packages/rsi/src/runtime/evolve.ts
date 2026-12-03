@@ -74,26 +74,61 @@ export async function selectEvolutionEvidence(input: {
     }
   }
 
-  const scopedRuns = await store.listRuns({
-    agentId,
-    scopeKey,
-    limit: (coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE) * 8,
+  const maxRuns = coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE;
+  const perRevisionLimit = maxRuns * 4;
+  const failingRuns: RsiRunRecord[] = [];
+  const signalsByRunId = new Map<string, readonly RsiSignalRecord[]>();
+  const seenRunIds = new Set<string>();
+
+  for (const revisionId of lineageIds) {
+    const remaining = maxRuns - failingRuns.length;
+
+    if (remaining <= 0) break;
+
+    const revisionRuns = await store.listRuns({
+      agentId,
+      revisionId,
+      scopeKey,
+      limit: perRevisionLimit,
+    });
+    const candidateRuns = revisionRuns.filter(
+      (run) => !usedEvidenceRunIds.has(run.runId) && !seenRunIds.has(run.runId),
+    );
+
+    if (candidateRuns.length === 0) continue;
+
+    for (const run of candidateRuns) {
+      seenRunIds.add(run.runId);
+    }
+
+    const runIds = candidateRuns.map((run) => run.runId);
+    const signals = await store.listSignals({
+      agentId,
+      revisionId,
+      runIds,
+    });
+    const triaged = triageFailingRuns(candidateRuns, signals, {
+      negativeFeedbackThreshold,
+      maxRuns: remaining,
+    });
+
+    for (const run of triaged.failingRuns) {
+      failingRuns.push(run);
+      const runSignals = triaged.signalsByRunId.get(run.runId);
+
+      if (runSignals !== undefined) {
+        signalsByRunId.set(run.runId, runSignals);
+      }
+    }
+  }
+
+  failingRuns.sort((left, right) => {
+    if (left.createdAt === right.createdAt) return 0;
+
+    return left.createdAt < right.createdAt ? 1 : -1;
   });
-  const recentRuns = scopedRuns.filter(
-    (run) => lineageIds.has(run.revisionId) && !usedEvidenceRunIds.has(run.runId),
-  );
-  const runIds = recentRuns.map((run) => run.runId);
-  const signals =
-    runIds.length === 0
-      ? []
-      : await store.listSignals({
-          agentId,
-          runIds,
-        });
-  return triageFailingRuns(recentRuns, signals, {
-    negativeFeedbackThreshold,
-    maxRuns: coach.maxRunsPerCycle ?? DEFAULT_MAX_RUNS_PER_CYCLE,
-  });
+
+  return { failingRuns, signalsByRunId };
 }
 
 /** Executes one lease-protected evolution cycle for either the global layer or a tenant `scopeKey`. */

@@ -134,6 +134,47 @@ describe("sandbox image builder", () => {
     expect(dockerfile).not.toContain("sleep 3600");
   });
 
+  it("renders the desktop shell with a dock, launchers, theme and an init process", () => {
+    const spec = resolveSandboxImageSpec({ name: "shell", features: ["desktop-shell"] });
+    const { files } = renderSandboxImageContext(spec, "1.4.0");
+    const dockerfile = files.get("Dockerfile") ?? "";
+
+    expect(spec.features).toEqual(["desktop", "desktop-shell"]);
+    expect(spec.runtimes).toEqual(["node"]);
+    for (const name of ["plank", "picom", "lxterminal", "pcmanfm", "chromium", "tini"]) {
+      expect(dockerfile).toContain(`'${name}'`);
+    }
+    expect(dockerfile).toContain("COPY shell-* /tmp/desktop-shell/");
+    expect(dockerfile).toContain(
+      "install -D -m 0555 -o root -g root /tmp/desktop-shell/shell-anvia-chromium /usr/local/bin/anvia-chromium",
+    );
+    expect(dockerfile).toContain("/home/sandbox/.config/plank/dock1/launchers/chromium.dockitem");
+    expect(dockerfile).toContain("chown -R sandbox:sandbox /home/sandbox");
+    expect(dockerfile).toContain('ENTRYPOINT ["tini", "--"]');
+    expect(dockerfile.indexOf("/tmp/desktop-shell/")).toBeLessThan(
+      dockerfile.indexOf("USER sandbox"),
+    );
+    expect(files.get("shell-anvia-chromium")).toContain("--no-sandbox");
+    expect(files.get("shell-openbox-autostart")).toContain("plank");
+    expect(files.get(".dockerignore")).toContain("!shell-*");
+    expect(files.get("anvia-sandbox.json")).toContain("shell-gtkrc-2.0");
+    expect([...files.keys()].every((name) => !name.includes("/"))).toBe(true);
+  });
+
+  it("does not combine the desktop shell with Playwright", () => {
+    expect(() =>
+      resolveSandboxImageSpec({ name: "x", features: ["desktop-shell", "playwright"] }),
+    ).toThrow("cannot be combined with playwright");
+  });
+
+  it("leaves a plain desktop without the shell or an init process", () => {
+    const spec = resolveSandboxImageSpec({ name: "desk", features: ["desktop"] });
+    const { files } = renderSandboxImageContext(spec, "1.4.0");
+
+    expect(files.get("Dockerfile")).toContain("ENTRYPOINT []");
+    expect(files.has("shell-anvia-chromium")).toBe(false);
+  });
+
   it("leaves the idle command alone for images without the desktop", () => {
     const spec = resolveSandboxImageSpec({ name: "plain", runtimes: ["node"] });
     const dockerfile = renderSandboxImageContext(spec, "1.4.0").files.get("Dockerfile") ?? "";

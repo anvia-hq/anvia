@@ -7,6 +7,7 @@ import {
   ResponseMetricsTooltip,
   TranscriptItem,
 } from "../src/ui/app/modules/playground/transcript-item";
+import { describeRunError } from "../src/ui/app/app-errors";
 
 describe("TranscriptItem response actions", () => {
   let container: HTMLDivElement;
@@ -162,6 +163,31 @@ describe("TranscriptItem response actions", () => {
     expect(html).not.toContain('aria-label="Response metrics"');
   });
 
+  it("renders a serialized run error as a readable heading and message", () => {
+    const html = render(
+      <TranscriptItem
+        isFinalResponse
+        entry={{
+          entryId: 1,
+          kind: "message",
+          role: "assistant",
+          tone: "error",
+          text: '{"name":"MaxTurnsError","message":"Reached max turn limit: 12"}',
+        }}
+        decidingApprovals={new Set()}
+        answeringQuestions={new Set()}
+        onApprovalDecision={vi.fn()}
+        onQuestionAnswer={vi.fn()}
+        onOpenTrace={vi.fn()}
+      />,
+    );
+
+    expect(html).toContain("Max turns error");
+    expect(html).toContain("Reached max turn limit: 12");
+    expect(html).not.toContain("MaxTurnsError");
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
   it("renders a single pending thinking status", () => {
     const html = render(
       <TranscriptItem
@@ -313,5 +339,18 @@ describe("TranscriptItem response actions", () => {
     );
 
     expect(html).toContain("Running");
+  });
+});
+
+describe("describeRunError", () => {
+  it("falls back to the raw text for plain messages", () => {
+    expect(describeRunError("Authentication required")).toEqual({
+      title: "Run failed",
+      message: "Authentication required",
+    });
+    expect(describeRunError('{"message":"boom"}')).toEqual({
+      title: "Run failed",
+      message: "boom",
+    });
   });
 });

@@ -1,6 +1,6 @@
 import * as HoverCard from "@radix-ui/react-hover-card";
 import { CaretDown, ChartBar, Check, Copy, Lightning, Path } from "@phosphor-icons/react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { StudioIcon } from "../../components/ui/icon";
@@ -13,6 +13,7 @@ import type { ToolApproval, ToolMessage, ToolQuestion, TranscriptEntry } from ".
 import { ContextBreakdownSummary } from "../shared/context-breakdown";
 import type { AssistantResponseMetrics } from "./response-metrics";
 import { AssistantAvatar } from "./assistant-turn";
+import { TranscriptError } from "./transcript-error";
 import { WorkingDuration } from "./working-duration";
 
 function useCopyText(text: string) {
@@ -118,6 +119,16 @@ export const TranscriptItem = memo(function TranscriptItem(props: {
     !isPending &&
     persistedDurationMs !== undefined;
 
+  let body: ReactNode = null;
+
+  if (displayText.trim().length > 0) {
+    body = isError ? (
+      <TranscriptError text={displayText} />
+    ) : (
+      <MarkdownText live={props.live} size="base" text={displayText} />
+    );
+  }
+
   if (props.entry.role === "user") {
     return (
       <UserTranscriptMessage
@@ -131,18 +142,12 @@ export const TranscriptItem = memo(function TranscriptItem(props: {
   if (props.grouped === true) {
     return (
       <div
-        className={cn(
-          "min-w-0",
-          hasTable ? "w-full" : "max-w-[min(82ch,100%)]",
-          isError && "text-destructive",
-        )}
+        className={cn("min-w-0", hasTable ? "w-full" : "max-w-[min(82ch,100%)]")}
         data-entry-id={String(props.entry.entryId)}
         data-entry-kind="message"
       >
         {isPending ? <AssistantLoadingIndicator /> : null}
-        {displayText.trim().length === 0 ? null : (
-          <MarkdownText live={props.live} size="base" text={displayText} />
-        )}
+        {body}
         {showAssistantActions || showDuration ? (
           <AssistantResponseFooter
             durationMs={persistedDurationMs}
@@ -163,7 +168,6 @@ export const TranscriptItem = memo(function TranscriptItem(props: {
       className={cn(
         "flex items-start gap-3 justify-self-start self-start text-foreground",
         hasTable ? "w-full max-w-full" : "w-full max-w-[min(82ch,100%)]",
-        isError && "text-destructive",
       )}
       data-entry-id={String(props.entry.entryId)}
       data-entry-kind="message"
@@ -171,9 +175,7 @@ export const TranscriptItem = memo(function TranscriptItem(props: {
       <AssistantAvatar />
       <div className="min-w-0 flex-1">
         {isPending ? <AssistantLoadingIndicator /> : null}
-        {displayText.trim().length === 0 ? null : (
-          <MarkdownText live={props.live} size="base" text={displayText} />
-        )}
+        {body}
         {showAssistantActions || showDuration ? (
           <AssistantResponseFooter
             durationMs={persistedDurationMs}

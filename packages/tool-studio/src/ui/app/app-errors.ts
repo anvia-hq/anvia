@@ -31,6 +31,43 @@ export function agentRunErrorMessage(error: unknown): string {
   return errorMessage(error);
 }
 
+export type RunErrorDisplay = { title: string; message: string };
+
+/** Splits a stored run error, which may be a serialized `{ name, message }`, into a heading and body. */
+export function describeRunError(text: string): RunErrorDisplay {
+  const trimmed = text.trim();
+
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        "message" in parsed &&
+        typeof parsed.message === "string"
+      ) {
+        const name = "name" in parsed && typeof parsed.name === "string" ? parsed.name : "";
+        return { title: runErrorTitle(name), message: parsed.message };
+      }
+    } catch {}
+  }
+
+  return { title: "Run failed", message: trimmed };
+}
+
+function runErrorTitle(name: string): string {
+  const words = name
+    .replace(/Error$/, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .trim()
+    .toLowerCase();
+
+  if (words.length === 0) return "Run failed";
+
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} error`;
+}
+
 export function eventStreamResponseErrorMessage(
   error: EventStreamHttpError,
   label: string,

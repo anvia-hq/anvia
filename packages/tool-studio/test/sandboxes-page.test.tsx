@@ -110,7 +110,6 @@ describe("SandboxesPage", () => {
 
     await vi.waitFor(() => expect(container.textContent).toContain("workspace_1"));
     expect(container.textContent).toContain("readme.txt");
-    expect(container.textContent).toContain("5173/tcp");
     expect(container.textContent).toContain("pnpm dev");
     expect(container.textContent).toContain("Browser (novnc)");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/connection"))).toBe(false);
@@ -124,6 +123,9 @@ describe("SandboxesPage", () => {
     const process = findButton("pnpm dev");
     act(() => process.click());
     await vi.waitFor(() => expect(container.textContent).toContain("ready"));
+
+    act(() => findButton("Ports").click());
+    await vi.waitFor(() => expect(container.textContent).toContain("5173/tcp"));
     expect(onError).not.toHaveBeenCalled();
 
     const refresh = findButton("Refresh");

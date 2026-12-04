@@ -119,6 +119,37 @@ describe("Level 2 compose_ui (@anvia/core/ui)", () => {
     ).toContain("exceeds maximum node count");
   });
 
+  it("rejects empty nodes, duplicate/shared childIds, and invalid component props", () => {
+    expect(
+      validateComposedUITree({
+        rootId: "n1",
+        nodes: [],
+      }),
+    ).toContain("at least one node");
+
+    expect(
+      validateComposedUITree({
+        rootId: "root",
+        nodes: [
+          { id: "root", childIds: ["shared", "shared"] },
+          { id: "shared", childIds: [] },
+        ],
+      }),
+    ).toContain("referenced multiple times");
+
+    const badProps = composeUI.inputSchema.safeParse({
+      rootId: "c1",
+      nodes: [
+        {
+          id: "c1",
+          kind: "show_chart",
+          props: { kind: "pie", title: "Bad", series: [] },
+        },
+      ],
+    });
+    expect(badProps.success).toBe(false);
+  });
+
   it("rejects reserved layout names or duplicate components in defineComposeUITool", () => {
     const stackClash = defineUITool({
       name: "stack",

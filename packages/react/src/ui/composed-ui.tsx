@@ -1,10 +1,11 @@
 import type { UIToolMessagePart } from "@anvia/client";
 import type { CSSProperties, ReactNode } from "react";
-import type {
-  ToolUIRenderFn,
-  UIToolDeclaration,
-  UIToolSchema,
-  UIToolSchemaOutput,
+import {
+  formatValidationError,
+  type ToolUIRenderFn,
+  type UIToolDeclaration,
+  type UIToolSchema,
+  type UIToolSchemaOutput,
 } from "./tool-ui";
 
 export type ComposedGap = "sm" | "md" | "lg";
@@ -227,33 +228,34 @@ export function ComposedUITree({
     const nextTrail = new Set(trail);
     nextTrail.add(nodeId);
 
-    if (!("props" in node)) {
-      if (node.kind === "stack") {
+    switch (node.kind) {
+      case "stack": {
+        const stackNode = node as Extract<ComposedRenderNode, { kind: "stack" }>;
         return (
-          <UIStack direction={node.direction} gap={node.gap} key={node.id}>
-            {node.childIds.map((childId) => renderNode(childId, depth + 1, nextTrail))}
+          <UIStack direction={stackNode.direction} gap={stackNode.gap} key={stackNode.id}>
+            {stackNode.childIds.map((childId) => renderNode(childId, depth + 1, nextTrail))}
           </UIStack>
         );
       }
-
-      if (node.kind === "grid") {
+      case "grid": {
+        const gridNode = node as Extract<ComposedRenderNode, { kind: "grid" }>;
         return (
-          <UIGrid columns={node.columns} gap={node.gap} key={node.id}>
-            {node.childIds.map((childId) => renderNode(childId, depth + 1, nextTrail))}
+          <UIGrid columns={gridNode.columns} gap={gridNode.gap} key={gridNode.id}>
+            {gridNode.childIds.map((childId) => renderNode(childId, depth + 1, nextTrail))}
           </UIGrid>
         );
       }
-
-      if (node.kind === "card") {
+      case "card": {
+        const cardNode = node as Extract<ComposedRenderNode, { kind: "card" }>;
         return (
-          <UICard key={node.id} subtitle={node.subtitle} title={node.title}>
-            {node.childIds.map((childId) => renderNode(childId, depth + 1, nextTrail))}
+          <UICard key={cardNode.id} subtitle={cardNode.subtitle} title={cardNode.title}>
+            {cardNode.childIds.map((childId) => renderNode(childId, depth + 1, nextTrail))}
           </UICard>
         );
       }
-
-      if (node.kind === "text") {
-        return <UIText key={node.id} text={node.text} variant={node.variant} />;
+      case "text": {
+        const textNode = node as Extract<ComposedRenderNode, { kind: "text" }>;
+        return <UIText key={textNode.id} text={textNode.text} variant={textNode.variant} />;
       }
     }
 
@@ -294,6 +296,10 @@ export function createComposedUIRenderer<const Components extends readonly UIToo
   const componentMap: Record<string, (props: unknown) => ReactNode> = {};
 
   for (const component of components) {
+    if (Object.hasOwn(componentMap, component.name)) {
+      throw new TypeError(`Duplicate composed UI component "${component.name}".`);
+    }
+
     const render = Object.hasOwn(renderers, component.name)
       ? (renderers as Record<string, unknown>)[component.name]
       : undefined;
@@ -327,21 +333,22 @@ export function createComposedUIRenderer<const Components extends readonly UIToo
     const parsed = declaration.inputSchema.safeParse(part.input);
 
     if (!parsed.success) {
-      const message =
-        parsed.error instanceof Error && parsed.error.message.trim().length > 0
-          ? parsed.error.message
-          : `Invalid composed UI payload for "${declaration.name}".`;
+      const uiError = formatValidationError(parsed.error, "input", declaration.name);
       return options.error ? (
-        options.error(message)
+        options.error(uiError.message)
       ) : (
         <div data-ui-component="compose-invalid" role="alert">
-          {message}
+          {uiError.message}
         </div>
       );
     }
 
     return (
-      <ComposedUITree components={componentMap} maxDepth={options.maxDepth} tree={parsed.data} />
+      <ComposedUITree
+        components={componentMap}
+        maxDepth={options.maxDepth ?? Number.POSITIVE_INFINITY}
+        tree={parsed.data}
+      />
     );
   };
 }

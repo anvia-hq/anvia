@@ -2,7 +2,7 @@ import type { UIToolMessagePart } from "@anvia/client";
 import { defineComposeUITool, showChart, showTable } from "@anvia/core/ui";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { createComposedUIRenderer, UIChart, UITable } from "../src/index";
+import { ComposedUITree, createComposedUIRenderer, UIChart, UITable } from "../src/index";
 
 const composeUI = defineComposeUITool({
   components: [showChart, showTable],
@@ -98,5 +98,73 @@ describe("Level 2 createComposedUIRenderer (@anvia/react)", () => {
     expect(
       renderComposed(makeComposePart({ toolName: "other", state: "input-available", input: {} })),
     ).toBeNull();
+  });
+
+  it("supports output-available, custom loading/error renderers, and guards", () => {
+    const customRenderer = createComposedUIRenderer(
+      composeUI,
+      [showChart, showTable],
+      {
+        show_chart: (props) => <UIChart {...props} />,
+        show_table: (props) => <UITable {...props} />,
+      },
+      {
+        loading: () => <div data-testid="custom-loading">Loading…</div>,
+        error: (message) => <div data-testid="custom-error">{message}</div>,
+      },
+    );
+
+    render(
+      <>
+        {customRenderer(makeComposePart({ state: "input-streaming", input: "" }))}
+        {customRenderer(
+          makeComposePart({ state: "error", input: {}, error: { message: "Failed" } }),
+        )}
+        {customRenderer(
+          makeComposePart({
+            state: "output-available",
+            input: {
+              rootId: "t1",
+              nodes: [{ id: "t1", kind: "text", text: "Done" }],
+            },
+            output: "Rendered",
+          }),
+        )}
+      </>,
+    );
+
+    expect(screen.getByTestId("custom-loading").textContent).toBe("Loading…");
+    expect(screen.getByTestId("custom-error").textContent).toBe("Failed");
+    expect(screen.getByText("Done")).toBeTruthy();
+
+    expect(() =>
+      // @ts-expect-error Missing renderer must throw at runtime too.
+      createComposedUIRenderer(composeUI, [showChart, showTable], { show_chart: () => null }),
+    ).toThrow('Missing composed UI component renderer for "show_table"');
+
+    expect(() =>
+      createComposedUIRenderer(composeUI, [showChart, showChart], {
+        show_chart: () => null,
+      }),
+    ).toThrow('Duplicate composed UI component "show_chart"');
+  });
+
+  it("guards standalone ComposedUITree against cycles and maxDepth", () => {
+    render(
+      <ComposedUITree
+        components={{}}
+        maxDepth={2}
+        tree={{
+          rootId: "n1",
+          nodes: [
+            { id: "n1", kind: "stack", childIds: ["n2"] },
+            { id: "n2", kind: "stack", childIds: ["n1", "n3"] },
+            { id: "n3", kind: "text", text: "Too deep" },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.queryByText("Too deep")).toBeNull();
   });
 });

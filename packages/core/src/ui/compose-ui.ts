@@ -183,7 +183,7 @@ export function validateComposedUITree(
     }
 
     if (visited.has(nodeId)) {
-      return undefined;
+      return `Composed UI node "${nodeId}" is referenced multiple times.`;
     }
 
     visiting.add(nodeId);

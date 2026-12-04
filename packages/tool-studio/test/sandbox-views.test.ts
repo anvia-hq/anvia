@@ -333,6 +333,26 @@ describe("Studio sandbox views with a connect source", () => {
     fixture.close();
   });
 
+  it("reports a sandbox that has not connected as unavailable instead of an internal error", async () => {
+    const fixture = createConnectApp(async () => createFakeStream(), {
+      snapshot: () => {
+        throw Object.assign(new Error("daemon never connected"), { code: "sandbox_unavailable" });
+      },
+      acquireHumanControl: async () => {
+        throw Object.assign(new Error("daemon never connected"), { code: "sandbox_unavailable" });
+      },
+    });
+    const response = await fixture.app.request(
+      `http://studio.test/sandboxes/${fixture.ref}/views/desktop/control`,
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: "service_unavailable", message: expect.stringContaining("not connected") },
+    });
+    fixture.close();
+  });
+
   it("registers a connect source without published ports, and refuses an ambiguous one", () => {
     const registry = createStudioSandboxRegistry(
       [],

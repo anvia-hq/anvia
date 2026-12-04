@@ -63,7 +63,7 @@ describe("PlaygroundPage run action", () => {
     });
 
     expect(html).toContain('aria-label="Browser workspace"');
-    expect(html).toContain('aria-label="Live browser desktop"');
+    expect(html).toContain('aria-label="Live Browser view"');
     expect(html).not.toContain('aria-label="Sessions"');
   });
 

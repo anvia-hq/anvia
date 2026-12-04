@@ -608,7 +608,16 @@ function controlErrorResponse(c: Context, error: unknown): Response {
     return errorResponse(c, 409, "conflict", "Browser control lease is no longer active");
   }
 
-  return errorResponse(c, 500, "internal_error", "Browser control operation failed");
+  if (isRecord(error) && error.code === "sandbox_unavailable") {
+    return errorResponse(
+      c,
+      503,
+      "service_unavailable",
+      "The sandbox is not connected. Start its daemon and try again.",
+    );
+  }
+
+  return errorResponse(c, 500, "internal_error", "Sandbox view operation failed");
 }
 
 function leaseResponse(lease: StudioSandboxViewControlLease) {

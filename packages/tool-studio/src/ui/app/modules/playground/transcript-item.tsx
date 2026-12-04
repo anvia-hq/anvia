@@ -13,6 +13,7 @@ import type { ToolApproval, ToolMessage, ToolQuestion, TranscriptEntry } from ".
 import { ContextBreakdownSummary } from "../shared/context-breakdown";
 import type { AssistantResponseMetrics } from "./response-metrics";
 import { AssistantAvatar } from "./assistant-turn";
+import { renderStudioToolUI } from "./tool-ui-renderer";
 import { TranscriptError } from "./transcript-error";
 import { WorkingDuration } from "./working-duration";
 
@@ -551,7 +552,10 @@ function ToolEntry(props: {
   const pendingApproval = props.entry.approval?.status === "pending";
   const pendingQuestion = props.entry.question?.status === "pending";
   const isPendingInteraction = pendingApproval || pendingQuestion;
-  const [collapsed, setCollapsed] = useState(!isPendingInteraction);
+  const renderedUI = renderStudioToolUI(props.entry, props.live);
+  const hasRenderedUI = renderedUI !== null && renderedUI !== undefined;
+  const [collapsed, setCollapsed] = useState(!isPendingInteraction && !hasRenderedUI);
+  const [viewMode, setViewMode] = useState<"rendered" | "raw">("rendered");
   const previousPendingRef = useRef(isPendingInteraction);
 
   useEffect(() => {
@@ -565,7 +569,9 @@ function ToolEntry(props: {
   const approval = props.entry.approval;
   const question = props.entry.question;
   const childEvents = props.entry.childEvents ?? [];
+  const showRawPayloads = !hasRenderedUI || viewMode === "raw";
   const hasPayload =
+    hasRenderedUI ||
     props.entry.args !== undefined ||
     props.entry.result !== undefined ||
     childEvents.length > 0 ||
@@ -682,11 +688,36 @@ function ToolEntry(props: {
               onAnswer={(answers) => props.onQuestionAnswer(question.id, answers)}
             />
           )}
-          {question !== undefined || props.entry.args === undefined ? null : (
+          {hasRenderedUI ? (
+            <div className="flex items-center gap-1" role="group" aria-label="Tool view mode">
+              <Button
+                aria-pressed={viewMode === "rendered"}
+                className="h-6 px-2 text-xs"
+                size="sm"
+                type="button"
+                variant={viewMode === "rendered" ? "secondary" : "ghost"}
+                onClick={() => setViewMode("rendered")}
+              >
+                Rendered
+              </Button>
+              <Button
+                aria-pressed={viewMode === "raw"}
+                className="h-6 px-2 text-xs"
+                size="sm"
+                type="button"
+                variant={viewMode === "raw" ? "secondary" : "ghost"}
+                onClick={() => setViewMode("raw")}
+              >
+                Raw
+              </Button>
+            </div>
+          ) : null}
+          {hasRenderedUI && viewMode === "rendered" ? renderedUI : null}
+          {!showRawPayloads || question !== undefined || props.entry.args === undefined ? null : (
             <ToolPayload title="Input" value={props.entry.args} />
           )}
           {childEvents.length === 0 ? null : <ChildAgentActivity events={childEvents} />}
-          {question !== undefined || props.entry.result === undefined ? null : (
+          {!showRawPayloads || question !== undefined || props.entry.result === undefined ? null : (
             <ToolPayload title="Output" value={props.entry.result} />
           )}
         </div>

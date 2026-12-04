@@ -80,7 +80,7 @@ type ToolRegistryEntry = {
   render: (state: ToolUIState<unknown, unknown>) => ReactNode;
 };
 
-function formatValidationError(
+export function formatValidationError(
   error: unknown,
   phase: "input" | "output",
   toolName: string,

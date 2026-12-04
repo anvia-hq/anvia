@@ -7,6 +7,7 @@ import {
   type CompletionResponse,
   Usage,
 } from "../src/completion";
+import { createToolkit } from "../src/tool";
 import { createUITool, defineUITool } from "../src/ui/index";
 
 const confirmSchedule = defineUITool({
@@ -251,5 +252,16 @@ describe("Phase 2 interactive UI tools (tool-response)", () => {
     expect(() => createUITool(guarded, { requiresResponse: true })).toThrow(
       'cannot combine requiresResponse with "requiresApproval"',
     );
+  });
+
+  it("preserves requiresResponse and parseOutput across createToolkit wrappers", () => {
+    const tool = createUITool(confirmSchedule, { requiresResponse: true });
+    const toolkit = createToolkit({ name: "interactive", tools: [tool] }, { prefix: "ui_" });
+    const wrapped = toolkit.tools[0];
+
+    expect(wrapped?.name).toBe("ui_confirm_schedule");
+    expect(wrapped?.requiresResponse).toBe(true);
+    expect(wrapped?.parseOutput?.({ selectedSlot: "14:00" })).toEqual({ selectedSlot: "14:00" });
+    expect(() => wrapped?.parseOutput?.({ selectedSlot: 42 })).toThrow();
   });
 });

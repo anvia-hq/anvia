@@ -226,8 +226,10 @@ function wrapToolkitTool(
   const wrapped: {
     name: string;
     requiresApproval?: unknown;
+    requiresResponse?: boolean | undefined;
     definition(prompt: string): Promise<ToolDefinition>;
     parseInput?: (args: JsonValue) => unknown;
+    parseOutput?: (output: JsonValue) => unknown;
     call(args: unknown, context?: ToolCallContext): unknown;
   } = {
     name,
@@ -248,9 +250,18 @@ function wrapToolkitTool(
     wrapped.requiresApproval = requiresApproval;
   }
 
+  if (tool.requiresResponse !== undefined) {
+    wrapped.requiresResponse = tool.requiresResponse;
+  }
+
   if (tool.parseInput !== undefined) {
     const parseInput = tool.parseInput.bind(tool);
     wrapped.parseInput = (args: JsonValue) => parseInput(args);
+  }
+
+  if (tool.parseOutput !== undefined) {
+    const parseOutput = tool.parseOutput.bind(tool);
+    wrapped.parseOutput = (output: JsonValue) => parseOutput(output);
   }
 
   copyPreparedToolOwner(tool, wrapped);

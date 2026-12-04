@@ -160,10 +160,22 @@ function snapshotMcpTool(tool: McpServer["tools"][number]): McpServer["tools"][n
     snapshot = { ...snapshot, requiresApproval: tool.requiresApproval };
   }
 
+  if (tool.requiresResponse !== undefined) {
+    snapshot = { ...snapshot, requiresResponse: tool.requiresResponse };
+  }
+
   if (parseInput !== undefined) {
     snapshot = {
       ...snapshot,
       parseInput: (args: JsonValue) => parseInput.call(tool, args),
+    };
+  }
+
+  if (tool.parseOutput !== undefined) {
+    const parseOutput = tool.parseOutput;
+    snapshot = {
+      ...snapshot,
+      parseOutput: (output: JsonValue) => parseOutput.call(tool, output),
     };
   }
 

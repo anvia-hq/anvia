@@ -73,6 +73,9 @@ describe("ui tools (@anvia/core/ui)", () => {
       requiresApproval: true,
     });
 
+    const inheritedTool = createUITool(showChart);
+    expect(inheritedTool.requiresApproval).toBe(true);
+
     const tool = createUITool(showChart, {
       handler: ({ title }) => `Saved ${title}`,
       requiresApproval: false,

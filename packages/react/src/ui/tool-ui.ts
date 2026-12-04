@@ -128,7 +128,9 @@ export function createToolUIRenderer<const Declarations extends readonly UIToolD
       throw new TypeError(`Duplicate UI tool declaration "${declaration.name}".`);
     }
 
-    const render = (renderers as Record<string, unknown>)[declaration.name];
+    const render = Object.hasOwn(renderers, declaration.name)
+      ? (renderers as Record<string, unknown>)[declaration.name]
+      : undefined;
 
     if (typeof render !== "function") {
       throw new TypeError(`Missing UI tool renderer for "${declaration.name}".`);

@@ -105,6 +105,31 @@ describe("createToolUIRenderer", () => {
     expect(screen.getByTestId("chart-error").textContent).toBe("Tool failed");
   });
 
+  it("preserves rawInput and sets input to undefined on error with invalid input", () => {
+    let captured: unknown;
+    const renderer = createToolUIRenderer([showChart], {
+      show_chart: (state) => {
+        captured = state;
+        return null;
+      },
+    });
+
+    renderer(
+      makePart({
+        state: "error",
+        input: { title: 42 },
+        error: { message: "Bad input" },
+      }),
+    );
+
+    expect(captured).toMatchObject({
+      status: "error",
+      input: undefined,
+      rawInput: { title: 42 },
+      error: { message: "Bad input" },
+    });
+  });
+
   it("validates input and output payloads for data-backed tools", () => {
     render(
       <>

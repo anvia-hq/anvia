@@ -126,7 +126,7 @@ export function UIChart({ kind, title, labels, series, className, style }: UICha
                     data-series={entry.label}
                     fill={color}
                     height={height}
-                    key={`${entry.label}-${pointIndex}`}
+                    key={`${entry.label}-${seriesIndex}-${pointIndex}`}
                     rx={2}
                     width={barWidth}
                     x={x}
@@ -150,7 +150,7 @@ export function UIChart({ kind, title, labels, series, className, style }: UICha
               if (points.length === 0) return null;
 
               return (
-                <g data-series={entry.label} key={entry.label}>
+                <g data-series={entry.label} key={`${entry.label}-${seriesIndex}`}>
                   {points.length > 1 ? (
                     <polyline
                       fill="none"
@@ -167,7 +167,7 @@ export function UIChart({ kind, title, labels, series, className, style }: UICha
                         cx={xForIndex(pointIndex)}
                         cy={valueToY(value)}
                         fill={color}
-                        key={`${entry.label}-${pointIndex}`}
+                        key={`${entry.label}-${seriesIndex}-${pointIndex}`}
                         r={3}
                       />
                     ) : null,
@@ -199,7 +199,7 @@ export function UIChart({ kind, title, labels, series, className, style }: UICha
       {series.length > 0 ? (
         <ul data-ui-slot="legend">
           {series.map((entry, index) => (
-            <li data-ui-slot="legend-item" key={entry.label}>
+            <li data-ui-slot="legend-item" key={`${entry.label}-${index}`}>
               <span
                 aria-hidden="true"
                 data-ui-slot="legend-swatch"

@@ -45,7 +45,9 @@ export function UITable({ title, columns, rows, className, style }: UITableProps
             rows.map((row, rowIndex) => (
               <tr key={rowIndex}>
                 {columns.map((column) => (
-                  <td key={column.key}>{formatCell(row[column.key])}</td>
+                  <td key={column.key}>
+                    {formatCell(Object.hasOwn(row, column.key) ? row[column.key] : undefined)}
+                  </td>
                 ))}
               </tr>
             ))

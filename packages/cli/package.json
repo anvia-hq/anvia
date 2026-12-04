@@ -1,6 +1,6 @@
 {
   "name": "@anvia/cli",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "CLI and interactive wizards for the Anvia ecosystem.",
   "author": "anvia",
   "license": "MIT",

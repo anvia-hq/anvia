@@ -1,5 +1,5 @@
 import { DownloadSimple, File, FolderOpen, TerminalWindow } from "@phosphor-icons/react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   StudioSandboxesSummary,
   StudioSandboxFileEntry,
@@ -21,58 +21,35 @@ import {
   StudioPageShell,
   StudioRefreshButton,
   studioSelectableRowClass,
-  StudioStatusBadge,
-  StudioSurface,
 } from "../../components/ui/studio";
 import { cn } from "../../lib/utils";
 import { errorMessage } from "../shared/format";
 import { requestJson } from "../shared/request";
-
-const maxInlinePreviewBytes = 1024 * 1024;
-const textExtensions = new Set([
-  "css",
-  "csv",
-  "env",
-  "gitignore",
-  "graphql",
-  "html",
-  "ini",
-  "java",
-  "js",
-  "json",
-  "jsx",
-  "log",
-  "md",
-  "mdx",
-  "mjs",
-  "py",
-  "rb",
-  "rs",
-  "sh",
-  "sql",
-  "svg",
-  "toml",
-  "ts",
-  "tsx",
-  "txt",
-  "xml",
-  "yaml",
-  "yml",
-]);
-const imageTypes = new Map([
-  ["gif", "image/gif"],
-  ["jpeg", "image/jpeg"],
-  ["jpg", "image/jpeg"],
-  ["png", "image/png"],
-  ["webp", "image/webp"],
-]);
+import {
+  basename,
+  classifyFile,
+  decodeTextBytes,
+  type FileClass,
+  type MediaKind,
+  maxInlineBytes,
+  type RenderedKind,
+} from "./file-kinds";
+import { CodeView, MediaView, PreviewNotice, RenderedView, ViewToggle } from "./file-viewers";
 
 type LoadState = "idle" | "loading";
 type FilePreview =
-  | { kind: "binary" | "large"; file: StudioSandboxFileEntry }
+  | { kind: "binary"; file: StudioSandboxFileEntry }
+  | { kind: "large"; file: StudioSandboxFileEntry; limit: number }
   | { kind: "image"; file: StudioSandboxFileEntry; url: string }
   | { kind: "loading"; file: StudioSandboxFileEntry }
-  | { kind: "text"; file: StudioSandboxFileEntry; text: string };
+  | { kind: "media"; file: StudioSandboxFileEntry; mediaKind: MediaKind; url: string }
+  | {
+      kind: "text";
+      file: StudioSandboxFileEntry;
+      language: string | undefined;
+      rendered: RenderedKind | undefined;
+      text: string;
+    };
 
 export function SandboxesPage(props: {
   enabled: boolean;
@@ -94,6 +71,7 @@ export function SandboxesPage(props: {
   const [processLogs, setProcessLogs] = useState<StudioSandboxProcessLogsResponse | undefined>();
   const [localError, setLocalError] = useState("");
   const previewRequest = useRef<AbortController | undefined>(undefined);
+  const directoryCache = useRef(new Map<string, StudioSandboxFileEntry[]>());
 
   const selectedRef = props.initialSandboxRef ?? sandboxes[0]?.ref ?? "";
   const selectedSandbox = sandboxes.find((sandbox) => sandbox.ref === selectedRef);
@@ -163,7 +141,16 @@ export function SandboxesPage(props: {
     }
 
     const controller = new AbortController();
-    setFileLoadState("loading");
+    const cacheKey = `${refreshSequence}:${selectedSandboxRef}:${currentPath}`;
+    const cached = directoryCache.current.get(cacheKey);
+
+    if (cached === undefined) {
+      setFileLoadState("loading");
+    } else {
+      setFiles(cached);
+      setFileLoadState("idle");
+    }
+
     const params = new URLSearchParams({ path: currentPath });
     void requestJson<StudioSandboxFilesResponse>(
       `/sandboxes/${encodeURIComponent(selectedSandboxRef)}/files?${params}`,
@@ -172,7 +159,10 @@ export function SandboxesPage(props: {
       refreshSequence === 0 ? "default" : "reload",
     )
       .then((response) => {
-        if (!controller.signal.aborted) setFiles(response.entries);
+        if (controller.signal.aborted) return;
+
+        directoryCache.current.set(cacheKey, response.entries);
+        setFiles(response.entries);
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
@@ -223,7 +213,9 @@ export function SandboxesPage(props: {
 
           setProcesses(response.processes);
           setSelectedProcessId((current) =>
-            response.processes.some((process) => process.id === current) ? current : "",
+            response.processes.some((process) => process.id === current)
+              ? current
+              : (response.processes[0]?.id ?? ""),
           );
         }),
       );
@@ -271,7 +263,7 @@ export function SandboxesPage(props: {
 
   useEffect(
     () => () => {
-      if (preview?.kind === "image") URL.revokeObjectURL(preview.url);
+      if (preview?.kind === "image" || preview?.kind === "media") URL.revokeObjectURL(preview.url);
     },
     [preview],
   );
@@ -291,16 +283,11 @@ export function SandboxesPage(props: {
         return;
       }
 
-      if ((file.size ?? 0) > maxInlinePreviewBytes) {
-        setPreview({ kind: "large", file });
-        return;
-      }
+      const fileClass = classifyFile(file.path);
+      const limit = maxInlineBytes(fileClass);
 
-      const extension = fileExtension(file.path);
-      const imageType = imageTypes.get(extension);
-
-      if (!textExtensions.has(extension) && imageType === undefined) {
-        setPreview({ kind: "binary", file });
+      if ((file.size ?? 0) > limit) {
+        setPreview({ kind: "large", file, limit });
         return;
       }
 
@@ -323,23 +310,12 @@ export function SandboxesPage(props: {
 
         if (controller.signal.aborted) return;
 
-        if (bytes.byteLength > maxInlinePreviewBytes) {
-          setPreview({ kind: "large", file });
+        if (bytes.byteLength > limit) {
+          setPreview({ kind: "large", file, limit });
           return;
         }
 
-        if (imageType !== undefined) {
-          const url = URL.createObjectURL(new Blob([bytes], { type: imageType }));
-          setPreview({ kind: "image", file, url });
-          return;
-        }
-
-        try {
-          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          setPreview({ kind: "text", file, text });
-        } catch {
-          setPreview({ kind: "binary", file });
-        }
+        setPreview(previewFromBytes(file, fileClass, bytes));
       } catch (error) {
         if (controller.signal.aborted) return;
 
@@ -396,56 +372,65 @@ export function SandboxesPage(props: {
             }
           />
         ) : (
-          <div className="grid min-h-0 min-w-0 grid-cols-[250px_minmax(300px,0.8fr)_minmax(400px,1.2fr)] gap-3 overflow-hidden">
-            <SandboxRail
-              sandboxes={sandboxes}
-              selectedRef={selectedRef}
-              onSelect={props.onSelectSandbox}
-            />
-            {supportsFiles ? (
-              <FileBrowser
-                currentPath={currentPath}
-                files={files}
-                loading={fileLoadState === "loading"}
-                onOpenDirectory={(filePath) => {
-                  clearPreview();
-                  setCurrentPath(filePath);
-                }}
-                onOpenFile={(file) => void openFile(file)}
-                onSelectPath={(filePath) => {
-                  clearPreview();
-                  setCurrentPath(filePath);
-                }}
+          <div
+            className={cn(
+              "grid min-h-0 min-w-0 gap-3 overflow-hidden",
+              sandboxes.length > 1 ? "grid-cols-[240px_minmax(0,1fr)]" : "grid-cols-1",
+            )}
+          >
+            {sandboxes.length > 1 ? (
+              <SandboxRail
+                sandboxes={sandboxes}
+                selectedRef={selectedRef}
+                onSelect={props.onSelectSandbox}
+              />
+            ) : null}
+            {selectedSandbox === undefined ? (
+              <StudioEmptyState
+                title="Sandbox unavailable"
+                text="The requested live sandbox is not registered by this Studio runtime."
               />
             ) : (
-              <StudioEmptyState
-                title="Files unavailable"
-                text="This registration did not expose file inspection."
-              />
-            )}
-            <div className="grid min-h-0 gap-3 overflow-y-auto pr-1">
-              {selectedSandbox === undefined ? (
-                <StudioEmptyState
-                  title="Sandbox unavailable"
-                  text="The requested live sandbox is not registered by this Studio runtime."
-                />
-              ) : (
-                <>
-                  <SandboxOverview sandbox={selectedSandbox} error={localError} />
+              <div className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_224px] gap-3">
+                <SandboxOverview sandbox={selectedSandbox} error={localError} />
+                <div className="grid min-h-0 min-w-0 grid-cols-[minmax(240px,320px)_minmax(0,1fr)] gap-3">
+                  {supportsFiles ? (
+                    <FileBrowser
+                      currentPath={currentPath}
+                      files={files}
+                      loading={fileLoadState === "loading"}
+                      onOpenDirectory={(filePath) => {
+                        clearPreview();
+                        setCurrentPath(filePath);
+                      }}
+                      onOpenFile={(file) => void openFile(file)}
+                      onSelectPath={(filePath) => {
+                        clearPreview();
+                        setCurrentPath(filePath);
+                      }}
+                      selectedPath={preview?.file.path}
+                    />
+                  ) : (
+                    <StudioEmptyState
+                      className="rounded-xl bg-card"
+                      title="Files unavailable"
+                      text="This registration did not expose file inspection."
+                    />
+                  )}
                   <FilePreviewPanel preview={preview} sandboxRef={selectedSandbox.ref} />
-                  <RuntimePanel
-                    loading={runtimeLoadState === "loading"}
-                    logs={processLogs}
-                    ports={ports}
-                    processes={processes}
-                    selectedProcessId={selectedProcessId}
-                    supportsPorts={selectedSandbox.capabilities.ports}
-                    supportsProcesses={selectedSandbox.capabilities.processes}
-                    onSelectProcess={setSelectedProcessId}
-                  />
-                </>
-              )}
-            </div>
+                </div>
+                <RuntimePanel
+                  loading={runtimeLoadState === "loading"}
+                  logs={processLogs}
+                  ports={ports}
+                  processes={processes}
+                  selectedProcessId={selectedProcessId}
+                  supportsPorts={selectedSandbox.capabilities.ports}
+                  supportsProcesses={selectedSandbox.capabilities.processes}
+                  onSelectProcess={setSelectedProcessId}
+                />
+              </div>
+            )}
           </div>
         )}
       </StudioPageContent>
@@ -453,26 +438,49 @@ export function SandboxesPage(props: {
   );
 }
 
+function previewFromBytes(
+  file: StudioSandboxFileEntry,
+  fileClass: FileClass,
+  bytes: ArrayBuffer,
+): FilePreview {
+  if (fileClass.kind === "image" || fileClass.kind === "media") {
+    const url = URL.createObjectURL(new Blob([bytes], { type: fileClass.mime }));
+    return fileClass.kind === "image"
+      ? { kind: "image", file, url }
+      : { kind: "media", file, mediaKind: fileClass.mediaKind, url };
+  }
+
+  const text = decodeTextBytes(bytes);
+
+  if (text === undefined) return { kind: "binary", file };
+
+  return {
+    kind: "text",
+    file,
+    language: fileClass.kind === "text" ? fileClass.language : undefined,
+    rendered: fileClass.kind === "text" ? fileClass.rendered : undefined,
+    text,
+  };
+}
+
+const panelClass = "min-h-0 min-w-0 overflow-hidden rounded-xl bg-card";
+const panelLabelClass = "text-xs font-medium uppercase tracking-label text-muted-foreground";
+
 function SandboxRail(props: {
   sandboxes: StudioSandboxSummary[];
   selectedRef: string;
   onSelect: (sandboxRef: string) => void;
 }) {
   return (
-    <StudioSurface className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
-      <div className="border-b border-hair px-4 py-3">
-        <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-          Workspaces
-        </span>
-        <p className="m-0 mt-1 text-xs text-muted-foreground">
-          {props.sandboxes.length} live {props.sandboxes.length === 1 ? "session" : "sessions"}
-        </p>
+    <div className={cn(panelClass, "grid grid-rows-[auto_minmax(0,1fr)]")}>
+      <div className="px-4 pt-4 pb-2">
+        <span className={panelLabelClass}>Workspaces</span>
       </div>
-      <div className="min-h-0 overflow-y-auto p-2">
+      <div className="min-h-0 overflow-y-auto px-2 pb-2">
         {props.sandboxes.map((sandbox) => (
           <Button
             className={cn(
-              "mb-1 grid h-auto min-h-16 w-full justify-stretch gap-1 px-3 py-2.5 text-left",
+              "mb-0.5 grid h-auto w-full justify-stretch gap-0.5 px-3 py-2 text-left",
               studioSelectableRowClass(sandbox.ref === props.selectedRef),
             )}
             aria-current={sandbox.ref === props.selectedRef ? "true" : undefined}
@@ -481,21 +489,14 @@ function SandboxRail(props: {
             variant="ghost"
             onClick={() => props.onSelect(sandbox.ref)}
           >
-            <span className="flex min-w-0 items-center justify-between gap-2">
-              <strong className="truncate text-sm font-semibold text-foreground">
-                {sandbox.id}
-              </strong>
-              <StudioStatusBadge className="shrink-0 px-1.5 py-0.5 text-xs">
-                {sandbox.provider}
-              </StudioStatusBadge>
-            </span>
+            <strong className="truncate text-sm font-medium text-foreground">{sandbox.id}</strong>
             <span className="truncate font-mono text-xs font-normal text-muted-foreground">
-              {sandbox.workdir}
+              {sandbox.provider} · {sandbox.workdir}
             </span>
           </Button>
         ))}
       </div>
-    </StudioSurface>
+    </div>
   );
 }
 
@@ -503,23 +504,18 @@ function FileBrowser(props: {
   currentPath: string;
   files: StudioSandboxFileEntry[];
   loading: boolean;
+  selectedPath: string | undefined;
   onOpenDirectory: (path: string) => void;
   onOpenFile: (file: StudioSandboxFileEntry) => void;
   onSelectPath: (path: string) => void;
 }) {
   const breadcrumbs = useMemo(() => sandboxBreadcrumbs(props.currentPath), [props.currentPath]);
   return (
-    <StudioSurface className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)]">
-      <div className="border-b border-hair px-4 py-3">
-        <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-          Files
-        </span>
-        <p className="m-0 mt-1 text-xs text-muted-foreground">One level at a time</p>
-      </div>
-      <div className="flex min-h-10 items-center gap-1 overflow-x-auto border-b border-hair px-3 py-1.5">
+    <div className={cn(panelClass, "grid grid-rows-[auto_minmax(0,1fr)]")}>
+      <div className="flex min-h-12 items-center gap-0.5 overflow-x-auto px-3 pt-2">
         {breadcrumbs.map((breadcrumb, index) => (
-          <span className="flex items-center gap-1" key={breadcrumb.path}>
-            {index > 0 ? <span className="text-dim">/</span> : null}
+          <span className="flex shrink-0 items-center gap-0.5" key={breadcrumb.path}>
+            {index > 1 ? <span className="text-dim">/</span> : null}
             <Button
               className="h-7 min-h-7 px-2 font-mono text-xs"
               size="sm"
@@ -532,14 +528,14 @@ function FileBrowser(props: {
           </span>
         ))}
       </div>
-      <div className="min-h-0 overflow-y-auto p-2">
-        {props.loading ? (
-          <StudioEmptyState
-            size="compact"
-            title="Loading workspace"
-            text="Reading files from the selected sandbox."
-          />
-        ) : null}
+      <div
+        aria-busy={props.loading}
+        className={cn(
+          "min-h-0 overflow-y-auto px-2 pb-2 transition-opacity duration-150",
+          props.loading && props.files.length > 0 && "opacity-50",
+        )}
+      >
+        {props.loading && props.files.length === 0 ? <ListSkeleton /> : null}
         {!props.loading && props.files.length === 0 ? (
           <StudioEmptyState
             size="compact"
@@ -549,7 +545,10 @@ function FileBrowser(props: {
         ) : null}
         {props.files.map((file) => (
           <Button
-            className="mb-0.5 grid h-10 min-h-10 w-full grid-cols-[18px_minmax(0,1fr)_auto] justify-stretch gap-2 rounded-md px-2.5 text-left text-xs font-medium"
+            className={cn(
+              "mb-0.5 grid h-9 min-h-9 w-full grid-cols-[18px_minmax(0,1fr)_auto] justify-stretch gap-2 px-2.5 text-left text-sm font-normal",
+              studioSelectableRowClass(file.path === props.selectedPath),
+            )}
             key={file.path}
             type="button"
             variant="ghost"
@@ -564,132 +563,161 @@ function FileBrowser(props: {
             />
             <span className="truncate text-foreground">{basename(file.path)}</span>
             <span className="font-mono text-xs font-normal text-muted-foreground">
-              {file.type === "file" ? formatBytes(file.size) : file.type}
+              {file.type === "file" ? formatBytes(file.size) : ""}
             </span>
           </Button>
         ))}
       </div>
-    </StudioSurface>
+    </div>
   );
 }
 
 function SandboxOverview(props: { sandbox: StudioSandboxSummary; error: string }) {
+  const views = props.sandbox.views.map((view) => `${view.label} (${view.protocol})`);
   return (
-    <StudioSurface className="p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-            Active sandbox
-          </span>
-          <h2 className="m-0 mt-1 truncate text-lg font-semibold text-foreground">
-            {props.sandbox.id}
-          </h2>
-          <p className="m-0 mt-1 truncate font-mono text-xs text-muted-foreground">
-            {props.sandbox.workdir}
-          </p>
-        </div>
-        <StudioStatusBadge>{props.sandbox.provider}</StudioStatusBadge>
+    <div className="grid min-w-0 gap-1.5 px-1">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h2 className="m-0 min-w-0 truncate font-heading text-base font-medium text-foreground">
+          {props.sandbox.id}
+        </h2>
+        <span className="font-mono text-xs text-muted-foreground">
+          {props.sandbox.provider} · {props.sandbox.workdir}
+        </span>
       </div>
-      <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
-        <MetadataList label="Agents" values={props.sandbox.agentIds} />
-        <MetadataList label="Sandbox tools" values={props.sandbox.toolNames} />
-        <MetadataList
-          label="Views"
-          values={props.sandbox.views.map((view) => `${view.label} (${view.protocol})`)}
-        />
-      </div>
+      <dl className="m-0 flex min-w-0 flex-wrap gap-x-6 gap-y-1 text-xs">
+        <MetadataItem label="Agents" values={props.sandbox.agentIds} />
+        <MetadataItem label="Tools" values={props.sandbox.toolNames} />
+        <MetadataItem label="Views" values={views} />
+      </dl>
       {props.error.length > 0 ? (
-        <p className="m-0 mt-3 rounded-lg border border-status-danger-ink bg-status-danger-fill px-3 py-2 text-xs leading-5 text-destructive">
+        <p className="m-0 mt-1 rounded-lg bg-status-danger-fill px-3 py-2 text-xs leading-5 text-destructive">
           {props.error}
         </p>
       ) : null}
-    </StudioSurface>
+    </div>
   );
 }
 
-function MetadataList(props: { label: string; values: string[] }) {
+function MetadataItem(props: { label: string; values: string[] }) {
+  if (props.values.length === 0) return null;
+
   return (
-    <div className="rounded-lg border border-hair bg-background p-3">
-      <span className="font-semibold uppercase tracking-widest text-muted-foreground">
-        {props.label}
-      </span>
-      <p className="m-0 mt-1 break-words font-mono leading-5 text-foreground">
-        {props.values.join(", ") || "-"}
-      </p>
+    <div className="flex min-w-0 items-baseline gap-2">
+      <dt className="shrink-0 text-muted-foreground">{props.label}</dt>
+      <dd className="m-0 min-w-0 break-words font-mono text-foreground">
+        {props.values.join(", ")}
+      </dd>
     </div>
   );
 }
 
 function FilePreviewPanel(props: { preview: FilePreview | undefined; sandboxRef: string }) {
-  const file = props.preview?.file;
   return (
-    <StudioSurface className="grid min-h-64 grid-rows-[auto_minmax(0,1fr)]">
-      <div className="flex min-h-12 items-center justify-between gap-3 border-b border-hair px-4 py-2">
-        <div className="min-w-0">
-          <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-            Preview
-          </span>
-          <p className="m-0 mt-0.5 truncate font-mono text-xs text-muted-foreground">
+    <FilePreviewContent
+      key={props.preview?.file.path ?? ""}
+      preview={props.preview}
+      sandboxRef={props.sandboxRef}
+    />
+  );
+}
+
+function FilePreviewContent(props: { preview: FilePreview | undefined; sandboxRef: string }) {
+  const [mode, setMode] = useState<"rendered" | "source">("rendered");
+  const { preview } = props;
+  const file = preview?.file;
+  const rendered = preview?.kind === "text" ? preview.rendered : undefined;
+  return (
+    <div className={cn(panelClass, "grid grid-rows-[auto_minmax(0,1fr)]")}>
+      <div className="flex min-h-12 items-center justify-between gap-3 px-4 pt-2">
+        <div className="flex min-w-0 items-baseline gap-3">
+          <span className={panelLabelClass}>Preview</span>
+          <span className="truncate font-mono text-xs text-muted-foreground">
             {file?.path ?? "Select a file"}
-          </p>
+          </span>
         </div>
-        {file !== undefined ? (
-          <Button asChild size="sm" variant="secondary">
-            <a href={fileContentUrl(props.sandboxRef, file.path, true)}>
-              <StudioIcon icon={DownloadSimple} aria-hidden="true" />
-              Download
-            </a>
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-2">
+          {rendered !== undefined ? <ViewToggle mode={mode} onChange={setMode} /> : null}
+          {file !== undefined ? (
+            <Button asChild size="sm" variant="secondary">
+              <a href={fileContentUrl(props.sandboxRef, file.path, true)}>
+                <StudioIcon icon={DownloadSimple} aria-hidden="true" />
+                Download
+              </a>
+            </Button>
+          ) : null}
+        </div>
       </div>
       <div className="grid min-h-0 place-items-center overflow-auto">
-        {props.preview === undefined ? (
+        {preview === undefined ? (
           <StudioEmptyState
-            className="h-full rounded-none"
+            className="h-full border-0"
             size="compact"
             title="No file selected"
             text="Choose a regular file to inspect its contents."
           />
         ) : null}
-        {props.preview?.kind === "loading" ? (
-          <StudioEmptyState
-            className="h-full rounded-none"
-            size="compact"
-            title="Loading preview"
-            text="Reading the selected file."
-          />
+        {preview?.kind === "loading" ? <PreviewSkeleton /> : null}
+        {preview?.kind === "text" && rendered !== undefined && mode === "rendered" ? (
+          <RenderedView kind={rendered} text={preview.text} title={basename(preview.file.path)} />
         ) : null}
-        {props.preview?.kind === "text" ? (
-          <pre className="m-0 h-full min-h-48 w-full overflow-auto whitespace-pre-wrap break-words rounded-lg border border-hair bg-card p-4 font-mono text-xs leading-5 text-foreground">
-            {props.preview.text}
-          </pre>
+        {preview?.kind === "text" && (rendered === undefined || mode === "source") ? (
+          <CodeView language={preview.language} text={preview.text} />
         ) : null}
-        {props.preview?.kind === "image" ? (
+        {preview?.kind === "image" ? (
           <img
-            className="max-h-96 max-w-full rounded-lg border border-hair object-contain"
-            src={props.preview.url}
-            alt={basename(props.preview.file.path)}
+            className="max-h-full max-w-full rounded-lg object-contain p-4"
+            src={preview.url}
+            alt={basename(preview.file.path)}
           />
         ) : null}
-        {props.preview?.kind === "binary" ? (
+        {preview?.kind === "media" ? (
+          <MediaView
+            kind={preview.mediaKind}
+            title={basename(preview.file.path)}
+            url={preview.url}
+          />
+        ) : null}
+        {preview?.kind === "binary" ? (
           <PreviewNotice text="This file type is download-only and will not be rendered in Studio." />
         ) : null}
-        {props.preview?.kind === "large" ? (
-          <PreviewNotice text="This file is larger than the 1 MiB inline preview limit." />
+        {preview?.kind === "large" ? (
+          <PreviewNotice
+            text={`This file is larger than the ${formatBytes(preview.limit)} inline preview limit.`}
+          />
         ) : null}
       </div>
-    </StudioSurface>
-  );
-}
-
-function PreviewNotice(props: { text: string }) {
-  return (
-    <div className="grid max-w-sm justify-items-center gap-2 text-center">
-      <StudioIcon className="h-6 w-6 text-muted-foreground" icon={File} aria-hidden="true" />
-      <p className="m-0 text-xs leading-5 text-muted-foreground">{props.text}</p>
     </div>
   );
 }
+
+function ListSkeleton() {
+  return (
+    <div aria-hidden="true" className="grid gap-0.5">
+      {[62, 44, 70, 52, 58].map((width, index) => (
+        <div className="flex h-9 items-center gap-2 px-2.5" key={index}>
+          <div className="size-4 animate-pulse rounded bg-muted" />
+          <div className="h-3 animate-pulse rounded bg-muted" style={{ width: `${width}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PreviewSkeleton() {
+  return (
+    <div aria-hidden="true" className="grid h-full w-full content-start gap-2.5 px-4 pt-3">
+      {[48, 72, 36, 64, 52, 28].map((width, index) => (
+        <div
+          className="h-3 animate-pulse rounded bg-muted"
+          key={index}
+          style={{ width: `${width}%` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+type DockTab = "processes" | "ports";
 
 function RuntimePanel(props: {
   loading: boolean;
@@ -701,147 +729,168 @@ function RuntimePanel(props: {
   supportsProcesses: boolean;
   onSelectProcess: (processId: string) => void;
 }) {
-  function renderPorts() {
-    if (!props.supportsPorts) {
-      return <RuntimeEmpty text="Published ports are not supported by this sandbox." />;
-    }
-
-    if (props.ports.length === 0) {
-      return <RuntimeEmpty text="No ports are published." />;
-    }
-
-    return (
-      <div className="grid gap-1">
-        {props.ports.map((port) => (
-          <div
-            className="grid grid-cols-[90px_minmax(0,1fr)] gap-3 rounded-md border border-hair px-3 py-2 font-mono text-xs"
-            key={`${port.containerPort}:${port.hostPort}`}
-          >
-            <span className="text-foreground">
-              {port.containerPort}/{port.protocol}
-            </span>
-            <span className="truncate text-muted-foreground">
-              {port.host}:{port.hostPort}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  function renderProcesses() {
-    if (!props.supportsProcesses) {
-      return <RuntimeEmpty text="Managed processes are not supported by this sandbox." />;
-    }
-
-    if (props.processes.length === 0) {
-      return <RuntimeEmpty text="No managed processes are recorded." />;
-    }
-
-    return (
-      <div className="grid gap-1">
-        {props.processes.map((process) => (
-          <Button
-            className={cn(
-              "grid h-auto min-h-11 w-full grid-cols-[minmax(0,1fr)_auto] justify-stretch gap-3 px-3 py-2 text-left",
-              studioSelectableRowClass(process.id === props.selectedProcessId),
-            )}
-            aria-current={process.id === props.selectedProcessId ? "true" : undefined}
-            key={process.id}
-            type="button"
-            variant="ghost"
-            onClick={() => props.onSelectProcess(process.id)}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <StudioIcon
-                className="text-muted-foreground"
-                icon={TerminalWindow}
-                aria-hidden="true"
-              />
-              <span className="truncate font-mono text-xs text-foreground">
-                {[process.command, ...process.args].join(" ")}
-              </span>
-            </span>
-            <StudioStatusBadge className="px-1.5 py-0.5 text-xs">
-              {process.status}
-            </StudioStatusBadge>
-          </Button>
-        ))}
-      </div>
-    );
-  }
+  const [tab, setTab] = useState<DockTab>("processes");
+  const tabs: Array<{ id: DockTab; label: string; count: number }> = [
+    { id: "processes", label: "Processes", count: props.processes.length },
+    { id: "ports", label: "Ports", count: props.ports.length },
+  ];
 
   return (
-    <StudioSurface className="p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-label text-muted-foreground">
-            Runtime
-          </span>
-          <p className="m-0 mt-1 text-xs text-muted-foreground">
-            Published ports and managed processes
-          </p>
-        </div>
-        {props.loading ? <StudioStatusBadge>Refreshing</StudioStatusBadge> : null}
-      </div>
-
-      <div className="mt-4 grid gap-4">
-        <RuntimeSection title="Ports">{renderPorts()}</RuntimeSection>
-
-        <RuntimeSection title="Processes">{renderProcesses()}</RuntimeSection>
-
-        {props.selectedProcessId.length > 0 ? (
-          <RuntimeSection title="Process logs">
-            {props.logs === undefined ? (
-              <RuntimeEmpty text="Loading the latest bounded output." />
-            ) : (
-              <div className="grid gap-2">
-                <LogBlock
-                  label="stdout"
-                  text={props.logs.stdout}
-                  truncated={props.logs.stdoutTruncated}
-                />
-                <LogBlock
-                  label="stderr"
-                  text={props.logs.stderr}
-                  truncated={props.logs.stderrTruncated}
-                />
-              </div>
+    <div className={cn(panelClass, "grid grid-rows-[auto_minmax(0,1fr)]")}>
+      <div className="flex items-center gap-1 px-3 pt-2" role="tablist">
+        {tabs.map((item) => (
+          <Button
+            aria-selected={tab === item.id}
+            className={cn(
+              "h-7 gap-1.5 px-2.5 text-xs font-medium",
+              tab === item.id ? "bg-muted text-foreground" : "text-muted-foreground",
             )}
-          </RuntimeSection>
+            key={item.id}
+            role="tab"
+            size="sm"
+            type="button"
+            variant="ghost"
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+            <span className="font-mono font-normal text-muted-foreground">{item.count}</span>
+          </Button>
+        ))}
+        {props.loading ? (
+          <span className="ml-auto pr-1 text-xs text-muted-foreground">Refreshing</span>
         ) : null}
       </div>
-    </StudioSurface>
+      {tab === "ports" ? (
+        <div className="min-h-0 overflow-y-auto p-2" role="tabpanel">
+          <PortList ports={props.ports} supported={props.supportsPorts} />
+        </div>
+      ) : (
+        <div
+          className="grid min-h-0 grid-cols-[minmax(200px,0.8fr)_minmax(0,1.6fr)] gap-2 p-2"
+          role="tabpanel"
+        >
+          <div className="min-h-0 overflow-y-auto">
+            <ProcessList
+              processes={props.processes}
+              selectedProcessId={props.selectedProcessId}
+              supported={props.supportsProcesses}
+              onSelect={props.onSelectProcess}
+            />
+          </div>
+          <div className="min-h-0 overflow-y-auto">
+            <ProcessLogs logs={props.logs} selectedProcessId={props.selectedProcessId} />
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
-function RuntimeSection(props: { title: string; children: ReactNode }) {
+function PortList(props: { ports: StudioSandboxPort[]; supported: boolean }) {
+  if (!props.supported) {
+    return <RuntimeEmpty text="Published ports are not supported by this sandbox." />;
+  }
+
+  if (props.ports.length === 0) {
+    return <RuntimeEmpty text="No ports are published." />;
+  }
+
   return (
-    <section className="grid gap-2">
-      <h3 className="m-0 text-xs font-semibold uppercase tracking-label text-muted-foreground">
-        {props.title}
-      </h3>
-      {props.children}
-    </section>
+    <div className="grid gap-0.5">
+      {props.ports.map((port) => (
+        <div
+          className="grid grid-cols-[96px_minmax(0,1fr)] gap-3 px-3 py-1.5 font-mono text-xs"
+          key={`${port.containerPort}:${port.hostPort}`}
+        >
+          <span className="text-foreground">
+            {port.containerPort}/{port.protocol}
+          </span>
+          <span className="truncate text-muted-foreground">
+            {port.host}:{port.hostPort}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ProcessList(props: {
+  processes: StudioSandboxProcess[];
+  selectedProcessId: string;
+  supported: boolean;
+  onSelect: (processId: string) => void;
+}) {
+  if (!props.supported) {
+    return <RuntimeEmpty text="Managed processes are not supported by this sandbox." />;
+  }
+
+  if (props.processes.length === 0) {
+    return <RuntimeEmpty text="No managed processes are recorded." />;
+  }
+
+  return (
+    <div className="grid gap-0.5">
+      {props.processes.map((process) => (
+        <Button
+          className={cn(
+            "grid h-9 w-full grid-cols-[minmax(0,1fr)_auto] justify-stretch gap-3 px-3 text-left",
+            studioSelectableRowClass(process.id === props.selectedProcessId),
+          )}
+          aria-current={process.id === props.selectedProcessId ? "true" : undefined}
+          key={process.id}
+          type="button"
+          variant="ghost"
+          onClick={() => props.onSelect(process.id)}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <StudioIcon
+              className="text-muted-foreground"
+              icon={TerminalWindow}
+              aria-hidden="true"
+            />
+            <span className="truncate font-mono text-xs text-foreground">
+              {[process.command, ...process.args].join(" ")}
+            </span>
+          </span>
+          <span className="text-xs font-normal text-muted-foreground">{process.status}</span>
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function ProcessLogs(props: {
+  logs: StudioSandboxProcessLogsResponse | undefined;
+  selectedProcessId: string;
+}) {
+  if (props.selectedProcessId.length === 0) {
+    return <RuntimeEmpty text="Select a process to read its latest output." />;
+  }
+
+  if (props.logs === undefined) {
+    return <RuntimeEmpty text="Loading the latest bounded output." />;
+  }
+
+  return (
+    <div className="grid gap-2">
+      <LogBlock label="stdout" text={props.logs.stdout} truncated={props.logs.stdoutTruncated} />
+      <LogBlock label="stderr" text={props.logs.stderr} truncated={props.logs.stderrTruncated} />
+    </div>
   );
 }
 
 function RuntimeEmpty(props: { text: string }) {
-  return (
-    <p className="m-0 rounded-md border border-dashed border-hair px-3 py-2 text-xs leading-5 text-muted-foreground">
-      {props.text}
-    </p>
-  );
+  return <p className="m-0 px-3 py-1 text-xs leading-5 text-muted-foreground">{props.text}</p>;
 }
 
 function LogBlock(props: { label: string; text: string; truncated: boolean }) {
   return (
-    <div className="overflow-hidden rounded-md border border-hair bg-background">
-      <div className="flex items-center justify-between border-b border-hair px-3 py-1.5 text-xs font-semibold uppercase tracking-label text-muted-foreground">
-        <span>{props.label}</span>
+    <div className="overflow-hidden rounded-lg bg-background">
+      <div className="flex items-center justify-between px-3 pt-2 text-xs text-muted-foreground">
+        <span className="font-medium">{props.label}</span>
         {props.truncated ? <span>truncated</span> : null}
       </div>
-      <pre className="m-0 max-h-48 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-xs leading-5 text-foreground">
+      <pre className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words px-3 pt-1 pb-3 font-mono text-xs leading-5 text-foreground">
         {props.text || "No output"}
       </pre>
     </div>
@@ -866,16 +915,6 @@ function fileContentUrl(sandboxRef: string, filePath: string, download = false):
   if (download) params.set("download", "1");
 
   return `/sandboxes/${encodeURIComponent(sandboxRef)}/files/content?${params}`;
-}
-
-function fileExtension(filePath: string): string {
-  const name = basename(filePath).toLowerCase();
-  const dot = name.lastIndexOf(".");
-  return dot < 0 ? name : name.slice(dot + 1);
-}
-
-function basename(filePath: string): string {
-  return filePath.split("/").at(-1) ?? filePath;
 }
 
 function formatBytes(size: number | undefined): string {

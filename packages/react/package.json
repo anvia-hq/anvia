@@ -75,6 +75,10 @@
     "./thread-list": {
       "types": "./dist/thread-list/index.d.ts",
       "import": "./dist/thread-list/index.js"
+    },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "import": "./dist/ui/index.js"
     }
   },
   "scripts": {

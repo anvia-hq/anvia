@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   composeToolUIRenderers,
   createToolUIRenderer,
+  UIChart,
+  UITable,
   type UIToolDeclaration,
   type UIToolSchema,
 } from "../src/index";
@@ -269,5 +271,54 @@ describe("createToolUIRenderer", () => {
       // @ts-expect-error Testing runtime guard when types are bypassed.
       createToolUIRenderer([customDecl], {}),
     ).toThrow('Missing UI tool renderer for "custom".');
+  });
+});
+
+describe("starter UI components", () => {
+  it("renders bar and line UIChart variants with SVG geometry", () => {
+    const { container } = render(
+      <>
+        <UIChart
+          kind="bar"
+          labels={["Jan", "Feb"]}
+          series={[{ label: "Signups", values: [10, 25] }]}
+          title="Monthly Signups"
+        />
+        <UIChart
+          kind="line"
+          labels={["Q1", "Q2"]}
+          series={[{ label: "Revenue", values: [100, 140] }]}
+          title="Quarterly Revenue"
+        />
+      </>,
+    );
+
+    expect(screen.getByRole("img", { name: "Monthly Signups" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Quarterly Revenue" })).toBeTruthy();
+    expect(container.querySelectorAll("rect")).toHaveLength(2);
+    expect(container.querySelectorAll("polyline")).toHaveLength(1);
+    expect(container.querySelectorAll("circle")).toHaveLength(2);
+  });
+
+  it("renders UITable with columns, rows, and empty state", () => {
+    render(
+      <>
+        <UITable
+          columns={[
+            { key: "region", label: "Region" },
+            { key: "revenue", label: "Revenue" },
+          ]}
+          rows={[{ region: "APAC", revenue: 42000 }, { region: "EMEA" }]}
+          title="Regional Revenue"
+        />
+        <UITable columns={[{ key: "name", label: "Name" }]} rows={[]} title="Empty Table" />
+      </>,
+    );
+
+    expect(screen.getByText("Regional Revenue")).toBeTruthy();
+    expect(screen.getByText("APAC")).toBeTruthy();
+    expect(screen.getByText("42000")).toBeTruthy();
+    expect(screen.getByText("—")).toBeTruthy();
+    expect(screen.getByText("No rows")).toBeTruthy();
   });
 });

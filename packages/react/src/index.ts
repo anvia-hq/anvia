@@ -126,11 +126,16 @@ export type {
   ToolUIRendererMap,
   ToolUIRenderFn,
   ToolUIState,
+  UIChartProps,
+  UIChartSeries,
+  UITableCellValue,
+  UITableColumn,
+  UITableProps,
   UIToolDeclaration,
   UIToolSchema,
   UIToolSchemaOutput,
 } from "./ui/index";
-export { composeToolUIRenderers, createToolUIRenderer } from "./ui/index";
+export { composeToolUIRenderers, createToolUIRenderer, UIChart, UITable } from "./ui/index";
 export type {
   UseSmoothStreamTextOptions,
   UseSmoothStreamTextResult,

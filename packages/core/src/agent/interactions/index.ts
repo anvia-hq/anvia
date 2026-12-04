@@ -7,6 +7,7 @@ export type {
   AgentQuestionPrompt,
   AgentToolApprovalRequest,
   AgentToolQuestionRequest,
+  AgentToolResponseRequest,
 } from "./schemas";
 export {
   agentContinuationSchema,

@@ -3,6 +3,7 @@ import { parseAgentQuestionPrompts } from "../../agent/interactions/schemas";
 import { type AgentLifecycle, lifecycleSnapshot } from "../../agent/lifecycle";
 import type {
   JsonObject,
+  JsonValue,
   ToolCallPart,
   ToolDefinition,
   ToolResultContentPart,
@@ -183,6 +184,23 @@ export class ToolCallExecutor {
               toolExecutionFailed = outcome.failed;
             }
 
+            if (prepared !== undefined && tool !== undefined && tool.requiresResponse === true) {
+              const interaction = {
+                type: "tool-response",
+                id: globalThis.crypto.randomUUID(),
+                toolName: toolCall.toolName,
+                toolCallId: toolCall.toolCallId,
+                internalCallId,
+                input: prepared.input as JsonValue,
+              } as const;
+
+              if (toolCall.callId !== undefined) {
+                Object.assign(interaction, { callId: toolCall.callId });
+              }
+
+              throw new AgentInteractionSignal(interaction);
+            }
+
             if (prepared !== undefined && isQuestionTool(tool)) {
               try {
                 const questions = parseAgentQuestionPrompts(
@@ -340,6 +358,10 @@ export class ToolCallExecutor {
 
     if (isQuestionTool(tool)) {
       throw new TypeError("Question interactions are resolved from their submitted answers.");
+    }
+
+    if (tool.requiresResponse === true) {
+      throw new TypeError("Response interactions are resolved from their submitted output.");
     }
 
     const { hookArgs, toolObservation } = await this.openToolCall(
@@ -608,7 +630,9 @@ export class ToolCallExecutor {
       const tool = this.agent.getTool(toolCall.toolName);
       return (
         tool !== undefined &&
-        (toolMayRequireApproval(tool.requiresApproval) || isQuestionTool(tool))
+        (toolMayRequireApproval(tool.requiresApproval) ||
+          isQuestionTool(tool) ||
+          tool.requiresResponse === true)
       );
     });
   }

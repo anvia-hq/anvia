@@ -132,6 +132,17 @@ const toolQuestionResponsePartSchema = z
   })
   .strict();
 
+const toolOutputResponsePartSchema = z
+  .object({
+    type: z.literal("tool-response-response"),
+    interactionId: z.string().min(1),
+    toolCallId: z.string().min(1),
+    callId: z.string().optional(),
+    toolName: z.string().min(1),
+    output: jsonValueSchema,
+  })
+  .strict();
+
 export type MessageMetadataSchema<Metadata extends JsonObject> = z.ZodType<Metadata>;
 
 export function createMessageSchema<Metadata extends JsonObject>(options: {
@@ -176,6 +187,7 @@ export function createMessageSchema<Metadata extends JsonObject>(options: {
           toolResultPartSchema,
           toolApprovalResponsePartSchema,
           toolQuestionResponsePartSchema,
+          toolOutputResponsePartSchema,
         ]),
       ),
       metadata,

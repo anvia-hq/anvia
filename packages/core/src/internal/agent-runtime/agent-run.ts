@@ -72,6 +72,7 @@ import {
 } from "../../retry";
 import type { AgentMiddleware } from "../../agent/middleware";
 import { isQuestionTool } from "../../tool/question-tool";
+import { normalizeToolResultOutput } from "../../tool/tool";
 import { abortError, throwIfAborted } from "../abort";
 import { createAsyncQueue } from "../async-queue";
 import { createCompletionRequest } from "../completion-request";
@@ -1470,7 +1471,7 @@ export class AgentRun<Output = string, M extends CompletionModel = CompletionMod
         };
         results.push(await executor.resolveResumed(pending, output, onResult, observation));
       }
-    } else {
+    } else if (response.type === "tool-question") {
       const currentTool = this.agent.getTool(pending.toolCall.toolName);
 
       if (currentTool === undefined || !isQuestionTool(currentTool)) {
@@ -1480,6 +1481,21 @@ export class AgentRun<Output = string, M extends CompletionModel = CompletionMod
       }
 
       const output = questionResult(response.answers);
+      results.push(await executor.resolveResumed(pending, output, onResult, observation));
+    } else {
+      const currentTool = this.agent.getTool(pending.toolCall.toolName);
+
+      if (currentTool === undefined || currentTool.requiresResponse !== true) {
+        throw new TypeError(
+          `Cannot resume response interaction because tool "${pending.toolCall.toolName}" is no longer registered as a response tool.`,
+        );
+      }
+
+      const validatedOutput =
+        currentTool.parseOutput === undefined
+          ? response.output
+          : currentTool.parseOutput(response.output);
+      const output = normalizeToolResultOutput(validatedOutput);
       results.push(await executor.resolveResumed(pending, output, onResult, observation));
     }
 

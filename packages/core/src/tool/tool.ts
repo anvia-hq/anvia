@@ -73,14 +73,17 @@ export type ToolCallContext = {
 export interface Tool<Args = unknown, Output = unknown> {
   readonly name: string;
   readonly requiresApproval?: ToolRequiresApproval<Args>;
+  readonly requiresResponse?: boolean | undefined;
   definition(prompt: string): ToolDefinition | Promise<ToolDefinition>;
   call(args: Args, context?: ToolCallContext): Output | Promise<Output>;
   parseInput?(args: JsonValue): Args;
+  parseOutput?(output: JsonValue): Output;
 }
 
 /** A tool with its argument and output types erased, e.g. as stored in an agent's catalog. */
 export type AnyTool = Omit<Tool<unknown, unknown>, "requiresApproval"> & {
   readonly requiresApproval?: unknown;
+  readonly requiresResponse?: boolean | undefined;
 };
 
 const richToolOutput: unique symbol = Symbol.for("anvia.tool-output.content");

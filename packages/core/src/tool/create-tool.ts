@@ -132,6 +132,11 @@ export function createTool<
     parseInput,
   };
 
+  if (outputSchema !== undefined) {
+    tool.parseOutput = (output: JsonValue): CreateToolOutput<OutputSchema, Output> =>
+      outputSchema.parse(output) as CreateToolOutput<OutputSchema, Output>;
+  }
+
   if (requiresApproval !== undefined) {
     Object.defineProperty(tool, "requiresApproval", {
       configurable: false,

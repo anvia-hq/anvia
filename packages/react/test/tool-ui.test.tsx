@@ -1,25 +1,61 @@
 import type { UIToolMessagePart } from "@anvia/client";
-import { defineUITool } from "@anvia/core/ui";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
-import { composeToolUIRenderers, createToolUIRenderer, type UIToolDeclaration } from "../src/index";
+import {
+  composeToolUIRenderers,
+  createToolUIRenderer,
+  type UIToolDeclaration,
+  type UIToolSchema,
+} from "../src/index";
 
-const showChart = defineUITool({
+function schema<T>(validate: (value: unknown) => T | undefined, message: string): UIToolSchema<T> {
+  return {
+    safeParse(value) {
+      const parsed = validate(value);
+      return parsed !== undefined
+        ? { success: true, data: parsed }
+        : { success: false, error: { issues: [{ message }] } };
+    },
+  };
+}
+
+const showChart = {
   name: "show_chart",
-  description: "Show a chart.",
-  inputSchema: z.object({
-    title: z.string(),
-    values: z.array(z.number()),
-  }),
-});
+  inputSchema: schema<{ title: string; values: number[] }>(
+    (value) =>
+      typeof value === "object" &&
+      value !== null &&
+      typeof (value as { title?: unknown }).title === "string" &&
+      Array.isArray((value as { values?: unknown }).values) &&
+      (value as { values: unknown[] }).values.every((entry) => typeof entry === "number")
+        ? (value as { title: string; values: number[] })
+        : undefined,
+    "Expected chart input",
+  ),
+} as const;
 
-const getWeather = defineUITool({
+const getWeather = {
   name: "get_weather",
-  description: "Fetch current weather.",
-  inputSchema: z.object({ city: z.string() }),
-  outputSchema: z.object({ city: z.string(), tempC: z.number() }),
-});
+  inputSchema: schema<{ city: string }>(
+    (value) =>
+      typeof value === "object" &&
+      value !== null &&
+      typeof (value as { city?: unknown }).city === "string"
+        ? (value as { city: string })
+        : undefined,
+    "Expected city string",
+  ),
+  outputSchema: schema<{ city: string; tempC: number }>(
+    (value) =>
+      typeof value === "object" &&
+      value !== null &&
+      typeof (value as { city?: unknown }).city === "string" &&
+      typeof (value as { tempC?: unknown }).tempC === "number"
+        ? (value as { city: string; tempC: number })
+        : undefined,
+    "Expected weather output",
+  ),
+} as const;
 
 function makePart(
   overrides: Partial<UIToolMessagePart> & Pick<UIToolMessagePart, "state">,

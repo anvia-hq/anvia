@@ -135,6 +135,11 @@
       "import": "./dist/transcription/index.js",
       "default": "./dist/transcription/index.js"
     },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "import": "./dist/ui/index.js",
+      "default": "./dist/ui/index.js"
+    },
     "./vector-store": {
       "types": "./dist/vector-store/index.d.ts",
       "import": "./dist/vector-store/index.js",

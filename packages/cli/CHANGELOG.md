@@ -1,5 +1,11 @@
 # @anvia/cli
 
+## 1.8.1
+
+### Patch Changes
+
+- f1909d1: List the `desktop-shell` image feature in `anvia sandbox create-image` help.
+
 ## 1.8.0
 
 ### Minor Changes

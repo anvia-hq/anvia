@@ -26,6 +26,10 @@ export function ui(options: UIOptions = {}): Toolkit {
     toolkitOptions.requiresApproval = options.requiresApproval;
   }
 
+  if (options.timeoutMs !== undefined) {
+    toolkitOptions.timeoutMs = options.timeoutMs;
+  }
+
   return createToolkit(
     {
       name: "ui",

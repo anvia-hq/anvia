@@ -111,6 +111,12 @@ function toToolMessagePart(entry: ToolMessage, live?: boolean): UIToolMessagePar
   };
 }
 
+const UI_TOOL_NAMES = new Set<string>([showChart.name, showTable.name]);
+
 export function renderStudioToolUI(entry: ToolMessage, live?: boolean): ReactNode {
+  if (!UI_TOOL_NAMES.has(entry.toolName)) {
+    return null;
+  }
+
   return studioToolUIRenderer(toToolMessagePart(entry, live));
 }

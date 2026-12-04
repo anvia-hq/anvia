@@ -27,9 +27,16 @@ describe("ui toolkit (@anvia/extensions/tools/ui)", () => {
     expect(tableResult).toBe(DEFAULT_UI_TOOL_ACKNOWLEDGEMENT);
   });
 
-  it("supports include/exclude ToolkitOptions", () => {
-    const chartOnly = ui({ include: ["show_chart"] });
+  it("supports include/exclude ToolkitOptions and forwards timeoutMs", async () => {
+    const chartOnly = ui({ include: ["show_chart"], timeoutMs: 1_000 });
     expect(chartOnly.tools.map((tool) => tool.name)).toEqual(["show_chart"]);
+    expect(
+      await chartOnly.tools[0]?.call({
+        kind: "bar",
+        title: "Signups",
+        series: [{ label: "Users", values: [1] }],
+      }),
+    ).toBe(DEFAULT_UI_TOOL_ACKNOWLEDGEMENT);
 
     const tableOnly = ui({ exclude: ["show_chart"] });
     expect(tableOnly.tools.map((tool) => tool.name)).toEqual(["show_table"]);

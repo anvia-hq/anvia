@@ -37,7 +37,16 @@ export type AgentToolQuestionRequest = AgentInteractionRequestBase &
     questions: readonly AgentQuestionPrompt[];
   }>;
 
-export type AgentInteractionRequest = AgentToolApprovalRequest | AgentToolQuestionRequest;
+export type AgentToolResponseRequest = AgentInteractionRequestBase &
+  Readonly<{
+    type: "tool-response";
+    input: JsonValue;
+  }>;
+
+export type AgentInteractionRequest =
+  | AgentToolApprovalRequest
+  | AgentToolQuestionRequest
+  | AgentToolResponseRequest;
 
 export type AgentInteractionResponse =
   | Readonly<{
@@ -48,6 +57,10 @@ export type AgentInteractionResponse =
   | Readonly<{
       type: "tool-question";
       answers: readonly AgentQuestionAnswer[];
+    }>
+  | Readonly<{
+      type: "tool-response";
+      output: JsonValue;
     }>;
 
 export type AgentContinuation = Readonly<{
@@ -194,9 +207,18 @@ const questionRequestSchema = z
   })
   .strict();
 
+const responseRequestSchema = z
+  .object({
+    type: z.literal("tool-response"),
+    ...interactionBase,
+    input: jsonValueSchema,
+  })
+  .strict();
+
 export const agentInteractionRequestSchema = z.discriminatedUnion("type", [
   approvalRequestSchema,
   questionRequestSchema,
+  responseRequestSchema,
 ]);
 
 export const agentInteractionResponseSchema = z.discriminatedUnion("type", [
@@ -211,6 +233,12 @@ export const agentInteractionResponseSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("tool-question"),
       answers: z.array(questionAnswerSchema),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("tool-response"),
+      output: jsonValueSchema,
     })
     .strict(),
 ]);

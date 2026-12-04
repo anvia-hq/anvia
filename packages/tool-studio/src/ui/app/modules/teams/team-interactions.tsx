@@ -61,7 +61,8 @@ export function TeamInteractionCard(props: {
             </Button>
           </div>
         </>
-      ) : (
+      ) : null}
+      {request.type === "tool-question" ? (
         <form
           className="space-y-3"
           onSubmit={(event) => {
@@ -113,7 +114,10 @@ export function TeamInteractionCard(props: {
             Send answers
           </Button>
         </form>
-      )}
+      ) : null}
+      {request.type === "tool-response" ? (
+        <p className="text-sm text-muted-foreground">Waiting for interactive tool response…</p>
+      ) : null}
     </section>
   );
 }

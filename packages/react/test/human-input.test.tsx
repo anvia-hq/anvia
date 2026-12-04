@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ChatProvider, HumanInputPrimitive as HumanInput } from "../src";
+import { ChatProvider, HumanInputPrimitive as HumanInput, useHumanInput } from "../src";
 import { createChatController, multiPromptQuestion, pendingApproval } from "./helpers";
 
 afterEach(() => {
@@ -157,5 +157,37 @@ describe("HumanInput primitives", () => {
         answers: [{ questionId: "details", value: "Updated the config" }],
       },
     });
+  });
+
+  it("exposes pending tool-response interactions through useHumanInput().responses", () => {
+    const responseInteraction = {
+      runId: "run_1",
+      status: "pending" as const,
+      request: {
+        type: "tool-response" as const,
+        id: "response_1",
+        toolName: "confirm_schedule",
+        toolCallId: "call_1",
+        internalCallId: "icall_1",
+        input: { title: "Design Review" },
+      },
+    };
+
+    function Probe() {
+      const { responses } = useHumanInput();
+      return <div data-testid="response-count">{responses.pending.length}</div>;
+    }
+
+    render(
+      <ChatProvider
+        controller={createChatController({
+          interactions: { all: [responseInteraction], pending: [responseInteraction] },
+        })}
+      >
+        <Probe />
+      </ChatProvider>,
+    );
+
+    expect(screen.getByTestId("response-count").textContent).toBe("1");
   });
 });

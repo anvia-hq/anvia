@@ -161,6 +161,23 @@ function copyToolMetadata(source: AnyTool, target: AnyTool, bypassApproval: bool
     });
   }
 
+  if (source.requiresResponse !== undefined) {
+    Object.defineProperty(target, "requiresResponse", {
+      value: source.requiresResponse,
+      enumerable: true,
+      configurable: false,
+    });
+  }
+
+  if (source.parseOutput !== undefined) {
+    const parseOutput = source.parseOutput.bind(source);
+    Object.defineProperty(target, "parseOutput", {
+      value: parseOutput,
+      enumerable: true,
+      configurable: false,
+    });
+  }
+
   for (const symbol of Object.getOwnPropertySymbols(source)) {
     const descriptor = Object.getOwnPropertyDescriptor(source, symbol);
 

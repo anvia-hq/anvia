@@ -7,6 +7,7 @@ import type {
 import type {
   AgentToolApprovalRequest,
   AgentToolQuestionRequest,
+  AgentToolResponseRequest,
 } from "@anvia/core/agent/interactions";
 import type { UseChatOptions, UseChatResult } from "../types";
 import { useChat } from "../use-chat";
@@ -110,6 +111,10 @@ export function useHumanInput() {
     (item): item is typeof item & { request: AgentToolQuestionRequest } =>
       item.request.type === "tool-question",
   );
+  const responses = interactions.all.filter(
+    (item): item is typeof item & { request: AgentToolResponseRequest } =>
+      item.request.type === "tool-response",
+  );
   return {
     approvals: {
       all: approvals,
@@ -118,6 +123,10 @@ export function useHumanInput() {
     questions: {
       all: questions,
       pending: questions.filter((item) => item.status === "pending"),
+    },
+    responses: {
+      all: responses,
+      pending: responses.filter((item) => item.status === "pending"),
     },
   };
 }

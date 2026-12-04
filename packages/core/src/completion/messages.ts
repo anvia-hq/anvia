@@ -150,8 +150,21 @@ export type ToolQuestionResponsePart = Readonly<{
   answers: readonly ToolQuestionAnswer[];
 }>;
 
+/** User-submitted output for a response tool, delivered back through the suspended run. */
+export type ToolOutputResponsePart = Readonly<{
+  type: "tool-response-response";
+  interactionId: string;
+  toolCallId: string;
+  callId?: string;
+  toolName: string;
+  output: JsonValue;
+}>;
+
 /** A tool or human-interaction response delivered inside a `role: "tool"` message. */
-export type ToolInteractionResponsePart = ToolApprovalResponsePart | ToolQuestionResponsePart;
+export type ToolInteractionResponsePart =
+  | ToolApprovalResponsePart
+  | ToolQuestionResponsePart
+  | ToolOutputResponsePart;
 
 /** Content parts allowed in user messages. */
 export type UserContentPart = TextPart | ImagePart | FilePart;

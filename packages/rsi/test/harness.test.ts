@@ -6,6 +6,7 @@ import { createTool } from "@anvia/core/tool";
 import type { EmbeddingModel } from "@anvia/core/embeddings";
 import { InMemoryVectorStore } from "@anvia/core/vector-store";
 import { RsiBoundsError, defineEvolvableAgent, validateHarnessConfig } from "../src/index.js";
+import { wrapToolWithDescription } from "../src/harness/wrappers.js";
 
 function fakeModel(id: string): CompletionModel {
   return {
@@ -392,5 +393,26 @@ describe("defineEvolvableAgent", () => {
         },
       ),
     ).toThrow(RsiBoundsError);
+  });
+
+  it("preserves requiresResponse and parseOutput when wrapping tool descriptions", async () => {
+    const base = createTool({
+      name: "confirm_action",
+      description: "Original description",
+      inputSchema: z.object({ title: z.string() }),
+      outputSchema: z.object({ confirmed: z.boolean() }),
+      handler: () => ({ confirmed: true }),
+    });
+    Object.defineProperty(base, "requiresResponse", {
+      value: true,
+      enumerable: true,
+      configurable: false,
+    });
+
+    const wrapped = wrapToolWithDescription(base, "Updated description");
+    expect((await wrapped.definition("")).description).toBe("Updated description");
+    expect(wrapped.requiresResponse).toBe(true);
+    expect(wrapped.parseOutput?.({ confirmed: true })).toEqual({ confirmed: true });
+    expect(() => wrapped.parseOutput?.({ confirmed: "bad" })).toThrow();
   });
 });

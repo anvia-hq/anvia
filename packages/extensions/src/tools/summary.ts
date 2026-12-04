@@ -304,6 +304,17 @@ export function withToolSummary<T extends AnyTool | Toolkit>(
       }
     }
 
+    if (tool.requiresResponse !== undefined) {
+      (wrapped as { requiresResponse?: boolean | undefined }).requiresResponse =
+        tool.requiresResponse;
+    }
+
+    if (tool.parseOutput !== undefined) {
+      const parseOutput = tool.parseOutput.bind(tool);
+      (wrapped as { parseOutput?: NonNullable<AnyTool["parseOutput"]> }).parseOutput = (output) =>
+        parseOutput(output);
+    }
+
     const sourceRecord = tool as unknown as Record<PropertyKey, unknown>;
 
     if (sourceRecord[QUESTION_TOOL_SYMBOL] === true) {

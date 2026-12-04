@@ -988,6 +988,10 @@ function asInteraction(value: unknown): AgentInteractionRequest | undefined {
     return reason === undefined ? approval : { ...approval, reason };
   }
 
+  if (type === "tool-response" && isJsonValue(request.input)) {
+    return { ...base, type: "tool-response" as const, input: request.input };
+  }
+
   if (
     type === "tool-question" &&
     Array.isArray(request.questions) &&

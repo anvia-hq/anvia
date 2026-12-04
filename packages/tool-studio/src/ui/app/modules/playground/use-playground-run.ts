@@ -605,7 +605,7 @@ export function usePlaygroundRun(props: {
         }
 
         transcript.updateToolApproval(approval);
-      } else {
+      } else if (event.interaction.type === "tool-question") {
         transcript.updateToolQuestion({
           id: event.interaction.id,
           toolName: event.interaction.toolName,

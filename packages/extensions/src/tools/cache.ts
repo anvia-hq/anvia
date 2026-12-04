@@ -47,8 +47,10 @@ export function withToolCache<T extends AnyTool | Toolkit>(
     const wrapped: {
       name: string;
       requiresApproval?: unknown;
+      requiresResponse?: boolean | undefined;
       definition: AnyTool["definition"];
       parseInput?: NonNullable<AnyTool["parseInput"]>;
+      parseOutput?: NonNullable<AnyTool["parseOutput"]>;
       call(args: unknown, context?: ToolCallContext): Promise<unknown>;
     } = {
       name: tool.name,
@@ -91,9 +93,18 @@ export function withToolCache<T extends AnyTool | Toolkit>(
       wrapped.requiresApproval = tool.requiresApproval;
     }
 
+    if (tool.requiresResponse !== undefined) {
+      wrapped.requiresResponse = tool.requiresResponse;
+    }
+
     if (tool.parseInput !== undefined) {
       const parseInput = tool.parseInput.bind(tool);
       wrapped.parseInput = (args) => parseInput(args);
+    }
+
+    if (tool.parseOutput !== undefined) {
+      const parseOutput = tool.parseOutput.bind(tool);
+      wrapped.parseOutput = (output) => parseOutput(output);
     }
 
     copyOwnSymbols(tool, wrapped);

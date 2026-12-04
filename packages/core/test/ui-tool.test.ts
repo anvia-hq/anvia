@@ -101,7 +101,9 @@ describe("ui tools (@anvia/core/ui)", () => {
     expect(() =>
       // @ts-expect-error Testing runtime guard when types are bypassed.
       createUITool(getWeather),
-    ).toThrow('UI tool "get_weather" defines an outputSchema and requires a "handler" function.');
+    ).toThrow(
+      'UI tool "get_weather" defines an outputSchema and requires a "handler" function unless requiresResponse is true.',
+    );
 
     const tool = createUITool(getWeather, {
       handler: async ({ city }) => ({ city, tempC: 24 }),

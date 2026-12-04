@@ -78,13 +78,21 @@ export function normalizeAgentInput(agentId: string, input: AgentInput): Normali
       if (response.reason !== undefined) {
         responsePart = { ...responsePart, reason: response.reason };
       }
-    } else {
+    } else if (response.type === "tool-question") {
       responsePart = {
         type: "tool-question-response",
         interactionId: continuation.interaction.id,
         toolCallId: continuation.interaction.toolCallId,
         toolName: continuation.interaction.toolName,
         answers: response.answers,
+      };
+    } else {
+      responsePart = {
+        type: "tool-response-response",
+        interactionId: continuation.interaction.id,
+        toolCallId: continuation.interaction.toolCallId,
+        toolName: continuation.interaction.toolName,
+        output: response.output,
       };
     }
 

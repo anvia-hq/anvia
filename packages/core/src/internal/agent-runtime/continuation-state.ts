@@ -77,6 +77,10 @@ export function parseContinuationState(
     throw new TypeError("Agent continuation approval input does not match its pending tool input.");
   }
 
+  if (interaction.type === "tool-response" && !jsonEqual(interaction.input, pending.input)) {
+    throw new TypeError("Agent continuation response input does not match its pending tool input.");
+  }
+
   if (interaction.type === "tool-question") {
     const questions =
       object(pending.input) && "questions" in pending.input

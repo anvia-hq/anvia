@@ -1,0 +1,212 @@
+import type { UIToolMessagePart } from "@anvia/client";
+import { defineUITool } from "@anvia/core/ui";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { composeToolUIRenderers, createToolUIRenderer, type UIToolDeclaration } from "../src/index";
+
+const showChart = defineUITool({
+  name: "show_chart",
+  description: "Show a chart.",
+  inputSchema: z.object({
+    title: z.string(),
+    values: z.array(z.number()),
+  }),
+});
+
+const getWeather = defineUITool({
+  name: "get_weather",
+  description: "Fetch current weather.",
+  inputSchema: z.object({ city: z.string() }),
+  outputSchema: z.object({ city: z.string(), tempC: z.number() }),
+});
+
+function makePart(
+  overrides: Partial<UIToolMessagePart> & Pick<UIToolMessagePart, "state">,
+): UIToolMessagePart {
+  return {
+    id: "part-1",
+    type: "tool",
+    toolName: "show_chart",
+    toolCallId: "call-1",
+    input: "",
+    ...overrides,
+  } as UIToolMessagePart;
+}
+
+describe("createToolUIRenderer", () => {
+  const renderToolUI = createToolUIRenderer([showChart, getWeather], {
+    show_chart: (state) => {
+      switch (state.status) {
+        case "streaming":
+          return <div data-testid="chart-streaming">{state.input}</div>;
+        case "invalid":
+          return <div data-testid={`chart-invalid-${state.phase}`}>{state.error.message}</div>;
+        case "error":
+          return <div data-testid="chart-error">{state.error.message}</div>;
+        case "ready":
+          return <div data-testid="chart-ready">{state.input.title}</div>;
+        case "complete":
+          return (
+            <div data-testid="chart-complete">
+              {state.input.title}:{String(state.output)}
+            </div>
+          );
+      }
+    },
+    get_weather: (state) => {
+      if (state.status === "streaming" || state.status === "ready") {
+        return <div data-testid="weather-loading">{state.status}</div>;
+      }
+
+      if (state.status === "invalid") {
+        return <div data-testid={`weather-invalid-${state.phase}`}>{state.error.message}</div>;
+      }
+
+      if (state.status === "error") {
+        return <div data-testid="weather-error">{state.error.message}</div>;
+      }
+
+      return (
+        <div data-testid="weather-complete">
+          {state.output.city}:{state.output.tempC}
+        </div>
+      );
+    },
+  });
+
+  it("renders streaming, ready, complete, and error states for display-only tools", () => {
+    render(
+      <>
+        {renderToolUI(makePart({ state: "input-streaming", input: '{"title":"Sal' }))}
+        {renderToolUI(
+          makePart({ state: "input-available", input: { title: "Sales", values: [1, 2] } }),
+        )}
+        {renderToolUI(
+          makePart({
+            state: "output-available",
+            input: { title: "Sales", values: [1, 2] },
+            output: "Shown",
+          }),
+        )}
+        {renderToolUI(
+          makePart({
+            state: "error",
+            input: { title: "Sales", values: [1] },
+            error: { message: "Tool failed" },
+          }),
+        )}
+      </>,
+    );
+
+    expect(screen.getByTestId("chart-streaming").textContent).toBe('{"title":"Sal');
+    expect(screen.getByTestId("chart-ready").textContent).toBe("Sales");
+    expect(screen.getByTestId("chart-complete").textContent).toBe("Sales:Shown");
+    expect(screen.getByTestId("chart-error").textContent).toBe("Tool failed");
+  });
+
+  it("validates input and output payloads for data-backed tools", () => {
+    render(
+      <>
+        {renderToolUI(
+          makePart({
+            toolName: "get_weather",
+            state: "input-available",
+            input: { city: "Tokyo" },
+          }),
+        )}
+        {renderToolUI(
+          makePart({
+            toolName: "get_weather",
+            state: "output-available",
+            input: { city: "Tokyo" },
+            output: { city: "Tokyo", tempC: 19 },
+          }),
+        )}
+        {renderToolUI(
+          makePart({
+            toolName: "get_weather",
+            state: "input-available",
+            input: { city: 123 },
+          }),
+        )}
+        {renderToolUI(
+          makePart({
+            toolName: "get_weather",
+            state: "output-available",
+            input: { city: "Tokyo" },
+            output: { city: "Tokyo", tempC: "warm" },
+          }),
+        )}
+      </>,
+    );
+
+    expect(screen.getByTestId("weather-loading").textContent).toBe("ready");
+    expect(screen.getByTestId("weather-complete").textContent).toBe("Tokyo:19");
+    expect(screen.getByTestId("weather-invalid-input").textContent).toBeTruthy();
+    expect(screen.getByTestId("weather-invalid-output").textContent).toBeTruthy();
+  });
+
+  it("returns null for unregistered tools", () => {
+    expect(
+      renderToolUI(makePart({ toolName: "unknown_tool", state: "input-available", input: {} })),
+    ).toBeNull();
+  });
+
+  it("composes multiple renderers with composeToolUIRenderers", () => {
+    const first = createToolUIRenderer([showChart], {
+      show_chart: () => <div data-testid="from-first">chart</div>,
+    });
+    const second = createToolUIRenderer([getWeather], {
+      get_weather: () => <div data-testid="from-second">weather</div>,
+    });
+
+    const composed = composeToolUIRenderers(first, second);
+
+    render(
+      <>
+        {composed(makePart({ toolName: "show_chart", state: "input-streaming", input: "" }))}
+        {composed(makePart({ toolName: "get_weather", state: "input-streaming", input: "" }))}
+      </>,
+    );
+
+    expect(screen.getByTestId("from-first").textContent).toBe("chart");
+    expect(screen.getByTestId("from-second").textContent).toBe("weather");
+    expect(
+      composed(makePart({ toolName: "other", state: "input-streaming", input: "" })),
+    ).toBeNull();
+  });
+
+  it("validates declarations and renderers at creation time and compile time", () => {
+    if (Date.now() === Number.NEGATIVE_INFINITY) {
+      // @ts-expect-error Missing renderer for get_weather must fail to compile.
+      createToolUIRenderer([showChart, getWeather], {
+        show_chart: () => null,
+      });
+    }
+
+    const customDecl: UIToolDeclaration<
+      "custom",
+      { safeParse(v: unknown): { success: true; data: { ok: boolean } } | { success: false } }
+    > = {
+      name: "custom",
+      inputSchema: {
+        safeParse: (v) =>
+          typeof v === "object" && v !== null && "ok" in v
+            ? { success: true, data: { ok: Boolean((v as { ok: unknown }).ok) } }
+            : { success: false },
+      },
+    };
+
+    expect(() =>
+      createToolUIRenderer([customDecl, customDecl], {
+        custom: () => null,
+      }),
+    ).toThrow('Duplicate UI tool declaration "custom".');
+
+    expect(() =>
+      // @ts-expect-error Testing runtime guard when types are bypassed.
+      createToolUIRenderer([customDecl], {}),
+    ).toThrow('Missing UI tool renderer for "custom".');
+  });
+});

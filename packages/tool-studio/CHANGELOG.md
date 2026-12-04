@@ -1,5 +1,21 @@
 # @anvia/studio
 
+## 1.9.0
+
+### Minor Changes
+
+- 19811d8: Add the `@anvia/extensions/tools/ui` toolkit (`show_chart`, `show_table`) and Studio transcript UI rendering with a Rendered/Raw toggle.
+
+### Patch Changes
+
+- Updated dependencies [fe24613]
+- Updated dependencies [1b4e05e]
+- Updated dependencies [ffdad88]
+  - @anvia/react@1.5.0
+  - @anvia/client@1.11.0
+  - @anvia/graph@1.3.0
+  - @anvia/server@1.5.1
+
 ## 1.8.0
 
 ### Minor Changes

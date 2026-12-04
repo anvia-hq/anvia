@@ -1,5 +1,11 @@
 # @anvia/extensions
 
+## 0.6.0
+
+### Minor Changes
+
+- 19811d8: Add the `@anvia/extensions/tools/ui` toolkit (`show_chart`, `show_table`) and Studio transcript UI rendering with a Rendered/Raw toggle.
+
 ## 0.5.0
 
 ### Minor Changes

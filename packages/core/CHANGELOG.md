@@ -1,5 +1,13 @@
 # @anvia/core
 
+## 1.27.0
+
+### Minor Changes
+
+- fe24613: Add experimental generative UI base primitives: `defineUITool` and `createUITool` under `@anvia/core/ui`, plus `createToolUIRenderer` and `composeToolUIRenderers` in `@anvia/react`.
+- 1b4e05e: Add Level 2 composed generative UI: `defineComposeUITool`, `createComposeUITool`, and `validateComposedUITree` in `@anvia/core/ui`, plus layout primitives (`UIStack`, `UIGrid`, `UICard`, `UIText`), `ComposedUITree`, and `createComposedUIRenderer` in `@anvia/react`.
+- ffdad88: Add Phase 2 interactive UI tool support (`tool-response` interaction kind, `requiresResponse` on `createUITool`, runtime `parseOutput` validation, and `useHumanInput().responses`).
+
 ## 1.26.0
 
 ### Minor Changes

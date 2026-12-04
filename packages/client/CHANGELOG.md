@@ -1,5 +1,11 @@
 # @anvia/client
 
+## 1.11.0
+
+### Minor Changes
+
+- ffdad88: Add Phase 2 interactive UI tool support (`tool-response` interaction kind, `requiresResponse` on `createUITool`, runtime `parseOutput` validation, and `useHumanInput().responses`).
+
 ## 1.10.1
 
 ### Patch Changes

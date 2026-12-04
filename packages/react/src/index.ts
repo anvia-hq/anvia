@@ -123,19 +123,40 @@ export type {
 } from "./use-smooth-stream-items";
 export { useSmoothStreamItems } from "./use-smooth-stream-items";
 export type {
+  ComposedComponentRendererMap,
+  ComposedGap,
+  ComposedRenderNode,
+  ComposedRenderTreeInput,
+  ComposedUITreeProps,
+  CreateComposedUIRendererOptions,
   ToolUIRendererMap,
   ToolUIRenderFn,
   ToolUIState,
+  UICardProps,
   UIChartProps,
   UIChartSeries,
+  UIGridProps,
+  UIStackProps,
   UITableCellValue,
   UITableColumn,
   UITableProps,
+  UITextProps,
   UIToolDeclaration,
   UIToolSchema,
   UIToolSchemaOutput,
 } from "./ui/index";
-export { composeToolUIRenderers, createToolUIRenderer, UIChart, UITable } from "./ui/index";
+export {
+  ComposedUITree,
+  composeToolUIRenderers,
+  createComposedUIRenderer,
+  createToolUIRenderer,
+  UICard,
+  UIChart,
+  UIGrid,
+  UIStack,
+  UITable,
+  UIText,
+} from "./ui/index";
 export type {
   UseSmoothStreamTextOptions,
   UseSmoothStreamTextResult,

@@ -123,6 +123,15 @@ export type {
 } from "./use-smooth-stream-items";
 export { useSmoothStreamItems } from "./use-smooth-stream-items";
 export type {
+  ToolUIRendererMap,
+  ToolUIRenderFn,
+  ToolUIState,
+  UIToolDeclaration,
+  UIToolSchema,
+  UIToolSchemaOutput,
+} from "./ui/index";
+export { composeToolUIRenderers, createToolUIRenderer } from "./ui/index";
+export type {
   UseSmoothStreamTextOptions,
   UseSmoothStreamTextResult,
 } from "./use-smooth-stream-text";

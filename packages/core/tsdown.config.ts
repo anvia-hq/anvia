@@ -44,6 +44,7 @@ export default defineConfig([
       "src/streaming/index.ts",
       "src/tool/index.ts",
       "src/transcription/index.ts",
+      "src/ui/index.ts",
       "src/vector-store/index.ts",
     ],
     dts: { emitDtsOnly: true },

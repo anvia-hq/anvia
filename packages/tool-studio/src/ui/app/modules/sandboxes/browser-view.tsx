@@ -376,6 +376,14 @@ export function StudioBrowserView(props: {
   }, [base, reportError]);
 
   const waitingForSandbox = sandboxUnavailable && viewerStatus !== "connected";
+  const wasUnavailableRef = useRef(false);
+
+  useEffect(() => {
+    const recovered = wasUnavailableRef.current && !sandboxUnavailable;
+    wasUnavailableRef.current = sandboxUnavailable;
+
+    if (recovered && viewerStatus !== "connected") setConnectionSequence((current) => current + 1);
+  }, [sandboxUnavailable, viewerStatus]);
   let statusLabel: string = viewerStatus;
 
   if (viewerStatus === "connected") {

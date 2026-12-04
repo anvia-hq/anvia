@@ -146,6 +146,70 @@ describe("StudioBrowserView", () => {
     );
   });
 
+  it("reconnects the viewer by itself once the sandbox becomes available", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let available = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+
+        if (url.endsWith("/control")) {
+          return available
+            ? jsonResponse({ mode: "agent" })
+            : new Response(
+                JSON.stringify({
+                  error: { code: "service_unavailable", message: "not connected" },
+                }),
+                { status: 503, headers: { "content-type": "application/json" } },
+              );
+        }
+
+        if (url.endsWith("/connection")) {
+          return jsonResponse({
+            sandboxRef: "sandbox_ref",
+            viewId: "desktop",
+            protocol: "novnc",
+            websocketPath: "/sandboxes/sandbox_ref/views/desktop/ws",
+            authentication: { type: "none" },
+          });
+        }
+
+        return new Response(null, { status: 404 });
+      }),
+    );
+
+    try {
+      act(() =>
+        root.render(
+          <StudioBrowserView
+            sandboxRef="sandbox_ref"
+            view={{ id: "desktop", label: "Desktop", protocol: "novnc" }}
+            onError={vi.fn()}
+          />,
+        ),
+      );
+      await vi.waitFor(() => expect(noVnc.constructions).toHaveBeenCalledOnce());
+      const firstViewer = noVnc.constructions.mock.calls[0]?.[3] as EventTarget;
+
+      await act(async () => {
+        firstViewer.dispatchEvent(
+          Object.assign(new Event("disconnect"), { detail: { clean: false } }),
+        );
+      });
+      await vi.waitFor(() => expect(container.textContent).toContain("Sandbox not connected"));
+
+      available = true;
+      await act(async () => {
+        vi.advanceTimersByTime(5_000);
+      });
+      await vi.waitFor(() => expect(noVnc.constructions).toHaveBeenCalledTimes(2));
+      expect(container.textContent).not.toContain("Sandbox not connected");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("applies the initial GET /control response on mount instead of dropping it", async () => {
     vi.stubGlobal(
       "fetch",

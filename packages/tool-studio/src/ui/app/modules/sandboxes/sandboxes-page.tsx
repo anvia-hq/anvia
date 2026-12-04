@@ -141,7 +141,7 @@ export function SandboxesPage(props: {
     }
 
     const controller = new AbortController();
-    const cacheKey = `${refreshSequence}:${selectedSandboxRef}:${currentPath}`;
+    const cacheKey = `${selectedSandboxRef}:${currentPath}`;
     const cached = directoryCache.current.get(cacheKey);
 
     if (cached === undefined) {

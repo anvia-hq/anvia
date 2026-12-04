@@ -206,9 +206,7 @@ export function usePlaygroundRun(props: {
 
       playgroundRunTerminalRef.current = true;
       playgroundRunErrorRef.current = error;
-      const message = agentRunErrorMessage(error);
-      onError(message);
-      transcript.appendAssistantError(message);
+      transcript.appendAssistantError(agentRunErrorMessage(error));
       completeWorkingRun();
     },
   });
@@ -361,9 +359,7 @@ export function usePlaygroundRun(props: {
         !playgroundRunTerminalRef.current
       ) {
         playgroundRunTerminalRef.current = true;
-        const message = errorMessage(runError);
-        onError(message);
-        transcript.appendAssistantError(message);
+        transcript.appendAssistantError(errorMessage(runError));
         completeWorkingRun();
       }
     } finally {
@@ -654,10 +650,8 @@ export function usePlaygroundRun(props: {
 
     if (event.type === "error") {
       playgroundRunTerminalRef.current = true;
-      const message = serializedStreamErrorText(event.error);
       playgroundRunErrorRef.current = event.error;
-      onError(message);
-      transcript.appendAssistantError(message);
+      transcript.appendAssistantError(serializedStreamErrorText(event.error));
       completeWorkingRun();
       return true;
     }

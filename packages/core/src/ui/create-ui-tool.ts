@@ -8,11 +8,17 @@ export const DEFAULT_UI_TOOL_ACKNOWLEDGEMENT =
   "Rendered to the user. Do not repeat the full data in text; summarize only key takeaways if needed.";
 
 /** Options for creating a display-only UI tool where `outputSchema` was omitted. */
-export type CreateDisplayUIToolOptions<InputSchema extends ZodSchema> = {
-  handler?: (args: z.output<InputSchema>, context: ToolCallContext) => string | Promise<string>;
-  requiresApproval?: ToolRequiresApproval<z.output<InputSchema>> | undefined;
-  requiresResponse?: boolean | undefined;
-};
+export type CreateDisplayUIToolOptions<InputSchema extends ZodSchema> =
+  | {
+      handler?: (args: z.output<InputSchema>, context: ToolCallContext) => string | Promise<string>;
+      requiresApproval?: ToolRequiresApproval<z.output<InputSchema>> | undefined;
+      requiresResponse?: false | undefined;
+    }
+  | {
+      requiresResponse: true;
+      handler?: never;
+      requiresApproval?: never;
+    };
 
 /** Options for creating a data-backed or interactive UI tool where `outputSchema` was declared. */
 export type CreateDataUIToolOptions<
@@ -29,11 +35,8 @@ export type CreateDataUIToolOptions<
     }
   | {
       requiresResponse: true;
-      handler?: (
-        args: z.output<InputSchema>,
-        context: ToolCallContext,
-      ) => z.input<OutputSchema> | Promise<z.input<OutputSchema>>;
-      requiresApproval?: ToolRequiresApproval<z.output<InputSchema>> | undefined;
+      handler?: never;
+      requiresApproval?: never;
     };
 
 const defaultDisplayHandler = (): string => DEFAULT_UI_TOOL_ACKNOWLEDGEMENT;
@@ -76,6 +79,21 @@ export function createUITool<
     | CreateDataUIToolOptions<InputSchema, NonNullable<OutputSchema>>,
 ): Tool<z.output<InputSchema>, OutputSchema extends ZodSchema ? z.output<OutputSchema> : string> {
   const requiresResponse = options?.requiresResponse === true;
+  const requiresApproval = options?.requiresApproval ?? definition.requiresApproval;
+
+  if (requiresResponse) {
+    if (options?.handler !== undefined) {
+      throw new TypeError(
+        `UI tool "${definition.name}" cannot combine requiresResponse with a "handler" function.`,
+      );
+    }
+
+    if (requiresApproval !== undefined) {
+      throw new TypeError(
+        `UI tool "${definition.name}" cannot combine requiresResponse with "requiresApproval".`,
+      );
+    }
+  }
 
   if (
     definition.outputSchema !== undefined &&
@@ -90,7 +108,6 @@ export function createUITool<
   const outputSchema: ZodSchema = definition.outputSchema ?? z.string();
   const handler =
     options?.handler ?? (requiresResponse ? defaultResponseHandler : defaultDisplayHandler);
-  const requiresApproval = options?.requiresApproval ?? definition.requiresApproval;
 
   const toolOptions: Parameters<typeof createTool<InputSchema, ZodSchema>>[0] = {
     name: definition.name,

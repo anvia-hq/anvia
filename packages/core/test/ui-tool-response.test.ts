@@ -156,4 +156,100 @@ describe("Phase 2 interactive UI tools (tool-response)", () => {
       ),
     ).rejects.toThrow("Interaction response type does not match the pending request.");
   });
+
+  it("resumes cleanly when inputSchema applies defaults", async () => {
+    const defaultedForm = defineUITool({
+      name: "defaulted_form",
+      description: "Form with defaulted fields.",
+      inputSchema: z.object({
+        title: z.string(),
+        priority: z.enum(["low", "high"]).default("low"),
+      }),
+      outputSchema: z.object({ confirmed: z.boolean() }),
+    });
+
+    class DefaultedModel implements CompletionModel {
+      readonly provider = "test";
+      readonly modelId = "defaulted";
+      readonly capabilities = {
+        streaming: false,
+        tools: true,
+        toolChoice: true,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      };
+      private calls = 0;
+
+      async completion(): Promise<CompletionResponse> {
+        this.calls += 1;
+
+        if (this.calls === 1) {
+          return {
+            choice: [
+              {
+                type: "tool-call",
+                toolCallId: "call_defaulted",
+                toolName: "defaulted_form",
+                input: { title: "Deploy" },
+              },
+            ],
+            usage: Usage.empty(),
+            rawResponse: {},
+          };
+        }
+
+        return {
+          choice: [{ type: "text", text: "Confirmed." }],
+          usage: Usage.empty(),
+          rawResponse: {},
+        };
+      }
+    }
+
+    const agent = new Agent({
+      id: "defaulted-agent",
+      model: new DefaultedModel(),
+      tools: [createUITool(defaultedForm, { requiresResponse: true })],
+    });
+
+    const first = await agent.generate({ prompt: "Confirm deploy" });
+    expect(first.type).toBe("interaction");
+
+    if (first.type !== "interaction" || first.interaction.type !== "tool-response") return;
+
+    expect(first.interaction.input).toEqual({ title: "Deploy", priority: "low" });
+
+    const resumed = await agent.generate({
+      continuation: first.continuation,
+      response: { type: "tool-response", output: { confirmed: true } },
+    });
+    expect(resumed.type).toBe("response");
+
+    if (resumed.type !== "response") return;
+
+    expect(resumed.text).toBe("Confirmed.");
+  });
+
+  it("rejects combining requiresResponse with handler or requiresApproval", () => {
+    const guarded = defineUITool({
+      name: "guarded",
+      description: "Guarded tool.",
+      inputSchema: z.object({ title: z.string() }),
+      requiresApproval: true,
+    });
+
+    expect(() =>
+      // @ts-expect-error Testing runtime guard when types are bypassed.
+      createUITool(confirmSchedule, {
+        requiresResponse: true,
+        handler: () => ({ selectedSlot: "10:00" }),
+      }),
+    ).toThrow('cannot combine requiresResponse with a "handler"');
+
+    expect(() => createUITool(guarded, { requiresResponse: true })).toThrow(
+      'cannot combine requiresResponse with "requiresApproval"',
+    );
+  });
 });

@@ -418,10 +418,17 @@ function logsFromStreamEvent(props: {
 
   if (event.type === "interaction_response") {
     const response = event.response;
+    let interactionType: "tool-approval" | "tool-question" | "tool-response" = "tool-response";
+
+    if (response.type === "tool-approval-response") {
+      interactionType = "tool-approval";
+    } else if (response.type === "tool-question-response") {
+      interactionType = "tool-question";
+    }
+
     const metadata: JsonObject = {
       interactionId: response.interactionId,
-      interactionType:
-        response.type === "tool-approval-response" ? "tool-approval" : "tool-question",
+      interactionType,
       toolName: response.toolName,
       sourceRunId: event.sourceRunId,
     };
@@ -431,8 +438,10 @@ function logsFromStreamEvent(props: {
     if (response.type === "tool-approval-response") {
       metadata.approved = response.approved;
       metadata.hasReason = response.reason !== undefined;
-    } else {
+    } else if (response.type === "tool-question-response") {
       metadata.answerCount = response.answers.length;
+    } else {
+      metadata.hasOutput = response.output !== undefined;
     }
 
     return [

@@ -859,10 +859,17 @@ async function completeBufferedSessionRun(
     const responsePart = responseMessage?.role === "tool" ? responseMessage.content[0] : undefined;
 
     if (responsePart !== undefined && responsePart.type !== "tool-result") {
+      let interactionType: "tool-approval" | "tool-question" | "tool-response" = "tool-response";
+
+      if (responsePart.type === "tool-approval-response") {
+        interactionType = "tool-approval";
+      } else if (responsePart.type === "tool-question-response") {
+        interactionType = "tool-question";
+      }
+
       const metadata: JsonObject = {
         interactionId: responsePart.interactionId,
-        interactionType:
-          responsePart.type === "tool-approval-response" ? "tool-approval" : "tool-question",
+        interactionType,
         toolName: responsePart.toolName,
         sourceRunId: response.resumedFrom.runId,
       };
@@ -870,8 +877,10 @@ async function completeBufferedSessionRun(
       if (responsePart.type === "tool-approval-response") {
         metadata.approved = responsePart.approved;
         metadata.hasReason = responsePart.reason !== undefined;
-      } else {
+      } else if (responsePart.type === "tool-question-response") {
         metadata.answerCount = responsePart.answers.length;
+      } else {
+        metadata.hasOutput = responsePart.output !== undefined;
       }
 
       await appendSessionLog(run.sessionStore, {

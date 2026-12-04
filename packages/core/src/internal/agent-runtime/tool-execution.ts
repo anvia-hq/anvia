@@ -302,7 +302,8 @@ export class ToolCallExecutor {
             toolCall,
             effectiveArgs,
             input:
-              error.interaction.type === "tool-approval"
+              error.interaction.type === "tool-approval" ||
+              error.interaction.type === "tool-response"
                 ? error.interaction.input
                 : parseToolArgs(effectiveArgs),
             internalCallId,

@@ -24,6 +24,7 @@ export const publicEntries: string[] = [
   "src/shared.ts",
   "src/stream/index.ts",
   "src/thread-list/index.ts",
+  "src/ui/index.ts",
 ];
 
 export default defineConfig([

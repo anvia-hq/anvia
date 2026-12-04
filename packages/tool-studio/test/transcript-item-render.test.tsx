@@ -340,6 +340,46 @@ describe("TranscriptItem response actions", () => {
 
     expect(html).toContain("Running");
   });
+
+  it("renders generative UI tools expanded by default with a Rendered/Raw toggle", () => {
+    render(
+      <TranscriptItem
+        isFinalResponse
+        entry={{
+          entryId: 9,
+          kind: "tool",
+          toolName: "show_chart",
+          args: JSON.stringify({
+            kind: "bar",
+            title: "Signups",
+            labels: ["Jan", "Feb"],
+            series: [{ label: "Users", values: [10, 20] }],
+          }),
+          result: "Rendered to the user.",
+        }}
+        decidingApprovals={new Set()}
+        answeringQuestions={new Set()}
+        onApprovalDecision={vi.fn()}
+        onQuestionAnswer={vi.fn()}
+        onOpenTrace={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector('[data-ui-component="chart"]')).not.toBeNull();
+    expect(container.textContent).toContain("Signups");
+
+    const buttons = Array.from(container.querySelectorAll("button"));
+    const rawButton = buttons.find((button) => button.textContent?.trim() === "Raw");
+    expect(rawButton).toBeDefined();
+
+    act(() => {
+      rawButton?.click();
+    });
+
+    expect(container.querySelector('[data-ui-component="chart"]')).toBeNull();
+    expect(container.textContent).toContain("Input");
+    expect(container.textContent).toContain("Output");
+  });
 });
 
 describe("describeRunError", () => {

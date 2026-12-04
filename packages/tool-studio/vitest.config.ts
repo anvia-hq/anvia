@@ -15,6 +15,7 @@ export default defineConfig({
       "@anvia/react/graph-explorer": fileURLToPath(
         new URL("../react/src/graph-explorer/index.ts", import.meta.url),
       ),
+      "@anvia/react/ui": fileURLToPath(new URL("../react/src/ui/index.ts", import.meta.url)),
       "@anvia/react": fileURLToPath(new URL("../react/src/index.ts", import.meta.url)),
       "@anvia/core/agent/interactions": fileURLToPath(
         new URL("../core/src/agent/interactions/index.ts", import.meta.url),
@@ -42,6 +43,7 @@ export default defineConfig({
         new URL("../core/src/pipeline/index.ts", import.meta.url),
       ),
       "@anvia/core/tool": fileURLToPath(new URL("../core/src/tool/index.ts", import.meta.url)),
+      "@anvia/core/ui": fileURLToPath(new URL("../core/src/ui/index.ts", import.meta.url)),
       "@anvia/core/vector-store": fileURLToPath(
         new URL("../core/src/vector-store/index.ts", import.meta.url),
       ),

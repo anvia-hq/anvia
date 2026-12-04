@@ -1,6 +1,6 @@
 # 0004: Generative UI as typed, tool-bound components
 
-Status: Proposed.
+Status: Accepted.
 
 ## Context
 

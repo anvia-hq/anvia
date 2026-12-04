@@ -111,6 +111,10 @@
       "types": "./dist/tools/twelve-data/index.d.ts",
       "import": "./dist/tools/twelve-data/index.js"
     },
+    "./tools/ui": {
+      "types": "./dist/tools/ui/index.d.ts",
+      "import": "./dist/tools/ui/index.js"
+    },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",
       "import": "./dist/guardrails/index.js"

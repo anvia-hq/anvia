@@ -114,7 +114,7 @@ export const sandboxDomain: DomainDefinition = {
       description:
         "Generate and optionally build a custom sandbox Dockerfile/context (forwards all options to @anvia/sandbox; pass `-- --help` for full image-builder flags)",
       usage:
-        "anvia sandbox create-image [--name <slug>] [--runtime <node|bun|python>] [--feature <artifacts|desktop|playwright>] [--apt <pkg>] [--npm <pkg>] [--uv <pkg>] [--from <dir|manifest>] [--tag <tag>] [--output <dir>] [--no-build] [--dry-run] [--force]",
+        "anvia sandbox create-image [--name <slug>] [--runtime <node|bun|python>] [--feature <artifacts|desktop|desktop-shell|playwright>] [--apt <pkg>] [--npm <pkg>] [--uv <pkg>] [--from <dir|manifest>] [--tag <tag>] [--output <dir>] [--no-build] [--dry-run] [--force]",
       passthroughArgs: true,
       run: runSandboxCreateImage,
     },

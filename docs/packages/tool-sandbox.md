@@ -621,6 +621,16 @@ docker run --rm -e ANVIA_CONTROL_URL=wss://hub.example.com/daemon \
   -e ANVIA_SANDBOX_TOKEN=... anvia-sandbox-desk:latest
 ```
 
+For a desktop that looks like the reference image, use `--feature desktop-shell` instead (it implies
+`desktop`). It adds the dock (Plank), compositor, Yaru dark theme, terminal, file manager, Chromium
+and an `anvia-chromium` launcher that passes `--no-sandbox` inside Docker. It also makes `tini` the
+entrypoint, so programs the desktop starts do not pile up as zombie processes. Its extra files are
+written next to the Dockerfile as `shell-*`.
+
+```sh
+pnpm dlx @anvia/sandbox create-image --name desk --feature desktop-shell
+```
+
 To regenerate an image context after editing its `anvia-sandbox.json` manifest, pass `--from`:
 
 ```sh

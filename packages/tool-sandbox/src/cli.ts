@@ -14,6 +14,7 @@ import {
   type SandboxImageVersions,
   unpinnedSandboxImagePackages,
 } from "./image-builder";
+import { desktopShellFiles } from "./desktop-shell";
 
 interface CliOptions {
   command?: string;
@@ -74,6 +75,7 @@ const generatedFileNames = new Set([
   "anvia-sandbox.json",
   "package.json",
   "pyproject.toml",
+  ...desktopShellFiles.map((file) => file.name),
 ]);
 
 const commonAptPackages = [
@@ -285,6 +287,11 @@ async function promptForImage(
             hint: "Adds Node.js; runs the daemon for the remote runtime",
           },
           {
+            value: "desktop-shell",
+            label: "Remote desktop with dock, terminal and browser",
+            hint: "Implies Remote desktop; adds a dock, Chromium, terminal and file manager",
+          },
+          {
             value: "playwright",
             label: "Playwright + Chromium",
             hint: "Adds Node.js automatically",
@@ -294,7 +301,10 @@ async function promptForImage(
 
       if (prompts.isCancel(capabilities)) return cancelPrompt(prompts);
 
-      if (capabilities.includes("desktop") && capabilities.includes("playwright")) {
+      if (
+        (capabilities.includes("desktop") || capabilities.includes("desktop-shell")) &&
+        capabilities.includes("playwright")
+      ) {
         prompts.log.warn("The desktop feature cannot be combined with playwright. Choose one.");
         continue;
       }
@@ -319,6 +329,7 @@ async function promptForImage(
     runtimes.includes("bun") ||
     features.includes("playwright") ||
     features.includes("desktop") ||
+    features.includes("desktop-shell") ||
     options.npm.length > 0;
   const npmResult = hasJsRuntime
     ? await selectCommonPackages(
@@ -720,7 +731,9 @@ function parseRuntime(value: string): SandboxImageRuntime {
 function parseFeature(value: string): SandboxImageFeature {
   if (isFeature(value)) return value;
 
-  throw new Error(`Unknown feature: ${value}. Expected artifacts, desktop, or playwright.`);
+  throw new Error(
+    `Unknown feature: ${value}. Expected artifacts, desktop, desktop-shell, or playwright.`,
+  );
 }
 
 function isRuntime(value: string): value is SandboxImageRuntime {
@@ -728,7 +741,12 @@ function isRuntime(value: string): value is SandboxImageRuntime {
 }
 
 function isFeature(value: string): value is SandboxImageFeature {
-  return value === "artifacts" || value === "desktop" || value === "playwright";
+  return (
+    value === "artifacts" ||
+    value === "desktop" ||
+    value === "desktop-shell" ||
+    value === "playwright"
+  );
 }
 
 function assertInteractiveNodeVersion(): void {
@@ -862,7 +880,7 @@ Options:
   --from <dir|manifest>          Regenerate from an existing anvia-sandbox.json manifest
   --name <slug>                  Image profile name
   --runtime <node|bun|python>    Runtime to include; repeatable
-  --feature <artifacts|desktop|playwright>
+  --feature <artifacts|desktop|desktop-shell|playwright>
                                  Curated feature to include; repeatable
   --apt <package>                Additional apt package; repeatable
   --npm <package[@version]>      Additional npm package; repeatable

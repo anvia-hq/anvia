@@ -89,6 +89,9 @@ and generated schemas.
 (for example `--name`, `--runtime`, `--feature`, `--apt`, `--npm`, `--uv`, `--from`, `--no-build`,
 `--dry-run`, `--force`).
 
+For a Linux desktop image, add `--feature desktop` (a bare desktop with `openbox`) or
+`--feature desktop-shell` (a dock, theme, terminal, file manager and Chromium launcher).
+
 `sandbox check` verifies `@anvia/core`, `@anvia/sandbox`, Node.js `>= 20.12.0`, Docker CLI/daemon
 and optional local `--image` (in `docker` mode), or `ANVIA_SANDBOX_TOKEN` and `ANVIA_CONTROL_URL`
 (in `remote` mode), exiting with code `1` if required checks fail.

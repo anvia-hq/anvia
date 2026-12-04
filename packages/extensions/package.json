@@ -111,6 +111,10 @@
       "types": "./dist/tools/twelve-data/index.d.ts",
       "import": "./dist/tools/twelve-data/index.js"
     },
+    "./tools/nano": {
+      "types": "./dist/tools/nano/index.d.ts",
+      "import": "./dist/tools/nano/index.js"
+    },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",
       "import": "./dist/guardrails/index.js"

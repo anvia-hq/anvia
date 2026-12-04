@@ -8,6 +8,7 @@ export * from "./fs/index";
 export * from "./git/index";
 export * from "./http/index";
 export * from "./math/index";
+export * from "./nano/index";
 export * from "./reasoning/index";
 export * from "./scratchpad/index";
 export * from "./shell/index";

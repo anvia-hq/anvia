@@ -151,6 +151,23 @@ export function wrapToolWithDescription(tool: AnyTool, description: string): Any
     });
   }
 
+  if (tool.requiresResponse !== undefined) {
+    Object.defineProperty(wrapped, "requiresResponse", {
+      value: tool.requiresResponse,
+      enumerable: true,
+      configurable: false,
+    });
+  }
+
+  if (tool.parseOutput !== undefined) {
+    const parseOutput = tool.parseOutput.bind(tool);
+    Object.defineProperty(wrapped, "parseOutput", {
+      value: parseOutput,
+      enumerable: true,
+      configurable: false,
+    });
+  }
+
   for (const symbol of Object.getOwnPropertySymbols(tool)) {
     const descriptor = Object.getOwnPropertyDescriptor(tool, symbol);
 

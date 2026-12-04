@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import { StudioIcon } from "../../components/ui/icon";
 import { StudioStatusBadge, StudioSurface } from "../../components/ui/studio";
 import { cn } from "../../lib/utils";
-import { requestJson } from "../shared/request";
+import { RequestError, requestJson } from "../shared/request";
 
 type BrowserControlLeaseResponse = {
   id: string;
@@ -18,6 +18,10 @@ type BrowserControlStateResponse = {
   ownerId?: string;
   expiresAt?: string;
 };
+
+function isSandboxUnavailable(error: unknown): error is RequestError {
+  return error instanceof RequestError && error.status === 503;
+}
 
 type ViewerStatus = "connecting" | "connected" | "disconnected" | "error";
 
@@ -42,6 +46,8 @@ export function StudioBrowserView(props: {
   const [pending, setPending] = useState(false);
   const [viewerStatus, setViewerStatus] = useState<ViewerStatus>("connecting");
   const [viewerError, setViewerError] = useState("");
+  const [sandboxUnavailable, setSandboxUnavailable] = useState(false);
+  const name = props.view.label;
   const [connectionSequence, setConnectionSequence] = useState(0);
   const base = `/sandboxes/${encodeURIComponent(props.sandboxRef)}/views/${encodeURIComponent(props.view.id)}`;
   const leaseTimeoutMs = 30_000;
@@ -55,7 +61,7 @@ export function StudioBrowserView(props: {
       const seq = controlSeqRef.current;
       const state = await requestJson<BrowserControlStateResponse>(
         `${base}/control`,
-        "Browser control",
+        `${props.view.label} control`,
         signal,
       );
 
@@ -102,14 +108,19 @@ export function StudioBrowserView(props: {
 
   useEffect(() => {
     const controller = new AbortController();
-    void refreshControl(controller.signal).catch((error: unknown) => {
-      if (!controller.signal.aborted) reportError(error);
-    });
-    const interval = window.setInterval(() => {
-      void refreshControl(controller.signal).catch((error: unknown) => {
-        if (!controller.signal.aborted) reportError(error);
-      });
-    }, 5_000);
+    const poll = () =>
+      refreshControl(controller.signal)
+        .then(() => {
+          if (!controller.signal.aborted) setSandboxUnavailable(false);
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+
+          if (isSandboxUnavailable(error)) setSandboxUnavailable(true);
+          else reportError(error);
+        });
+    void poll();
+    const interval = window.setInterval(() => void poll(), 5_000);
     return () => {
       controller.abort();
       window.clearInterval(interval);
@@ -127,7 +138,7 @@ export function StudioBrowserView(props: {
       const seq = controlSeqRef.current;
       void requestJson<BrowserControlLeaseResponse>(
         `${base}/control/renew`,
-        "Browser control renewal",
+        `${props.view.label} control renewal`,
         controller.signal,
         "default",
         {
@@ -180,7 +191,7 @@ export function StudioBrowserView(props: {
     void Promise.all([
       requestJson<StudioSandboxViewConnection>(
         `${base}/connection`,
-        "Browser connection",
+        `${props.view.label} connection`,
         controller.signal,
         "no-store",
       ),
@@ -213,7 +224,7 @@ export function StudioBrowserView(props: {
 
           if (credentials === undefined) {
             setViewerStatus("error");
-            setViewerError("The browser desktop requires credentials that Studio does not have.");
+            setViewerError(`${name} requires credentials that Studio does not have.`);
             return;
           }
 
@@ -223,22 +234,21 @@ export function StudioBrowserView(props: {
           if (controller.signal.aborted) return;
 
           setViewerStatus("error");
-          setViewerError(event.detail.reason ?? "Browser desktop authentication failed.");
+          setViewerError(event.detail.reason ?? `${name} authentication failed.`);
         });
         rfb.addEventListener("disconnect", (event) => {
           if (controller.signal.aborted) return;
 
           setViewerStatus(event.detail.clean ? "disconnected" : "error");
 
-          if (!event.detail.clean)
-            setViewerError("The browser desktop connection was interrupted.");
+          if (!event.detail.clean) setViewerError(`The ${name} connection was interrupted.`);
         });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
 
         setViewerStatus("error");
-        setViewerError(error instanceof Error ? error.message : "Unable to open browser desktop.");
+        setViewerError(error instanceof Error ? error.message : `Unable to open ${name}.`);
         reportError(error);
       });
 
@@ -272,7 +282,7 @@ export function StudioBrowserView(props: {
     try {
       const next = await requestJson<BrowserControlLeaseResponse>(
         `${base}/control/acquire`,
-        "Browser control",
+        `${props.view.label} control`,
         controller.signal,
         "default",
         {
@@ -329,7 +339,7 @@ export function StudioBrowserView(props: {
     try {
       await requestJson<{ released: boolean }>(
         `${base}/control/release`,
-        "Browser control",
+        `${props.view.label} control`,
         controller.signal,
         "default",
         {
@@ -365,10 +375,13 @@ export function StudioBrowserView(props: {
     }
   }, [base, reportError]);
 
+  const waitingForSandbox = sandboxUnavailable && viewerStatus !== "connected";
   let statusLabel: string = viewerStatus;
 
   if (viewerStatus === "connected") {
     statusLabel = heldByThisViewer ? "You control" : "Agent control";
+  } else if (waitingForSandbox) {
+    statusLabel = "waiting";
   }
 
   return (
@@ -407,7 +420,7 @@ export function StudioBrowserView(props: {
           )}
           {props.onClose === undefined ? null : (
             <Button
-              aria-label="Close browser workspace"
+              aria-label={`Close ${props.view.label}`}
               className="size-8 min-h-8 p-0"
               size="icon"
               type="button"
@@ -421,21 +434,31 @@ export function StudioBrowserView(props: {
       </div>
       <div className="relative grid min-h-0 min-w-0 place-items-stretch overflow-hidden bg-background">
         <section
-          aria-label="Live browser desktop"
+          aria-label={`Live ${props.view.label} view`}
           className="h-full min-h-0 min-w-0 overflow-hidden [&_canvas]:outline-none"
           data-studio-browser-view=""
           ref={targetRef}
         />
-        {viewerStatus === "connecting" ? (
-          <div className="absolute inset-0 grid place-items-center bg-background text-sm text-muted-foreground">
-            Connecting to browser…
+        {waitingForSandbox ? (
+          <div className="absolute inset-0 grid place-items-center bg-background p-6 text-center">
+            <div className="grid max-w-sm gap-1.5">
+              <p className="m-0 text-sm font-medium text-foreground">Sandbox not connected</p>
+              <p className="m-0 text-sm text-muted-foreground">
+                Waiting for the sandbox daemon to connect. {name} will appear once it does.
+              </p>
+            </div>
           </div>
         ) : null}
-        {viewerStatus === "error" || viewerStatus === "disconnected" ? (
+        {!waitingForSandbox && viewerStatus === "connecting" ? (
+          <div className="absolute inset-0 grid place-items-center bg-background text-sm text-muted-foreground">
+            Connecting to {name}…
+          </div>
+        ) : null}
+        {!waitingForSandbox && (viewerStatus === "error" || viewerStatus === "disconnected") ? (
           <div className="absolute inset-0 grid place-items-center bg-background p-6 text-center">
             <div className="grid max-w-sm gap-3">
               <p className="m-0 text-sm text-muted-foreground">
-                {viewerError || "Browser desktop disconnected."}
+                {viewerError || `${name} disconnected.`}
               </p>
               <Button
                 className="mx-auto"

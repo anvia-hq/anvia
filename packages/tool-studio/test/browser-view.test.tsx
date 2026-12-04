@@ -108,6 +108,44 @@ describe("StudioBrowserView", () => {
     expect(noVnc.disconnects).not.toHaveBeenCalled();
   });
 
+  it("explains that the sandbox is not connected and names the view by its own label", async () => {
+    const onError = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+
+        if (url.endsWith("/control")) {
+          return new Response(
+            JSON.stringify({
+              error: { code: "service_unavailable", message: "The sandbox is not connected." },
+            }),
+            { status: 503, headers: { "content-type": "application/json" } },
+          );
+        }
+
+        return new Response(null, { status: 404 });
+      }),
+    );
+    act(() =>
+      root.render(
+        <StudioBrowserView
+          sandboxRef="sandbox_ref"
+          view={{ id: "desktop", label: "Desktop", protocol: "novnc" }}
+          onError={onError}
+        />,
+      ),
+    );
+
+    await vi.waitFor(() => expect(container.textContent).toContain("Sandbox not connected"));
+    expect(container.textContent).toContain("Desktop will appear once it does");
+    expect(container.textContent).not.toContain("Connecting to");
+    expect(container.querySelector('[aria-label="Live Desktop view"]')).not.toBeNull();
+    expect(onError.mock.calls.map(([error]) => String(error))).not.toContainEqual(
+      expect.stringContaining("HTTP 503"),
+    );
+  });
+
   it("applies the initial GET /control response on mount instead of dropping it", async () => {
     vi.stubGlobal(
       "fetch",

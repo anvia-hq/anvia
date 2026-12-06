@@ -40,6 +40,7 @@ export default defineConfig([
       "src/tools/twelve-data/index.ts",
       "src/tools/alpha-vantage/index.ts",
       "src/tools/ui/index.ts",
+      "src/tools/wikipedia/index.ts",
       "src/guardrails/index.ts",
       "src/middlewares/index.ts",
       "src/hooks/index.ts",

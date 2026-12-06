@@ -79,6 +79,7 @@ Every toolkit accepts `@anvia/core`'s `ToolkitOptions` (`include`, `exclude`, `p
 - `@anvia/extensions/tools/user-feedback` — `userFeedback()` (`ask_user`) pauses the run with a structured `tool-question` interaction (predefined choices, optional free text) built on core's question tool; resume with the user's answers. Works with `@anvia/durable` persisted interactions.
 - `@anvia/extensions/tools/datetime` — `datetime()` (`current_time`, `convert_timezone`, `date_math`) with IANA timezone support.
 - `@anvia/extensions/tools/math` — `math()` (`calculate`) with a safe recursive-descent parser (no `eval`).
+- `@anvia/extensions/tools/wikipedia` — `wikipedia({ language?, baseUrl? })` over the Wikimedia Action API: `wikipedia_search` (matching titles with a plain-text snippet, page id, word count, timestamp, and URL) and `wikipedia_page` (plain-text extract of one article, lead section only with `intro: true`). Pure `fetch`, no key. A `User-Agent` identifies the client as the Wikimedia API asks, snippets and extracts are HTML-stripped and entity-decoded, the language edition (`en`, `id`, `de`, …) sets both the API host and article URLs, and calls are bounded by `maxResults`/`maxResultsLimit`, `maxChars`, `maxBytes`, and `timeoutMs`.
 - `@anvia/extensions/tools` — barrel export plus composable tool/toolkit wrappers:
   - `withToolCache(toolOrToolkit, { ttlMs, maxEntries })`
   - `withToolTimeout(toolOrToolkit, { timeoutMs })`

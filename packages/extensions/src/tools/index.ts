@@ -22,3 +22,4 @@ export * from "./web-crawl/index";
 export * from "./web-fetch/index";
 export * from "./web-search/index";
 export * from "./wrappers";
+export * from "./youtube/index";

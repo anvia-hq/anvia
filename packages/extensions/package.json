@@ -103,6 +103,10 @@
       "types": "./dist/tools/alpha-vantage/index.d.ts",
       "import": "./dist/tools/alpha-vantage/index.js"
     },
+    "./tools/youtube": {
+      "types": "./dist/tools/youtube/index.d.ts",
+      "import": "./dist/tools/youtube/index.js"
+    },
     "./tools/web-crawl": {
       "types": "./dist/tools/web-crawl/index.d.ts",
       "import": "./dist/tools/web-crawl/index.js"

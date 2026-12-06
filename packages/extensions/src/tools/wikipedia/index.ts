@@ -195,12 +195,20 @@ export function wikipedia(options: WikipediaOptions = {}): Toolkit {
         throw new RangeError(`wikipedia_page maxChars must be <= ${maxChars}.`);
       }
 
+      const requestedTitle = args.title.trim();
+
+      if (requestedTitle.length === 0 || requestedTitle.includes("|")) {
+        throw new TypeError(
+          'wikipedia_page title must be one page title without "|". Use wikipedia_search to find the exact title.',
+        );
+      }
+
       const params: Record<string, string | number> = {
         action: "query",
         prop: "extracts|info",
         explaintext: 1,
         exlimit: 1,
-        titles: args.title,
+        titles: requestedTitle,
         redirects: 1,
         inprop: "url",
       };
@@ -209,19 +217,30 @@ export function wikipedia(options: WikipediaOptions = {}): Toolkit {
 
       const body = await request(context.abortSignal, params);
       const page = asRecord(asArray(asRecord(body.query).pages)[0]);
-      const title = asText(page.title);
+      const pageTitle = asText(page.title);
 
-      if (page.missing === true || title.length === 0) {
-        throw new Error(`Wikipedia page "${args.title}" does not exist.`);
+      if (page.missing === true || page.invalid === true || page.special === true) {
+        throw new Error(`Wikipedia page "${args.title}" does not exist or cannot be read.`);
+      }
+
+      if (pageTitle.length === 0) {
+        throw new Error(`Wikipedia returned no page for "${args.title}".`);
       }
 
       const text = decodeEntities(asText(page.extract));
+
+      if (text.trim().length === 0) {
+        throw new Error(
+          `Wikipedia page "${pageTitle}" has no plain-text extract. It may be a special page, a redirect without content, or a page in a namespace without article text.`,
+        );
+      }
+
       const bounded = truncateText(text, chars);
 
       return {
-        title,
+        title: pageTitle,
         pageId: asNumber(page.pageid) ?? null,
-        url: asText(page.fullurl) || articleUrl(title),
+        url: asText(page.fullurl) || articleUrl(pageTitle),
         intro: args.intro === true,
         text: bounded.text,
         truncated: bounded.truncated,

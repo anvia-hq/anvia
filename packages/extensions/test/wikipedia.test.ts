@@ -131,6 +131,34 @@ describe("wikipedia toolkit", () => {
     await expect(failing("wikipedia_search", { query: "x" })).rejects.toThrow(/bad query/);
   });
 
+  it("rejects titles the API cannot answer with one page", async () => {
+    const { call, fetchMock } = toolkitWith(() =>
+      jsonResponse({
+        query: { pages: [{ pageid: 1, title: "Main Page", invalid: true, special: true }] },
+      }),
+    );
+
+    await expect(call("wikipedia_page", { title: "Nvidia|Tesla" })).rejects.toThrow(
+      /one page title without "\|"/,
+    );
+    await expect(call("wikipedia_page", { title: "   " })).rejects.toThrow(/without "\|"/);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect(call("wikipedia_page", { title: "Special:Random" })).rejects.toThrow(
+      /does not exist or cannot be read/,
+    );
+  });
+
+  it("rejects a page that exists but has no plain-text extract", async () => {
+    const { call } = toolkitWith(() =>
+      jsonResponse({ query: { pages: [{ pageid: 43, title: "File:Example.jpg", extract: "" }] } }),
+    );
+
+    await expect(call("wikipedia_page", { title: "File:Example.jpg" })).rejects.toThrow(
+      /has no plain-text extract/,
+    );
+  });
+
   it("rejects limits and sizes above the configured caps", async () => {
     const kit = wikipedia({ baseUrl: "https://wiki.test", fetch: vi.fn<typeof fetch>() });
     const search = kit.tools.find((tool) => tool.name === "wikipedia_search")!;

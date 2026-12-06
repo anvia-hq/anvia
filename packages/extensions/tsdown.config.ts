@@ -39,6 +39,7 @@ export default defineConfig([
       "src/tools/exa/index.ts",
       "src/tools/twelve-data/index.ts",
       "src/tools/alpha-vantage/index.ts",
+      "src/tools/arxiv/index.ts",
       "src/tools/ui/index.ts",
       "src/guardrails/index.ts",
       "src/middlewares/index.ts",

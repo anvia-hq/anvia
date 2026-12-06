@@ -26,6 +26,7 @@ export default defineConfig([
       "src/tools/shell/index.ts",
       "src/tools/git/index.ts",
       "src/tools/datetime/index.ts",
+      "src/tools/weather/index.ts",
       "src/tools/scratchpad/index.ts",
       "src/tools/math/index.ts",
       "src/tools/http/index.ts",

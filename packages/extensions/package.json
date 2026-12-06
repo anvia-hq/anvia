@@ -71,6 +71,10 @@
       "types": "./dist/tools/math/index.d.ts",
       "import": "./dist/tools/math/index.js"
     },
+    "./tools/weather": {
+      "types": "./dist/tools/weather/index.d.ts",
+      "import": "./dist/tools/weather/index.js"
+    },
     "./tools/http": {
       "types": "./dist/tools/http/index.d.ts",
       "import": "./dist/tools/http/index.js"

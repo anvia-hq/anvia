@@ -103,6 +103,10 @@
       "types": "./dist/tools/alpha-vantage/index.d.ts",
       "import": "./dist/tools/alpha-vantage/index.js"
     },
+    "./tools/arxiv": {
+      "types": "./dist/tools/arxiv/index.d.ts",
+      "import": "./dist/tools/arxiv/index.js"
+    },
     "./tools/web-crawl": {
       "types": "./dist/tools/web-crawl/index.d.ts",
       "import": "./dist/tools/web-crawl/index.js"

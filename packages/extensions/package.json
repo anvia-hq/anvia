@@ -119,6 +119,10 @@
       "types": "./dist/tools/ui/index.d.ts",
       "import": "./dist/tools/ui/index.js"
     },
+    "./tools/wikipedia": {
+      "types": "./dist/tools/wikipedia/index.d.ts",
+      "import": "./dist/tools/wikipedia/index.js"
+    },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",
       "import": "./dist/guardrails/index.js"

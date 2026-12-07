@@ -152,4 +152,36 @@ describe("arxiv toolkit", () => {
       /maxResults must be <= 20/,
     );
   });
+
+  it("handles out-of-range numeric entities without throwing and avoids double-decoding", () => {
+    const feed = parseArxivFeed(`<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>http://arxiv.org/abs/2201.00978v1</id>
+    <title>Entity &#38;lt;Test&#38;gt; &#99999999; &#x1f600;</title>
+    <summary>Summary</summary>
+    <published>2022-01-04T04:56:57Z</published>
+    <updated>2022-01-04T04:56:57Z</updated>
+  </entry>
+</feed>`);
+
+    expect(feed.entries[0]?.title).toBe("Entity &lt;Test&gt; &#99999999; 😀");
+  });
+
+  it("throws when the feed contains an arXiv 200-OK API error entry", async () => {
+    const { call } = toolkitWith(() =>
+      atomResponse(`<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>http://arxiv.org/api/errors#incorrect_id_format_for_bad</id>
+    <title>Error</title>
+    <summary>incorrect id format for bad</summary>
+  </entry>
+</feed>`),
+    );
+
+    await expect(call("arxiv_search", { query: "bad" })).rejects.toThrow(
+      /arXiv API error: incorrect id format for bad/,
+    );
+  });
 });

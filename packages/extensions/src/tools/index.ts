@@ -22,4 +22,5 @@ export * from "./user-feedback/index";
 export * from "./web-crawl/index";
 export * from "./web-fetch/index";
 export * from "./web-search/index";
+export * from "./wikipedia/index";
 export * from "./wrappers";

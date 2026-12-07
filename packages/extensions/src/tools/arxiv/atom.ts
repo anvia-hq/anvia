@@ -48,6 +48,11 @@ export function parseArxivFeed(xml: string): ArxivFeed {
 
 function parseEntry(block: string): ArxivEntry {
   const id = elementText(block, "id");
+
+  if (/^https?:\/\/arxiv\.org\/api\/errors(?:#|$)/i.test(clean(id))) {
+    throw new Error(`arXiv API error: ${clean(elementText(block, "summary")) || "unknown error"}`);
+  }
+
   const links = [...block.matchAll(/<link\b([^>]*)\/?>/g)].map((match) => match[1] ?? "");
   const categories = [...block.matchAll(/<category\b[^>]*\bterm="([^"]*)"/g)].map((match) =>
     decodeEntities(match[1] ?? ""),
@@ -133,12 +138,19 @@ function stripCdata(text: string): string {
 }
 
 function decodeEntities(text: string): string {
-  return text
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) =>
-      String.fromCodePoint(Number.parseInt(code, 16)),
-    )
-    .replace(/&(?:amp|lt|gt|quot|apos);/g, (entity) => ENTITIES[entity] ?? entity);
+  return text.replace(
+    /&(?:#(\d+)|#x([0-9a-f]+)|amp|lt|gt|quot|apos);/gi,
+    (entity, decimal: string | undefined, hex: string | undefined) => {
+      if (decimal !== undefined || hex !== undefined) {
+        const codePoint =
+          decimal !== undefined ? Number.parseInt(decimal, 10) : Number.parseInt(hex!, 16);
+
+        return codePoint >= 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
+      }
+
+      return ENTITIES[entity.toLowerCase()] ?? entity;
+    },
+  );
 }
 
 function toInteger(text: string): number | null {

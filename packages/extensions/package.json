@@ -107,6 +107,10 @@
       "types": "./dist/tools/youtube/index.d.ts",
       "import": "./dist/tools/youtube/index.js"
     },
+    "./tools/arxiv": {
+      "types": "./dist/tools/arxiv/index.d.ts",
+      "import": "./dist/tools/arxiv/index.js"
+    },
     "./tools/web-crawl": {
       "types": "./dist/tools/web-crawl/index.d.ts",
       "import": "./dist/tools/web-crawl/index.js"
@@ -118,6 +122,10 @@
     "./tools/ui": {
       "types": "./dist/tools/ui/index.d.ts",
       "import": "./dist/tools/ui/index.js"
+    },
+    "./tools/wikipedia": {
+      "types": "./dist/tools/wikipedia/index.d.ts",
+      "import": "./dist/tools/wikipedia/index.js"
     },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",

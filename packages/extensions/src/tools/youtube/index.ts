@@ -55,6 +55,7 @@ export type YoutubeVideo = {
 
 const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/;
+const CHANNEL_HANDLE_PATTERN = /^@[A-Za-z0-9._-]{3,30}$/;
 
 const DEFAULT_INSTRUCTIONS =
   "Use the YouTube tools to search videos, read one video's metadata and public statistics, and list a channel's recent uploads. `youtube_video` and `youtube_channel_videos` accept bare ids or URLs (youtube.com/watch, youtu.be, /shorts/, /embed/, /live/) and @handles. These tools return metadata, descriptions, and view counts, not the video's words: transcripts and captions are not available, so cite the video URL and check any quote against another source. Every call spends YouTube Data API quota, so search narrowly.";
@@ -107,7 +108,7 @@ function normalizeChannelReference(raw: string): ChannelReference {
 
   if (CHANNEL_ID_PATTERN.test(trimmed)) return { kind: "id", value: trimmed };
 
-  if (/^@[A-Za-z0-9._-]{3,30}$/.test(trimmed)) return { kind: "handle", value: trimmed.slice(1) };
+  if (CHANNEL_HANDLE_PATTERN.test(trimmed)) return { kind: "handle", value: trimmed.slice(1) };
 
   let url: URL;
 
@@ -130,7 +131,7 @@ function normalizeChannelReference(raw: string): ChannelReference {
     return { kind: "id", value: segments[1] };
   }
 
-  if (first.startsWith("@")) return { kind: "handle", value: first.slice(1) };
+  if (CHANNEL_HANDLE_PATTERN.test(first)) return { kind: "handle", value: first.slice(1) };
 
   throw invalidChannelReference(raw);
 }
@@ -409,9 +410,11 @@ function toVideo(
  * Returns `null` when the value is not a duration this parser understands.
  */
 export function parseIsoDurationSeconds(raw: string): number | null {
-  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(raw.trim());
+  const match = /^P(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(raw.trim());
 
-  if (match === null) return null;
+  if (match === null || (match[1] ?? match[2] ?? match[3] ?? match[4]) === undefined) {
+    return null;
+  }
 
   const days = Number(match[1] ?? 0);
   const hours = Number(match[2] ?? 0);
@@ -434,7 +437,15 @@ function asString(value: unknown): string | undefined {
 }
 
 function asNumber(value: unknown): number | null {
-  const parsed = typeof value === "number" ? value : Number(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+
+  if (typeof value !== "string") return null;
+
+  const trimmed = value.trim();
+
+  if (trimmed.length === 0) return null;
+
+  const parsed = Number(trimmed);
 
   return Number.isFinite(parsed) ? parsed : null;
 }

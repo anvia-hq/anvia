@@ -61,7 +61,12 @@ export function createYoutubeClient(options: YoutubeClientOptions): YoutubeClien
 
   const base = parseBaseUrl(options.baseUrl ?? YOUTUBE_DEFAULT_BASE_URL);
   const fetchImpl = options.fetch ?? globalThis.fetch;
-  const scrub = (text: string): string => text.split(apiKey).join(REDACTED);
+  const encodedKey = encodeURIComponent(apiKey);
+  const scrub = (text: string): string => {
+    const withoutRaw = text.split(apiKey).join(REDACTED);
+
+    return encodedKey === apiKey ? withoutRaw : withoutRaw.split(encodedKey).join(REDACTED);
+  };
 
   return {
     async request(resource, params, requestOptions = {}) {

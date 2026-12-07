@@ -335,4 +335,84 @@ describe("youtube toolkit", () => {
     ]);
     expect(kit.instructions).toMatch(/transcripts and captions are not available/);
   });
+
+  it("rejects empty or malformed @handle URLs in youtube_channel_videos", async () => {
+    const { call } = toolkitWith({});
+
+    await expect(
+      call("youtube_channel_videos", { channel: "https://www.youtube.com/@" }),
+    ).rejects.toThrow(/not a YouTube channel/);
+    await expect(
+      call("youtube_channel_videos", { channel: "https://www.youtube.com/@a" }),
+    ).rejects.toThrow(/not a YouTube channel/);
+  });
+
+  it("returns null for empty or trailing-T ISO durations and 0 for zero durations", () => {
+    expect(parseIsoDurationSeconds("P")).toBeNull();
+    expect(parseIsoDurationSeconds("PT")).toBeNull();
+    expect(parseIsoDurationSeconds("P1DT")).toBeNull();
+    expect(parseIsoDurationSeconds("P0D")).toBe(0);
+    expect(parseIsoDurationSeconds("PT0S")).toBe(0);
+  });
+
+  it("maps empty, null, and boolean statistics to null instead of 0", async () => {
+    const { call } = toolkitWith({
+      videos: () =>
+        jsonResponse({
+          items: [
+            {
+              id: VIDEO_ID,
+              snippet: { title: "Stats test" },
+              statistics: { viewCount: "", likeCount: null, commentCount: false },
+            },
+          ],
+        }),
+    });
+
+    const result = (await call("youtube_video", { video: VIDEO_ID })) as YoutubeVideo;
+
+    expect(result.viewCount).toBeNull();
+    expect(result.likeCount).toBeNull();
+    expect(result.commentCount).toBeNull();
+  });
+
+  it("scrubs both raw and URL-encoded API keys from HTTP error bodies and fetch errors", async () => {
+    const specialKey = "key+with/special=chars";
+    const encodedKey = encodeURIComponent(specialKey);
+
+    const httpErrorKit = youtube({
+      apiKey: specialKey,
+      baseUrl: "https://youtube.test",
+      fetch: vi.fn(async () =>
+        jsonResponse(
+          {
+            error: {
+              code: 403,
+              message: `Denied for key=${specialKey} (${encodedKey})`,
+              errors: [{ reason: "forbidden" }],
+            },
+          },
+          403,
+        ),
+      ),
+    });
+
+    const httpFailure = httpErrorKit.tools[0]!.call({ query: "test" });
+    await expect(httpFailure).rejects.toThrow(/\[redacted\]/);
+    await expect(httpFailure).rejects.not.toThrow(specialKey);
+    await expect(httpFailure).rejects.not.toThrow(encodedKey);
+
+    const networkErrorKit = youtube({
+      apiKey: specialKey,
+      baseUrl: "https://youtube.test",
+      fetch: vi.fn(async (input) => {
+        throw new Error(`request failed for ${String(input)} raw=${specialKey}`);
+      }),
+    });
+
+    const networkFailure = networkErrorKit.tools[0]!.call({ query: "test" });
+    await expect(networkFailure).rejects.toThrow(/\[redacted\]/);
+    await expect(networkFailure).rejects.not.toThrow(specialKey);
+    await expect(networkFailure).rejects.not.toThrow(encodedKey);
+  });
 });

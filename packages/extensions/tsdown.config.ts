@@ -35,6 +35,7 @@ export default defineConfig([
       "src/tools/sql/index.ts",
       "src/tools/code-interpreter/index.ts",
       "src/tools/email/index.ts",
+      "src/tools/youtube/index.ts",
       "src/tools/web-crawl/index.ts",
       "src/tools/exa/index.ts",
       "src/tools/twelve-data/index.ts",

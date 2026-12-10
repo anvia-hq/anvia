@@ -1,6 +1,6 @@
 {
   "name": "@anvia/mcp",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "description": "Model Context Protocol client integration for Anvia.",
   "author": "anvia",
   "license": "MIT",

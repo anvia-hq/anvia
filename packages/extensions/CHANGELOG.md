@@ -1,5 +1,14 @@
 # @anvia/extensions
 
+## 0.7.0
+
+### Minor Changes
+
+- a54a110: Add the `arxiv` toolkit (`@anvia/extensions/tools/arxiv`): `arxiv_search` and `arxiv_paper` over the arXiv Atom API, with a targeted Atom feed parser, arXiv-id normalization (bare ids, versions, and URLs), and per-abstract length bounds.
+- 0aac9e9: Add the `weather` toolkit (`@anvia/extensions/tools/weather`): `weather_geocode`, `weather_current`, and `weather_forecast` over Open-Meteo with no API key, WMO weather-code descriptions, place-name geocoding, metric and imperial units, and 1–16 day forecasts.
+- 2e685f0: Add the `wikipedia` toolkit (`@anvia/extensions/tools/wikipedia`): `wikipedia_search` and `wikipedia_page` over the Wikimedia Action API, with a configurable language edition, bounded article text, HTML-stripped snippets, and plain-text extracts.
+- b7aab6a: Add the `youtube` toolkit (`@anvia/extensions/tools/youtube`): `youtube_search`, `youtube_video`, and `youtube_channel_videos` over the YouTube Data API v3, with video-id and channel-reference normalization, ISO 8601 duration parsing, API-key scrubbing, and bounded results. Transcripts and captions are not available: they need OAuth or a proof-of-origin token.
+
 ## 0.6.0
 
 ### Minor Changes

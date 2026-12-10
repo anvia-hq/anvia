@@ -6,8 +6,8 @@ Use this package when an application already uses Prisma and wants Anvia session
 
 | Prisma version | Import                    | Runtime peer                       |
 | -------------- | ------------------------- | ---------------------------------- |
-| 7              | `@anvia/memory-prisma`    | `@prisma/client >=7.10.0 <8.0.0`   |
-| 8 (PostgreSQL) | `@anvia/memory-prisma/v8` | `@prisma/orm-postgres 8.0.0-rc.20` |
+| 7              | `@anvia/memory-prisma`    | `@prisma/client >=7.10.1 <8.0.0`   |
+| 8 (PostgreSQL) | `@anvia/memory-prisma/v8` | `@prisma/orm-postgres 8.0.0-rc.28` |
 
 Each Prisma peer is optional independently: install the runtime for your chosen entrypoint.
 Prisma 8 support is pinned to the tested release candidate, with CLI `prisma@8.0.0-rc.27`.
@@ -202,8 +202,8 @@ runtime, query API, and contract workflow. The `/v8` store provides the same mem
 including inspection and compaction, through a caller-owned PostgreSQL client.
 
 ```sh
-pnpm add @anvia/memory-prisma @anvia/core @prisma/orm-postgres@8.0.0-rc.20
-pnpm add -D prisma@8.0.0-rc.27
+pnpm add @anvia/memory-prisma @anvia/core @prisma/orm-postgres@8.0.0-rc.28
+pnpm add -D prisma@8.0.0-rc.42
 pnpm exec anvia-memory-prisma init --prisma-version 8 --contract src/prisma/contract.prisma
 ```
 
@@ -308,7 +308,8 @@ to separate the CLIs and configs. Anvia's default `init` recognizes `prisma7.con
    Existing creation timestamps are preserved. If your tables were customized, match their storage
    mapping before use; the generated block targets the standard Anvia schema.
 4. Emit the reviewed contract. While Prisma 7 owns migrations, create the Prisma 8 client
-   with `verifyMarker: false`; its marker has not been established by Prisma 8 migrations.
+   with `verifyContractSignature: false`; its contract signature has not been established by
+   Prisma 8 migrations.
    Re-emit the reviewed contract after Prisma 7 schema changes.
 5. Switch the store import to `/v8` and pass the Prisma 8 client. Messages, IDs, and
    compaction checkpoints remain in place. Run `memory.validate()` before serving requests.

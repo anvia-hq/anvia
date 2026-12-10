@@ -35,7 +35,7 @@ for (const schemaOwner of [7, 8]) {
     const url = connection.toString();
     const admin = new Client({ connectionString: baseUrl });
     const client7 = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-    const client8 = postgres({ contract, url, verifyMarker: false });
+    const client8 = postgres({ contract, url, verifyContractSignature: false });
     const store7 = new Store7({ client: client7 });
     const store8 = new Store8({ client: client8 });
     let created = false;
@@ -145,7 +145,7 @@ for (const schemaOwner of [7, 8]) {
         const zonedClient = postgres<Contract>({
           contract,
           pg: connection,
-          verifyMarker: false,
+          verifyContractSignature: false,
         });
         const store = new Store8({ client: zonedClient });
         try {
@@ -358,7 +358,7 @@ for (const schemaOwner of [7, 8]) {
       const racing = postgres<Contract>({
         contract,
         url,
-        verifyMarker: false,
+        verifyContractSignature: false,
         middleware: [
           {
             name: "compaction-write-barrier",
@@ -486,7 +486,7 @@ for (const schemaOwner of [7, 8]) {
       const custom = postgres<CustomContract>({
         contract: customContract,
         url,
-        verifyMarker: false,
+        verifyContractSignature: false,
       });
       try {
         const store = new Store8({

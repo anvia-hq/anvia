@@ -25,6 +25,7 @@
     "prisma7": "npm:prisma@7.10.1",
     "tsx": "4.23.12",
     "typescript": "5.9.3",
-    "vitest": "4.1.11"
+    "vitest": "4.1.11",
+    "temporal-polyfill": "1.0.9"
   }
 }

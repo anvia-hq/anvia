@@ -30,7 +30,7 @@
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
-    "@lancedb/lancedb": "^0.41.0",
+    "@lancedb/lancedb": "^0.42.1",
     "apache-arrow": "21.2.0"
   },
   "devDependencies": {

@@ -32,8 +32,8 @@
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "^2.4.0",
-    "undici": "^8.13.1"
+    "@modelcontextprotocol/client": "^2.5.0",
+    "undici": "^8.14.1"
   },
   "devDependencies": {
     "@anvia/core": "workspace:*",

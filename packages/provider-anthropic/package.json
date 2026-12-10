@@ -32,8 +32,8 @@
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.12.0",
-    "@anthropic-ai/vertex-sdk": "^1.1.3"
+    "@anthropic-ai/sdk": "^1.19.0",
+    "@anthropic-ai/vertex-sdk": "^1.2.0"
   },
   "devDependencies": {
     "@anvia/core": "workspace:*",

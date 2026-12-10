@@ -9,7 +9,7 @@
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.12.0",
+    "@anthropic-ai/sdk": "^1.19.0",
     "@anvia/anthropic": "workspace:*",
     "@anvia/client": "workspace:*",
     "@anvia/core": "workspace:*",

@@ -46,8 +46,8 @@
   },
   "peerDependencies": {
     "@anvia/core": "workspace:^",
-    "@prisma/client": ">=7.10.0 <8.0.0",
-    "@prisma/orm-postgres": "8.0.0-rc.20"
+    "@prisma/client": ">=7.10.1 <8.0.0",
+    "@prisma/orm-postgres": "8.0.0-rc.28"
   },
   "peerDependenciesMeta": {
     "@prisma/client": {

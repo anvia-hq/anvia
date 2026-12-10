@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@anvia/openai": "workspace:*",
-    "openai": "^7.62.0"
+    "openai": "^7.72.0"
   },
   "devDependencies": {
     "@anvia/core": "workspace:*",

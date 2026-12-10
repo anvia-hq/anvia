@@ -51,7 +51,3 @@ overrides:
   tinypool: 2.2.0
   "undici@<8": 7.30.2
   valibot: 1.5.0
-  # Prisma Composer 0.34.0 pins Effect 4.0.3; Alchemy otherwise floats to newer, incompatible Effect releases.
-  "alchemy@2.0.0-beta.83>@effect/sql-d1": 4.0.3
-  "alchemy@2.0.0-beta.83>@effect/sql-sqlite-do": 4.0.3
-  "alchemy@2.0.0-beta.83>@effect/vitest": 4.0.3

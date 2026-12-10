@@ -10,7 +10,7 @@ Use this package when an application already uses Prisma and wants Anvia session
 | 8 (PostgreSQL) | `@anvia/memory-prisma/v8` | `@prisma/orm-postgres 8.0.0-rc.28` |
 
 Each Prisma peer is optional independently: install the runtime for your chosen entrypoint.
-Prisma 8 support is pinned to the tested release candidate, with CLI `prisma@8.0.0-rc.27`.
+Prisma 8 support is pinned to the tested release candidate, with CLI `prisma@8.0.0-rc.42`.
 The instructions immediately below are for Prisma 7; see [Prisma 8](#prisma-8-postgresql)
 for its contract and client setup.
 
@@ -267,12 +267,13 @@ in your TypeScript project. Re-run `contract emit` after contract changes.
 
 ### Prisma CLI dependency warnings
 
-Prisma CLI `8.0.0-rc.27` includes Composer `0.34.0`, whose Alchemy dependency can
-resolve Effect packages newer than Composer's pinned `4.0.3`. If pnpm reports
-Effect or Vitest peer conflicts from that dependency, follow
-[Prisma's version-alignment guidance](https://github.com/prisma/composer/blob/main/docs/guides/deploying.md).
-For this tested CLI version, add these scoped overrides to your `pnpm-workspace.yaml`
-and reinstall:
+The tested Prisma 8 CLI (`8.0.0-rc.42`) ships Composer `0.42.0`, which pins Alchemy
+`2.0.0-beta.87` and Effect `4.1.4` together, so no Effect overrides are needed for it.
+Earlier CLIs in the Prisma 8 line pinned Composer `0.34.0`, whose Alchemy
+`2.0.0-beta.83` dependency could resolve Effect packages newer than its own `4.0.3`
+pin; if you are on one of those and pnpm reports Effect or Vitest peer conflicts,
+apply the scoped overrides below and follow Prisma's
+[version-alignment guidance](https://github.com/prisma/composer/blob/main/docs/guides/deploying.md).
 
 ```yaml
 packages: [] # For a standalone app; preserve existing workspace package globs.
@@ -308,8 +309,8 @@ to separate the CLIs and configs. Anvia's default `init` recognizes `prisma7.con
    Existing creation timestamps are preserved. If your tables were customized, match their storage
    mapping before use; the generated block targets the standard Anvia schema.
 4. Emit the reviewed contract. While Prisma 7 owns migrations, create the Prisma 8 client
-   with `verifyContractSignature: false`; its contract signature has not been established by
-   Prisma 8 migrations.
+   with `verifyContractSignature: false` (renamed from `verifyMarker` in `@prisma/orm-postgres`
+   `8.0.0-rc.28`); its contract signature has not been established by Prisma 8 migrations.
    Re-emit the reviewed contract after Prisma 7 schema changes.
 5. Switch the store import to `/v8` and pass the Prisma 8 client. Messages, IDs, and
    compaction checkpoints remain in place. Run `memory.validate()` before serving requests.

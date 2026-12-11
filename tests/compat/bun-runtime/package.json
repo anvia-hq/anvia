@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "pretest:bun": "pnpm --filter @anvia/core build && pnpm --filter @anvia/durable build && pnpm --filter @anvia/client build && pnpm --filter @anvia/server build && pnpm --filter @anvia/openai build && pnpm --filter @anvia/anthropic build && pnpm --filter @anvia/gemini build && pnpm --filter @anvia/mistral build && pnpm --filter @anvia/mcp build && pnpm --filter @anvia/memory-sqlite build && pnpm --filter @anvia/sandbox build",
+    "pretest:bun": "bun --filter @anvia/core build && bun --filter @anvia/durable build && bun --filter @anvia/client build && bun --filter @anvia/server build && bun --filter @anvia/openai build && bun --filter @anvia/anthropic build && bun --filter @anvia/gemini build && bun --filter @anvia/mistral build && bun --filter @anvia/mcp build && bun --filter @anvia/memory-sqlite build && bun --filter @anvia/rsi build && bun --filter @anvia/sandbox build && bun --filter @anvia/studio build",
     "test:bun": "bun test ./test && node ./scripts/test-packed-artifacts.mjs",
     "typecheck": "tsrs --noEmit"
   },
@@ -13,13 +13,16 @@
     "@anvia/anthropic": "workspace:*",
     "@anvia/client": "workspace:*",
     "@anvia/core": "workspace:*",
+    "@anvia/durable": "workspace:*",
     "@anvia/gemini": "workspace:*",
     "@anvia/mcp": "workspace:*",
     "@anvia/memory-sqlite": "workspace:*",
     "@anvia/mistral": "workspace:*",
     "@anvia/openai": "workspace:*",
+    "@anvia/rsi": "workspace:*",
     "@anvia/sandbox": "workspace:*",
     "@anvia/server": "workspace:*",
+    "@anvia/studio": "workspace:*",
     "@google/genai": "^2.31.0",
     "@mistralai/mistralai": "^3.5.0"
   },

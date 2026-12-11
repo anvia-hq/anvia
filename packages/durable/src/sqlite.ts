@@ -17,7 +17,8 @@ import { runSummary } from "./run-summary.js";
 import { SerialGate } from "./serial.js";
 import { promisify, type SyncApi } from "./sync-api.js";
 import { hostname } from "node:os";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+import { openSqliteDatabase } from "./sqlite-driver.js";
 import { json, nonblank } from "./json.js";
 import type { JsonValue } from "@anvia/core/completion";
 import {
@@ -58,8 +59,8 @@ export class SqliteDurableStore implements DurableStore {
     nonblank(path, "SQLite path");
     this.readOnly = options.readOnly === true;
     this.database = this.readOnly
-      ? new DatabaseSync(path, { readOnly: true })
-      : new DatabaseSync(path);
+      ? openSqliteDatabase(path, { readOnly: true })
+      : openSqliteDatabase(path);
     try {
       if (
         this.database

@@ -19,7 +19,7 @@ a schema you own: run `anvia-durable-drizzle init` or `anvia-durable-prisma init
 Postgres that is a lease with a heartbeat. The store interfaces are async. See
 [docs/packages/durable.md](../../docs/packages/durable.md#postgres-drizzle-and-prisma).
 
-SQLite requires Node.js 22.16 or newer. Use the accompanying core release with the
+SQLite requires Bun 1.3.14+ (`bun:sqlite`) or Node.js 22.16+ (`node:sqlite`). Use the accompanying core release with the
 durable execution protocol; older core versions are rejected when importing this package.
 
 ### Registering configurations without restarting

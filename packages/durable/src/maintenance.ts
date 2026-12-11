@@ -1,4 +1,5 @@
-import { backup, DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+import { backupSqliteDatabase, openSqliteDatabase } from "./sqlite-driver.js";
 import {
   chmodSync,
   closeSync,
@@ -66,10 +67,9 @@ async function copy(
   const directory = mkdtempSync(join(dirname(path), ".anvia-backup-"));
   const temporary = join(directory, "snapshot.sqlite");
   try {
-    closeSync(openSync(temporary, "wx", 0o600));
-    await backup(source, temporary);
+    await backupSqliteDatabase(source, temporary);
     chmodSync(temporary, 0o600);
-    const db = new DatabaseSync(temporary);
+    const db = openSqliteDatabase(temporary);
     try {
       db.exec("PRAGMA synchronous = FULL");
       validate(db);
@@ -95,7 +95,7 @@ export async function backupSqlite(
   if (!statSync(source).isFile())
     throw new TypeError("Backup source must be an existing database file.");
 
-  const validation = new DatabaseSync(source, { readOnly: true });
+  const validation = openSqliteDatabase(source, { readOnly: true });
   try {
     validate(validation);
   } finally {
@@ -104,7 +104,7 @@ export async function backupSqlite(
   const owner = new SqliteDurableStore(source);
   try {
     await owner.acquire();
-    const db = new DatabaseSync(source, { readOnly: true });
+    const db = openSqliteDatabase(source, { readOnly: true });
     const info = { createdAt: new Date().toISOString(), schemaVersion: 12 };
     try {
       await copy(db, destination, (snapshot) => {
@@ -127,7 +127,7 @@ export async function restoreSqlite(
   source: string,
   destination: string,
 ): Promise<DurableBackupInfo> {
-  const db = new DatabaseSync(source, { readOnly: true });
+  const db = openSqliteDatabase(source, { readOnly: true });
   try {
     validate(db);
     const row = db.prepare("SELECT metadata FROM anvia_durable_backup").get();

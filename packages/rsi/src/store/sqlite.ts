@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { openSqliteDatabase, type SqliteDatabase } from "./sqlite-driver.js";
 import { RsiNotFoundError, RsiStorageError } from "../errors.js";
 import { normalizeScopeKey, requireScopeKey, toScopeStorageKey } from "../runtime/scope.js";
 import type {
@@ -106,14 +106,14 @@ type V1MigratableTable =
   | "anvia_rsi_runs"
   | "anvia_rsi_cycles";
 
-function getTableColumns(db: DatabaseSync, table: V1MigratableTable): readonly string[] {
+function getTableColumns(db: SqliteDatabase, table: V1MigratableTable): readonly string[] {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: string }[];
   return columns
     .map((entry) => entry.name)
     .filter((name): name is string => typeof name === "string");
 }
 
-function migrateV1ToV2(db: DatabaseSync): void {
+function migrateV1ToV2(db: SqliteDatabase): void {
   const revisionColumns = getTableColumns(db, "anvia_rsi_revisions");
 
   if (revisionColumns.length > 0 && !revisionColumns.includes("scope_key")) {
@@ -178,11 +178,11 @@ export type SqliteRsiStoreOptions = {
 };
 
 /**
- * SQLite-backed `RsiStore` using Node's built-in `node:sqlite` (`DatabaseSync`).
+ * SQLite-backed `RsiStore` using `bun:sqlite` on Bun or `node:sqlite` on Node.js.
  * Suitable for single-host production agents, local workers, and durable tests.
  */
 export class SqliteRsiStore implements RsiStore {
-  private readonly db: DatabaseSync;
+  private readonly db: SqliteDatabase;
   private closed = false;
 
   constructor(options: SqliteRsiStoreOptions) {
@@ -190,7 +190,7 @@ export class SqliteRsiStore implements RsiStore {
       throw new RsiStorageError("SQLite store path must not be blank.");
     }
 
-    this.db = new DatabaseSync(options.path);
+    this.db = openSqliteDatabase(options.path);
 
     try {
       this.db.exec(`

@@ -15,14 +15,11 @@ Set `GEMINI_API_KEY` before running this example.
 
 ```ts
 import { Agent } from "@anvia/core";
-import { GeminiClient } from "@anvia/gemini";
+import { gemini } from "@anvia/gemini";
 
-const client = new GeminiClient({
-  apiKey: process.env.GEMINI_API_KEY!,
-});
 const agent = new Agent({
   id: "assistant",
-  model: client.completionModel({ modelId: "gemini-3.7-flash" }),
+  model: gemini("gemini-3.7-flash"),
   instructions: "Answer clearly and concisely.",
 });
 
@@ -34,6 +31,9 @@ if (result.type === "response") {
   console.log(result.output);
 }
 ```
+
+Use `createGemini({ apiKey })` or `createGemini({ vertexAi: { projectId, location } })` for
+explicit configuration. `GeminiClient` remains available for class-based usage.
 
 ## What you can build
 

@@ -17,6 +17,14 @@ export {
 } from "./controls";
 export type { GeminiEmbeddingModelOptions, GeminiEmbeddingTaskType } from "./embedding";
 export {
+  createGemini,
+  type GeminiProvider,
+  type GeminiProviderCompletionModelOptions,
+  type GeminiProviderEmbeddingModelOptions,
+  type GeminiProviderImageModelOptions,
+  type GeminiProviderOptions,
+} from "./provider";
+export {
   GEMINI_2_5_FLASH_IMAGE,
   GEMINI_3_1_FLASH_IMAGE,
   GEMINI_3_1_FLASH_LITE_IMAGE,

@@ -15,14 +15,11 @@ Set `ANTHROPIC_API_KEY` before running this example.
 
 ```ts
 import { Agent } from "@anvia/core";
-import { AnthropicClient } from "@anvia/anthropic";
+import { anthropic } from "@anvia/anthropic";
 
-const client = new AnthropicClient({
-  apiKey: process.env.ANTHROPIC_API_KEY!,
-});
 const agent = new Agent({
   id: "assistant",
-  model: client.completionModel({ modelId: "claude-opus-5" }),
+  model: anthropic("claude-opus-5"),
   instructions: "Answer clearly and concisely.",
 });
 
@@ -35,15 +32,18 @@ if (result.type === "response") {
 }
 ```
 
+Use `createAnthropic({ apiKey, baseUrl })` or `createAnthropicVertex(...)` for explicit
+configuration. `AnthropicClient` and `AnthropicVertexClient` remain available for class-based usage.
+
 ## What you can build
 
 - Streaming completions, tool calls, image inputs, and document inputs.
 - Typed reasoning controls for supported Claude models.
 - Prompt caching with `promptCache: true`, or `{ ttl: "1h" }` for the extended cache.
-- `AnthropicVertexClient` for Google Cloud authentication and routing.
-- Custom endpoints through `baseUrl`; model listing on `AnthropicClient`.
+- `createAnthropicVertex(...)` and `AnthropicVertexClient` for Google Cloud authentication and routing.
+- Custom endpoints through `baseUrl`; model listing via `anthropic.listModels()` and `AnthropicClient`.
 
-For Vertex AI, use `AnthropicVertexClient` with your Google Cloud project and region.
+For Vertex AI, use `createAnthropicVertex(...)` or `AnthropicVertexClient` with your Google Cloud project and region.
 The usage guide covers Application Default Credentials and custom authentication.
 
 ## Learn more

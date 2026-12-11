@@ -15,14 +15,11 @@ Set `XAI_API_KEY` before running this example.
 
 ```ts
 import { Agent } from "@anvia/core";
-import { GrokClient } from "@anvia/grok";
+import { grok } from "@anvia/grok";
 
-const client = new GrokClient({
-  apiKey: process.env.XAI_API_KEY!,
-});
 const agent = new Agent({
   id: "assistant",
-  model: client.completionModel({ modelId: "grok-4.6", api: "responses" }),
+  model: grok("grok-4.6"),
   instructions: "Answer clearly and concisely.",
 });
 
@@ -35,6 +32,10 @@ if (result.type === "response") {
 }
 ```
 
+Use `createGrok({ apiKey, baseUrl })` for explicit configuration and `grok.chat(...)` /
+`grok.responses(...)` to pick a wire API (`grok(...)` defaults to the Responses API).
+`GrokClient` remains available for class-based usage.
+
 ## What you can build
 
 - Chat Completions and Responses APIs with streaming.
@@ -42,8 +43,10 @@ if (result.type === "response") {
 - Typed reasoning controls, image generation, batch speech, and transcription.
 - Model listing and custom transport configuration.
 
-Select `api: "responses"` to use provider tools. Pass them through the Agent constructor
-`tools` option alongside local tools. Chat Completions is the default API.
+`grok(...)` and `createGrok()(...)` default to the Responses API, so provider tools work out of the
+box when passed through the Agent constructor `tools` option alongside local tools.
+`GrokClient.completionModel()` defaults to Chat Completions; pass `api: "responses"` when using
+provider tools with `GrokClient`.
 
 ## Learn more
 

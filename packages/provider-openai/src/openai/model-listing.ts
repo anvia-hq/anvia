@@ -11,6 +11,7 @@ import type OpenAI from "openai";
 export async function listOpenAIModels(
   sdk: OpenAI,
   options: { abortSignal?: AbortSignal | undefined } = {},
+  providerLabel = "OpenAI",
 ): Promise<ModelList> {
   try {
     const response = await sdk.models.list({
@@ -22,7 +23,7 @@ export async function listOpenAIModels(
       .filter(isListedModel);
     return { data };
   } catch (error) {
-    throw toModelListingError("OpenAI", error);
+    throw toModelListingError(providerLabel, error);
   }
 }
 

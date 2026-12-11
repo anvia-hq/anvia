@@ -40,4 +40,11 @@ export type {
   GrokWebSearchOptions,
   GrokXSearchOptions,
 } from "./tools";
+export {
+  createGrok,
+  type GrokProvider,
+  type GrokProviderCompletionModelOptions,
+  type GrokProviderOptions,
+  type GrokProviderVariantModelOptions,
+} from "./provider";
 export { codeInterpreter, fileSearch, mcp, tools, webSearch, xSearch } from "./tools";

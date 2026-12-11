@@ -19,6 +19,14 @@ export {
   withAnthropicPromptCache,
 } from "./prompt-cache";
 export {
+  createAnthropic,
+  createAnthropicVertex,
+  type AnthropicProvider,
+  type AnthropicProviderCompletionModelOptions,
+  type AnthropicProviderOptions,
+  type AnthropicVertexProvider,
+} from "./provider";
+export {
   AnthropicVertexClient,
   type AnthropicVertexClientOptions,
   type AnthropicVertexCompletionModelHandle,

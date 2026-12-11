@@ -23,6 +23,13 @@ export {
   type MistralEmbeddingModelId,
   type MistralOcrModelId,
 } from "./models";
+export {
+  createMistral,
+  type MistralProvider,
+  type MistralProviderCompletionModelOptions,
+  type MistralProviderEmbeddingModelOptions,
+  type MistralProviderOptions,
+} from "./provider";
 export type {
   MistralOcrPage,
   MistralOcrRequest,

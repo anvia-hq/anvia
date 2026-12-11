@@ -2,14 +2,14 @@
 
 CLI and interactive wizards for the Anvia ecosystem.
 
-Requires Node.js 20.18.1 or newer.
+Requires Bun 1.3.14+ or Node.js 20.18.1+.
 
 ## Interactive wizard
 
 Run with no arguments in a terminal to launch the interactive wizard:
 
 ```sh
-pnpm dlx @anvia/cli
+bunx @anvia/cli
 ```
 
 Every command also supports non-interactive flags (`--cwd <path>`, `--yes`, `--json`, `--help`,
@@ -18,10 +18,10 @@ Every command also supports non-interactive flags (`--cwd <path>`, `--yes`, `--j
 ## Session Memory (`anvia memory`)
 
 ```sh
-pnpm dlx @anvia/cli memory list
-pnpm dlx @anvia/cli memory init
-pnpm dlx @anvia/cli memory init sqlite --db-path data/anvia-memory.sqlite
-pnpm dlx @anvia/cli memory check
+bunx @anvia/cli memory list
+bunx @anvia/cli memory init
+bunx @anvia/cli memory init sqlite --db-path data/anvia-memory.sqlite
+bunx @anvia/cli memory check
 ```
 
 `memory init` auto-detects your stack (`drizzle-orm`, Prisma 7/8, `pg`, or SQLite), installs
@@ -31,11 +31,11 @@ pnpm dlx @anvia/cli memory check
 ## Agent Sandboxes (`anvia sandbox`)
 
 ```sh
-pnpm dlx @anvia/cli sandbox init
-pnpm dlx @anvia/cli sandbox init docker --image node:22-bookworm --approve-exec
-pnpm dlx @anvia/cli sandbox init remote --desktop
-pnpm dlx @anvia/cli sandbox create-image
-pnpm dlx @anvia/cli sandbox check
+bunx @anvia/cli sandbox init
+bunx @anvia/cli sandbox init docker --image node:22-bookworm --approve-exec
+bunx @anvia/cli sandbox init remote --desktop
+bunx @anvia/cli sandbox create-image
+bunx @anvia/cli sandbox check
 ```
 
 `sandbox init` installs `@anvia/sandbox`, generates a typed `sandbox.ts` helper for local Docker
@@ -46,10 +46,10 @@ custom Dockerfile/context builder, and `sandbox check` verifies Docker or remote
 ## Agent Skills (`anvia skills`)
 
 ```sh
-pnpm dlx @anvia/cli skills list
-pnpm dlx @anvia/cli skills init --codex
-pnpm dlx @anvia/cli skills update
-pnpm dlx @anvia/cli skills update --apply
+bunx @anvia/cli skills list
+bunx @anvia/cli skills init --codex
+bunx @anvia/cli skills update
+bunx @anvia/cli skills update --apply
 ```
 
 `skills init` creates local `skills/` trees (or `--dir <path>`) and configures optional adapters
@@ -62,12 +62,12 @@ changes before writing.
 In an existing Next.js or Vite application:
 
 ```sh
-pnpm dlx @anvia/cli ui init
-pnpm dlx @anvia/cli ui list
-pnpm dlx @anvia/cli ui add chat
-pnpm dlx @anvia/cli ui add rsi-feedback rsi-console
-pnpm dlx @anvia/cli ui update
-pnpm dlx @anvia/cli ui update --apply
+bunx @anvia/cli ui init
+bunx @anvia/cli ui list
+bunx @anvia/cli ui add chat
+bunx @anvia/cli ui add rsi-feedback rsi-console
+bunx @anvia/cli ui update
+bunx @anvia/cli ui update --apply
 ```
 
 `ui init` auto-detects Next.js or Vite and configures shadcn; `ui add` accepts one or more chat items
@@ -78,8 +78,8 @@ editable components under your configured components alias.
 ## Install locally
 
 ```sh
-pnpm add -D @anvia/cli
-pnpm exec anvia --help
+bun add -d @anvia/cli
+bunx anvia --help
 ```
 
 ## Learn more

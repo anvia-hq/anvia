@@ -367,6 +367,7 @@ describe("planSandboxInit, initSandbox, and checkSandboxSetup", () => {
 describe("anvia sandbox CLI commands", () => {
   it("runs interactive sandbox init wizard, supports decline, and emits applied JSON", async () => {
     const cwd = makeTempProject({
+      packageManager: "pnpm@10.0.0",
       dependencies: {},
       devDependencies: { typescript: "^5.9.0" },
     });
@@ -450,6 +451,7 @@ describe("anvia sandbox CLI commands", () => {
 
   it("handles create-image passthrough (-- --help, --yes, stale node_modules install, no package.json, non-zero exit)", async () => {
     const cwd = makeTempProject({
+      packageManager: "pnpm@10.0.0",
       dependencies: { "@anvia/core": "^0.5.0", "@anvia/sandbox": "^1.5.0" },
     });
 

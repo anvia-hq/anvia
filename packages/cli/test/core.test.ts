@@ -127,6 +127,22 @@ describe("detectProjectContext and detectPackageManager", () => {
       writeFileSync(join(nested, "package.json"), "null\n");
       expect(detectPackageManager(nested)).toBe("yarn");
       expect(detectProjectContext(nested).hasPackageJson).toBe(false);
+
+      const emptyDir = makeTempDir("anvia-context-fallback-");
+      const previousAgent = process.env.npm_config_user_agent;
+      delete process.env.npm_config_user_agent;
+
+      try {
+        expect(detectPackageManager(emptyDir)).toBe("bun");
+      } finally {
+        if (previousAgent === undefined) {
+          delete process.env.npm_config_user_agent;
+        } else {
+          process.env.npm_config_user_agent = previousAgent;
+        }
+
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

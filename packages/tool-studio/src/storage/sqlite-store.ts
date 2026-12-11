@@ -1693,19 +1693,115 @@ function ensurePipelineRunsCompositeKey(db: DatabaseSyncType): void {
   `);
 }
 
+type BunStatement = {
+  all(...params: unknown[]): unknown[];
+  get(...params: unknown[]): unknown;
+  iterate(...params: unknown[]): IterableIterator<unknown>;
+  run(...params: unknown[]): { changes: number | bigint; lastInsertRowid: number | bigint };
+};
+
+type BunDatabase = {
+  readonly inTransaction: boolean;
+  exec(sql: string): unknown;
+  prepare(sql: string): BunStatement;
+  close(): void;
+};
+
+type BunDatabaseConstructor = new (
+  path: string,
+  options?: { readonly?: boolean; strict?: boolean },
+) => BunDatabase;
+
+function createBunDatabaseSyncAdapter(
+  BunDatabaseCtor: BunDatabaseConstructor,
+): DatabaseSyncConstructor {
+  class BunDatabaseSyncAdapter {
+    private readonly db: BunDatabase;
+
+    constructor(
+      path: string,
+      options?: {
+        allowUnknownNamedParameters?: boolean;
+        readOnly?: boolean;
+        timeout?: number;
+      },
+    ) {
+      const bunOptions: { readonly?: boolean; strict?: boolean } = {};
+
+      if (options?.readOnly === true) {
+        bunOptions.readonly = true;
+      }
+
+      if (options?.allowUnknownNamedParameters === true) {
+        bunOptions.strict = false;
+      }
+
+      this.db =
+        Object.keys(bunOptions).length > 0
+          ? new BunDatabaseCtor(path, bunOptions)
+          : new BunDatabaseCtor(path);
+
+      if (
+        typeof options?.timeout === "number" &&
+        Number.isFinite(options.timeout) &&
+        options.timeout >= 0
+      ) {
+        this.db.exec(`PRAGMA busy_timeout = ${Math.trunc(options.timeout)}`);
+      }
+    }
+
+    get isTransaction(): boolean {
+      return this.db.inTransaction;
+    }
+
+    exec(sql: string): void {
+      this.db.exec(sql);
+    }
+
+    prepare(sql: string) {
+      const statement = this.db.prepare(sql);
+      return {
+        all: (...params: unknown[]) => statement.all(...params),
+        get: (...params: unknown[]) => {
+          const row = statement.get(...params);
+          return row === null ? undefined : row;
+        },
+        iterate: (...params: unknown[]) => statement.iterate(...params),
+        run: (...params: unknown[]) => statement.run(...params),
+      };
+    }
+
+    close(): void {
+      this.db.close();
+    }
+  }
+
+  return BunDatabaseSyncAdapter as unknown as DatabaseSyncConstructor;
+}
+
 function loadDatabaseSync(): DatabaseSyncConstructor {
   if (DatabaseSync !== undefined) {
     return DatabaseSync;
   }
 
+  const require = createRequire(import.meta.url);
+
+  if (process.versions.bun !== undefined) {
+    try {
+      const bunSqlite = require("bun:sqlite") as { Database: BunDatabaseConstructor };
+      DatabaseSync = createBunDatabaseSyncAdapter(bunSqlite.Database);
+      return DatabaseSync;
+    } catch {
+      DatabaseSync = undefined;
+    }
+  }
+
   try {
-    ({ DatabaseSync } = createRequire(import.meta.url)(
-      "node:sqlite",
-    ) as typeof import("node:sqlite"));
+    ({ DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite"));
     return DatabaseSync;
   } catch (error) {
     throw new Error(
-      "The default Studio SQLite store requires Node.js with node:sqlite support. Provide custom Studio stores or disable persisted stores when running Studio in a runtime without node:sqlite.",
+      "The default Studio SQLite store requires Node.js (node:sqlite) or Bun (bun:sqlite). Provide custom Studio stores or disable persisted stores when running Studio in a runtime without SQLite support.",
       { cause: error },
     );
   }

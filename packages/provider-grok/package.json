@@ -25,10 +25,10 @@
     }
   },
   "scripts": {
-    "prebuild": "test -f ../provider-openai/dist/index.d.ts || pnpm --filter @anvia/openai build",
+    "prebuild": "test -f ../provider-openai/dist/index.d.ts || bun --filter @anvia/openai build",
     "build": "tsdown src/index.ts --format esm --dts --sourcemap --clean --no-fixed-extension",
     "test": "vitest run",
-    "pretypecheck": "test -f ../provider-openai/dist/index.d.ts || pnpm --filter @anvia/openai build",
+    "pretypecheck": "test -f ../provider-openai/dist/index.d.ts || bun --filter @anvia/openai build",
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {

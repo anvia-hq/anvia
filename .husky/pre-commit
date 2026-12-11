@@ -1,1 +1,1 @@
-pnpm check:staged
+bun run check:staged

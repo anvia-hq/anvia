@@ -53,10 +53,14 @@ for (const schemaOwner of [7, 8]) {
           { env, stdio: "pipe" },
         );
       } else {
-        execFileSync("pnpm", ["exec", "prisma", "db", "update", "--no-interactive"], {
-          env,
-          stdio: "pipe",
-        });
+        execFileSync(
+          "node",
+          ["node_modules/prisma/dist/prisma.js", "db", "update", "--no-interactive"],
+          {
+            env,
+            stdio: "pipe",
+          },
+        );
       }
     }, 30_000);
     afterAll(async () => {

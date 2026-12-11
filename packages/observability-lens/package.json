@@ -25,10 +25,10 @@
     }
   },
   "scripts": {
-    "prebuild": "pnpm --filter @anvia/otel build",
+    "prebuild": "bun --filter @anvia/otel build",
     "build": "tsdown src/index.ts --format esm --dts --sourcemap --clean --no-fixed-extension",
     "test": "vitest run",
-    "pretypecheck": "pnpm --filter @anvia/otel build",
+    "pretypecheck": "bun --filter @anvia/otel build",
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {

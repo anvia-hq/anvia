@@ -25,11 +25,11 @@
     }
   },
   "scripts": {
-    "build": "pnpm run build:deps && tsdown && vite build --config vite.config.ts",
-    "build:deps": "(test -f ../core/dist/index.d.ts || pnpm --filter @anvia/core build) && pnpm --filter @anvia/graph build && pnpm --filter @anvia/client build && pnpm --filter @anvia/server --filter @anvia/react build",
-    "coverage": "pnpm run build:deps && vitest run --coverage",
-    "test": "pnpm run build:deps && vitest run",
-    "typecheck": "pnpm run build:deps && tsrs --noEmit"
+    "build": "bun run build:deps && tsdown && vite build --config vite.config.ts",
+    "build:deps": "(test -f ../core/dist/index.d.ts || bun --filter @anvia/core build) && bun --filter @anvia/graph build && bun --filter @anvia/client build && bun --filter @anvia/server --filter @anvia/react build",
+    "coverage": "bun run build:deps && vitest run --coverage",
+    "test": "bun run build:deps && vitest run",
+    "typecheck": "bun run build:deps && tsrs --noEmit"
   },
   "dependencies": {
     "@anvia/client": "workspace:*",

@@ -2,6 +2,7 @@ export * from "./alpha-vantage/index";
 export * from "./arxiv/index";
 export * from "./cache";
 export * from "./code-interpreter/index";
+export * from "./code-mode/index";
 export * from "./datetime/index";
 export * from "./email/index";
 export * from "./exa/index";

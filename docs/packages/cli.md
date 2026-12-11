@@ -2,7 +2,7 @@
 
 [Package overview](../../packages/cli/README.md)
 
-CLI and interactive wizards for the Anvia ecosystem. Requires Node.js 20.18.1 or newer.
+CLI and interactive wizards for the Anvia ecosystem. Requires Bun 1.3.14+ or Node.js 20.18.1+.
 
 ## Commands
 
@@ -128,8 +128,8 @@ writes changes when `--apply` is passed or confirmed interactively.
 From the Anvia repository root:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm --filter @anvia/cli... build
+bun install --frozen-lockfile
+bun --filter '@anvia/cli...' build
 node packages/cli/dist/cli.js --help
 node packages/cli/dist/cli.js skills list --json
 ```

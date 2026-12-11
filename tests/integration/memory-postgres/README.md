@@ -7,5 +7,5 @@ and drops its own database; the supplied database is never changed.
 
 ```sh
 ANVIA_POSTGRES_TEST_URL=postgresql://postgres@127.0.0.1:5432/postgres \
-  pnpm --filter memory-postgres-integration test:postgres
+  bun --filter memory-postgres-integration test:postgres
 ```

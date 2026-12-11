@@ -189,7 +189,7 @@ prompts.refresh();
 ## Development
 
 ```sh
-pnpm --filter @anvia/langfuse typecheck
-pnpm --filter @anvia/langfuse test
-pnpm --filter @anvia/langfuse build
+bun --filter @anvia/langfuse typecheck
+bun --filter @anvia/langfuse test
+bun --filter @anvia/langfuse build
 ```

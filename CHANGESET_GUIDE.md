@@ -17,7 +17,7 @@ Do not add a changeset for repository-only documentation, CI changes, examples-o
 From the repository root:
 
 ```sh
-pnpm changeset
+bun run changeset
 ```
 
 Then:
@@ -43,10 +43,11 @@ Add streaming metadata support to core runs and align the OpenAI adapter output.
 Run the relevant checks:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm --filter './packages/*' typecheck
-pnpm --filter './packages/*' test
-pnpm --filter './packages/*' build
+bun install --frozen-lockfile
+bun --filter @anvia/core build
+bun --filter './packages/*' --filter '!@anvia/core' build
+bun run typecheck:tsrs
+bun run test
 ```
 
 ## Release Flow
@@ -116,7 +117,7 @@ stable version:
 Users can install preview packages explicitly:
 
 ```sh
-pnpm add @anvia/core@preview
+bun add @anvia/core@preview
 ```
 
 ## Manual Version Check
@@ -124,13 +125,13 @@ pnpm add @anvia/core@preview
 To preview what Changesets sees locally:
 
 ```sh
-pnpm exec changeset status --since main
+bun run changeset status --since main
 ```
 
 To apply version bumps locally for inspection only:
 
 ```sh
-pnpm version-packages
+bun run version-packages
 ```
 
 Only commit local version bumps if you are intentionally preparing the release PR by hand. In normal development, let GitHub Actions create the release PR.

@@ -4,17 +4,18 @@ Guidance for coding agents working in this repository.
 
 ## Project Shape
 
-Anvia is a TypeScript pnpm workspace for provider-agnostic AI runtime primitives,
+Anvia is a TypeScript Bun workspace for provider-agnostic AI runtime primitives,
 provider adapters, vector stores, observability integrations, Studio, a cookbook,
 and internal verification workspaces.
 
-Workspace packages are declared in `pnpm-workspace.yaml`:
+Workspace packages are declared in `package.json` (`workspaces`):
 
 - `packages/*`
 - `cookbook`
 - `tests/*/*`
 
-Use `pnpm` from the repository root. The repo declares `pnpm@11.0.4`.
+Use `bun` from the repository root. The repo declares `bun@1.4.4` and uses
+`bunfig.toml` with `linker = "isolated"`.
 
 ## Before Editing
 
@@ -32,37 +33,37 @@ Use `pnpm` from the repository root. The repo declares `pnpm@11.0.4`.
 Run from the repository root:
 
 ```sh
-pnpm install
-pnpm check
-pnpm check:fix
-pnpm format
-pnpm typecheck
-pnpm test
-pnpm build
+bun install
+bun run check
+bun run check:fix
+bun run format
+bun run typecheck
+bun run test
+bun run build
 ```
 
 Prefer package-scoped commands while iterating:
 
 ```sh
-pnpm --filter @anvia/core typecheck
-pnpm --filter @anvia/core test
-pnpm --filter @anvia/core build
+bun --filter @anvia/core typecheck
+bun --filter @anvia/core test
+bun --filter @anvia/core build
 
-pnpm --filter @anvia/openai typecheck
-pnpm --filter @anvia/openai test
+bun --filter @anvia/openai typecheck
+bun --filter @anvia/openai test
 
-pnpm --filter @anvia/studio typecheck
-pnpm --filter @anvia/studio test
-pnpm --filter @anvia/studio build
+bun --filter @anvia/studio typecheck
+bun --filter @anvia/studio test
+bun --filter @anvia/studio build
 ```
 
 CI builds `@anvia/core` first, then the remaining packages:
 
 ```sh
-pnpm --filter @anvia/core build
-pnpm --filter './packages/**' --filter '!@anvia/core' build
-pnpm --filter './packages/**' typecheck
-pnpm --filter './packages/**' test
+bun --filter @anvia/core build
+bun --filter './packages/*' --filter '!@anvia/core' build
+bun run typecheck:tsrs
+bun run test
 ```
 
 ## Formatting And Style
@@ -186,7 +187,7 @@ Other maintenance:
   `anvia-mcp`, `anvia-pipeline`, `anvia-rag`, `anvia-studio`, `anvia-evals`,
   plus the `release-notes` demo). Each skill is `SKILL.md` +
   `references/` + `scripts/`, loaded via `skill.local`. The `@anvia/cli` build
-  bundles this folder; `pnpm dlx @anvia/cli skills init` scaffolds it into an app.
+  bundles this folder; `bunx @anvia/cli skills init` scaffolds it into an app.
 
 ## Generated Files
 
@@ -199,7 +200,7 @@ If a generator rewrites files unexpectedly, inspect the diff before continuing.
 
 ## Dependencies
 
-- Use package-scoped `pnpm --filter ... add ...` commands for dependency changes.
+- Use package-scoped `bun add --cwd packages/<dir> ...` commands for dependency changes.
 - Use `workspace:^` for internal peer dependencies and `workspace:*` for other
   local workspace dependencies. For supported pre-1.0 minor lines, use an explicit workspace
   caret union (for example `workspace:^0.1.1 || ^0.2.0`). Peer ranges must allow compatible minor releases.
@@ -209,8 +210,8 @@ If a generator rewrites files unexpectedly, inspect the diff before continuing.
 
 ```sh
 bin/check-upstream-deps.sh
-pnpm typecheck
-pnpm test
+bun run typecheck
+bun run test
 ```
 
 ## Changesets And Releases
@@ -220,8 +221,8 @@ Changesets may also bump required dependents when an internal dependency changes
 workspace is `cookbook`.
 
 Major releases are prohibited for every package, including automatic peer-dependent bumps.
-Use only patch or minor changesets. Run `pnpm releases:validate` before handing off a change;
-the guarded `pnpm version-packages` command rejects any release plan containing a major bump.
+Use only patch or minor changesets. Run `bun run releases:validate` before handing off a change;
+the guarded `bun run version-packages` command rejects any release plan containing a major bump.
 
 For public package behavior changes, add or update a changeset unless the user
 or maintainer explicitly says not to. Avoid versioning, publishing, creating

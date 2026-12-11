@@ -39,7 +39,7 @@ Embeddable, eval-gated Recursive Self-Improvement (RSI) for production Anvia age
 ## Subpath Exports
 
 - `@anvia/rsi`: `defineEvolvableAgent`, `defineCustomValue`, `defineCustomCollection`, `DEFAULT_RSI_SKILLS_TOOL_NAME`, `createRsi`, `InMemoryRsiStore`, bounds/diff/override helpers, deterministic trace replay helpers (`createRecordedToolStubController`, `buildReplayEvalCases`, `replayRecordedRun`, `createTraceReplayTarget`, `createReplayHealthMetric`, `createReplayToolHygieneMetric`), observer/routing/gate/rollout utilities, and typed errors.
-- `@anvia/rsi/sqlite`: `SqliteRsiStore` and `createSqliteRsiStore` backed by Node's built-in `node:sqlite`.
+- `@anvia/rsi/sqlite`: `SqliteRsiStore` and `createSqliteRsiStore` backed by `bun:sqlite` on Bun or `node:sqlite` on Node.js.
 - `@anvia/rsi/postgres`: `PostgresRsiStore`, `createPostgresRsiStore`, `postgresDriver`, `POSTGRES_DDL`, and `postgresSchemaSql` over `pg.Pool` or a connection string.
 - `@anvia/rsi/drizzle`: `DrizzleRsiStore`, `createDrizzleRsiStore`, `drizzleDriver`, and `anviaRsiTables` Drizzle `pgTable` definitions.
 - `@anvia/rsi/prisma`: `PrismaRsiStore`, `createPrismaRsiStore`, `prismaDriver`, `prismaRsiSchema`, and `prismaRsiModelNames`.

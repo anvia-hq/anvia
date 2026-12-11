@@ -234,7 +234,7 @@ prompt identity without newly capturing template bodies or compilation variables
 ## Development
 
 ```sh
-pnpm --filter @anvia/lens typecheck
-pnpm --filter @anvia/lens test
-pnpm --filter @anvia/lens build
+bun --filter @anvia/lens typecheck
+bun --filter @anvia/lens test
+bun --filter @anvia/lens build
 ```

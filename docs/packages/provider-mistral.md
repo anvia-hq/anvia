@@ -13,7 +13,7 @@ pnpm add @anvia/mistral @anvia/core
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/mistral build
+bun --filter @anvia/mistral build
 ```
 
 ## Usage

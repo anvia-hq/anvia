@@ -23,15 +23,12 @@ pnpm add @anvia/core
 
 ### Bun
 
-Bun 1.3.14 is the currently tested and supported runtime baseline. Install Core on the same
+Bun 1.3.14 or newer is tested and supported. Install Core on the same
 release channel as the rest of your Anvia packages:
 
 ```sh
 bun add @anvia/core
 ```
-
-The repository itself remains a pnpm workspace; Bun support applies to applications consuming the
-published package.
 
 See the repository's [package release policy](../releases/v1.md) for channel and support
 details.
@@ -39,7 +36,7 @@ details.
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/core build
+bun --filter @anvia/core build
 ```
 
 ## Usage
@@ -1449,7 +1446,7 @@ shared CI logs.
 ## Development
 
 ```sh
-pnpm --filter @anvia/core typecheck
-pnpm --filter @anvia/core test
-pnpm --filter @anvia/core build
+bun --filter @anvia/core typecheck
+bun --filter @anvia/core test
+bun --filter @anvia/core build
 ```

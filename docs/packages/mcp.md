@@ -100,9 +100,9 @@ transport, so an untrusted server cannot stream unbounded data into the process.
 ## Development
 
 ```sh
-pnpm --filter @anvia/mcp typecheck
-pnpm --filter @anvia/mcp test
-pnpm --filter @anvia/mcp build
+bun --filter @anvia/mcp typecheck
+bun --filter @anvia/mcp test
+bun --filter @anvia/mcp build
 ```
 
 ## Temporary discovery sessions and catalog limits

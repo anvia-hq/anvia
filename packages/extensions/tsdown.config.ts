@@ -35,6 +35,8 @@ export default defineConfig([
       "src/tools/user-feedback/index.ts",
       "src/tools/sql/index.ts",
       "src/tools/code-interpreter/index.ts",
+      "src/tools/code-mode/index.ts",
+      "src/tools/code-mode/quickjs.ts",
       "src/tools/email/index.ts",
       "src/tools/youtube/index.ts",
       "src/tools/web-crawl/index.ts",

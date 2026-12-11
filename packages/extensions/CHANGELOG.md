@@ -1,5 +1,11 @@
 # @anvia/extensions
 
+## 0.8.0
+
+### Minor Changes
+
+- 52b34d5: Add Code Mode toolkit (`@anvia/extensions/tools/code-mode`) and optional QuickJS WebAssembly executor (`@anvia/extensions/tools/code-mode/quickjs`) for programmatic MCP and tool orchestration inside an isolated sandbox.
+
 ## 0.7.0
 
 ### Minor Changes

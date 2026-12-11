@@ -1,5 +1,19 @@
 # @anvia/grok
 
+## 1.3.0
+
+### Minor Changes
+
+- 4589509: Add callable provider factories (`openai`, `createOpenAI`, `createOpenAICompatible`, `anthropic`,
+  `createAnthropic`, `createAnthropicVertex`, `gemini`, `createGemini`, `grok`, `createGrok`,
+  `mistral`, `createMistral`, `azure`, and `createAzureOpenAI`) across all six provider packages while
+  preserving existing `<Provider>Client` classes and namespace exports.
+
+### Patch Changes
+
+- Updated dependencies [4589509]
+  - @anvia/openai@1.5.0
+
 ## 1.2.3
 
 ### Patch Changes

@@ -27,6 +27,7 @@ import {
   findPublicPackages,
   readPendingChangesets,
   readReleasePlan,
+  resolveChangesetBin,
 } from "./release-train.mjs";
 
 const repositoryRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -135,7 +136,7 @@ test("compatible workspace peers prevent automatic major bumps for minor release
     writeChangeset(fixture, "b-minor", "minor", "Add a feature to B.", ["b"]);
     const output = path.join(fixture, "plan.json");
     const plan = () => {
-      runCommand("pnpm", ["changeset", "status", "--output", output], fixture);
+      runCommand(process.execPath, [resolveChangesetBin(), "status", "--output", output], fixture);
       return readJson(output).releases;
     };
     assert.equal(plan().find(({ name }) => name === "@fixture/b").newVersion, "3.0.0");
@@ -348,7 +349,7 @@ test("workspace peers release unchanged dependents across the 0.x minor boundary
     });
     writeChangeset(fixture, "a-minor", "minor", "Add an API to A.", ["a"]);
     const output = path.join(fixture, "plan.json");
-    runCommand("pnpm", ["changeset", "status", "--output", output], fixture);
+    runCommand(process.execPath, [resolveChangesetBin(), "status", "--output", output], fixture);
     const { releases } = readJson(output);
     assert.equal(releases.find(({ name }) => name === "@fixture/a").newVersion, "0.3.0");
     const dependent = releases.find(({ name }) => name === "@fixture/b");
@@ -442,10 +443,10 @@ test("stable validation permits different package versions and rejects pending c
 });
 
 function publicWorkspacePackageNames(root) {
-  const workspace = readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
-  const globs = [...workspace.matchAll(/^ {2}- ["']?([^"'\n]+)["']?\s*$/gm)].map(
-    ([, glob]) => glob,
-  );
+  const rootManifest = readJson(path.join(root, "package.json"));
+  const globs = Array.isArray(rootManifest.workspaces)
+    ? rootManifest.workspaces
+    : (rootManifest.workspaces?.packages ?? []);
   const names = [];
   for (const glob of globs) {
     for (const manifestPath of workspaceManifests(root, glob.split("/"))) {
@@ -487,13 +488,9 @@ function createReleaseFixture() {
   writeJson(path.join(root, "package.json"), {
     name: "release-fixture",
     private: true,
-    packageManager: "pnpm@11.0.4",
+    packageManager: "bun@1.4.4",
     workspaces: ["packages/*"],
   });
-  writeFileSync(
-    path.join(root, "pnpm-workspace.yaml"),
-    "packages:\n  - packages/*\nverifyDepsBeforeRun: false\n",
-  );
   writeJson(path.join(root, ".changeset", "config.json"), {
     changelog: "@changesets/cli/changelog",
     commit: false,
@@ -540,7 +537,6 @@ function initializeGitFixture(root) {
       "add",
       ".changeset/config.json",
       "package.json",
-      "pnpm-workspace.yaml",
       "packages/a/package.json",
       "packages/b/package.json",
       "packages/private-example/package.json",

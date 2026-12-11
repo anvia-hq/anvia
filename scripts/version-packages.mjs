@@ -3,6 +3,7 @@ import {
   assertWorkspaceInternalDependencies,
   findPublicPackages,
   readReleasePlan,
+  resolveChangesetBin,
   run,
 } from "./release-train.mjs";
 
@@ -11,4 +12,4 @@ const packages = findPublicPackages(root);
 assertIndependentVersioning(root, packages);
 assertWorkspaceInternalDependencies(packages);
 readReleasePlan(root);
-run("pnpm", ["changeset", "version"], root);
+run(process.execPath, [resolveChangesetBin(), "version"], root);

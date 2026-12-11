@@ -32,17 +32,19 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Check formatting and linting
-        run: pnpm check
+        run: bun run check
 
       - name: Test custom lint rules
-        run: pnpm test:oxlint
+        run: bun run test:oxlint
 
       - name: Test release infrastructure
-        run: pnpm test:release-scripts
+        run: bun run test:release-scripts
 
       # Reject major version bumps, diffed against what this branch is actually merging into.
       - name: Validate package releases
-        run: pnpm releases:validate --base-ref "origin/${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bun run releases:validate --base-ref "origin/${BASE_REF}"
 
   build:
     name: Build packages
@@ -55,23 +57,23 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Build core package
-        run: pnpm --filter @anvia/core build
+        run: bun --filter @anvia/core build
 
       - name: Build remaining packages
-        run: pnpm --filter './packages/**' --filter '!@anvia/core' build
+        run: bun --filter './packages/*' --filter '!@anvia/core' build
 
       - name: Verify packed internal versions
-        run: pnpm releases:verify-packs
+        run: bun run releases:verify-packs
 
       # Both typecheck jobs read `dist/`, so they live here instead of in `static` to avoid
       # rebuilding the whole workspace in a second job for ~12s of work.
       - name: Typecheck packages
-        run: pnpm typecheck:tsrs
+        run: bun run typecheck:tsrs
 
       - name: Typecheck cookbook and internal tests
         # tests/compat/peer-core rebuilds openai and studio (with --clean) before its typecheck;
         # run serially so other typechecks never read a dist that is being rebuilt.
-        run: pnpm --workspace-concurrency=1 --filter cookbook --filter './tests/**' typecheck
+        run: bun --sequential --filter cookbook --filter './tests/*/*' typecheck
 
   # The long pole. `packages/durable` is ~172s on CI's 4-core runners, so it gets dedicated runners
   # rather than trailing behind whatever the topological scheduler happens to enqueue. The suite is
@@ -98,10 +100,10 @@ jobs:
       - name: Build dependencies
         # Builds @anvia/core and @anvia/memory-sqlite too: both are devDependencies, so the
         # ellipsis filter already includes them and a separate core build would be redundant.
-        run: pnpm --filter @anvia/durable... build
+        run: bun --filter '@anvia/durable...' build
 
       - name: Test durable
-        run: pnpm --filter @anvia/durable exec vitest run ${{ matrix.projects }}
+        run: bun run --cwd packages/durable test -- ${{ matrix.projects }}
 
   test-packages:
     name: Test packages
@@ -121,11 +123,11 @@ jobs:
         run: |
           packages=$(node scripts/test-build-set.mjs | sed 's/^/--filter /' | tr '\n' ' ')
           echo "Building: $packages"
-          pnpm $packages build
+          bun $packages build
 
       - name: Test packages
         # All packages except durable, which has a dedicated job for its ~172s suite.
-        run: pnpm --filter './packages/**' --filter '!@anvia/durable' test
+        run: node scripts/test-packages.mjs --exclude @anvia/durable
 
   bun-compatibility:
     name: Bun compatibility (${{ matrix.bun-version }})
@@ -141,16 +143,26 @@ jobs:
 
       - uses: ./.github/actions/setup
 
+      - name: Build packages for Bun compatibility
+        run: |
+          workspace_bun="$RUNNER_TEMP/workspace-bun"
+          cp "$(which bun)" "$workspace_bun"
+          chmod +x "$workspace_bun"
+          echo "ANVIA_WORKSPACE_BUN=$workspace_bun" >> "$GITHUB_ENV"
+          bun --filter bun-runtime-compat pretest:bun
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ matrix.bun-version }}
 
       - name: Test built packages with Bun
-        run: pnpm --filter bun-runtime-compat test:bun
+        working-directory: tests/compat/bun-runtime
+        run: bun test ./test && node ./scripts/test-packed-artifacts.mjs
 
       - name: Typecheck Bun compatibility workspace
-        run: pnpm --filter bun-runtime-compat typecheck
+        run: |
+          "$ANVIA_WORKSPACE_BUN" --filter bun-runtime-compat typecheck
 
   # Runs its own PostgreSQL service, so it is the only job that needs a database container.
   memory-postgres:
@@ -179,26 +191,26 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Build core package
-        run: pnpm --filter @anvia/core build
+        run: bun --filter @anvia/core build
 
       # Prisma and Drizzle/Postgres previously ran as two near-identical jobs with two PostgreSQL
       # services; both suites take ~2-10s, so one runner exercises both against one database.
       - name: Build memory adapters
         run: >-
-          pnpm
+          bun
           --filter @anvia/memory-prisma
           --filter @anvia/memory-postgres
           --filter @anvia/memory-drizzle
           build
 
       - name: Test Prisma memory adapter
-        run: pnpm --filter memory-prisma-integration test:postgres
+        run: bun --filter memory-prisma-integration test:postgres
 
       - name: Typecheck Prisma memory integration
-        run: pnpm --filter memory-prisma-integration exec tsrs --noEmit
+        run: bun run --cwd tests/integration/memory-prisma tsrs --noEmit
 
       - name: Test Postgres and Drizzle memory adapters
-        run: pnpm --filter memory-postgres-integration test:postgres
+        run: bun --filter memory-postgres-integration test:postgres
 
       - name: Typecheck Postgres and Drizzle memory integration
-        run: pnpm --filter memory-postgres-integration typecheck
+        run: bun --filter memory-postgres-integration typecheck

@@ -4,14 +4,14 @@
 # Versions, and where the repository names them (CI wins over the docs):
 # - Node.js 24      .github/workflows/ci.yml, actions/setup-node node-version 24.
 #                   (DEVELOPMENT.md still says "20 or newer"; CI is the newer statement.)
-# - pnpm 11.0.4     package.json "packageManager", ci.yml pnpm/action-setup 11.0.4.
+# - Bun 1.4.4       package.json "packageManager", .github/actions/setup/action.yml.
 # - make, g++, python3
 #                   node-pty compiles from source on Linux (no prebuild in the
 #                   package), packages/tool-sandbox depends on it, and
-#                   pnpm-workspace.yaml lists it under allowBuilds.
+#                   package.json lists it under trustedDependencies.
 #
 # Toolchain: mise installs Node into the home folder, so nothing here needs root.
-# The machine had no Node, npm or pnpm when this script was written.
+# The machine had no Node, npm or Bun when this script was written.
 #
 # No service is started and none is needed: unit tests mock the provider SDKs,
 # and every live integration (Postgres, Prisma, ChromaDB, Qdrant, Memgraph,
@@ -23,7 +23,7 @@ cd "$(dirname "$0")/.."
 
 # A command gets a bare shell with the runner service's PATH, so put the usual
 # per-user install locations on it ourselves.
-export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
+export PATH="$HOME/.bun/bin:$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
 
 missing=0
 fail() {
@@ -74,19 +74,19 @@ if [ "$node_major" != "24" ]; then
 fi
 echo "         node $(node -v)"
 
-echo "step     pnpm 11.0.4"
-if ! command -v pnpm >/dev/null 2>&1 || [ "$(pnpm --version)" != "11.0.4" ]; then
-  npm install -g pnpm@11.0.4 --no-audit --no-fund --silent
-  mise reshim >/dev/null 2>&1 || true
+echo "step     bun 1.4.4"
+if ! command -v bun >/dev/null 2>&1 || [ "$(bun --version)" != "1.4.4" ]; then
+  curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4" >/dev/null
+  export PATH="$HOME/.bun/bin:$PATH"
 fi
-if [ "$(pnpm --version)" != "11.0.4" ]; then
-  echo "fail     pnpm $(pnpm --version), expected 11.0.4 (package.json packageManager)"
+if [ "$(bun --version)" != "1.4.4" ]; then
+  echo "fail     bun $(bun --version), expected 1.4.4 (package.json packageManager)"
   exit 1
 fi
-echo "         pnpm $(pnpm --version)"
+echo "         bun $(bun --version)"
 
 echo "step     dependencies from the lockfile"
-pnpm install --frozen-lockfile --silent
+ONNXRUNTIME_NODE_INSTALL_CUDA=skip bun install --frozen-lockfile --silent
 
 if [ -f .env.example ] && [ ! -f .env ]; then
   cp .env.example .env
@@ -97,9 +97,9 @@ fi
 # vitest maps it to src. Building core here makes package-scoped typecheck work
 # right after setup, the same order CI uses.
 echo "step     build @anvia/core"
-pnpm --filter @anvia/core build >/dev/null
+bun --filter @anvia/core build >/dev/null
 
-echo "done     ready. pnpm check | typecheck | test | build"
+echo "done     ready. bun run check | typecheck | test | build"
 echo "note     live provider examples need keys as project variables (Settings > Variables):"
 echo "         OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, MISTRAL_API_KEY, XAI_API_KEY,"
 echo "         OPENROUTER_API_KEY, AZURE_OPENAI_API_KEY. Nothing above needs them."

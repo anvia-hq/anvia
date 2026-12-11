@@ -35,21 +35,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 11.0.4
-          run_install: false
-
-      - name: Setup Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Check release freshness
         id: freshness
@@ -66,7 +52,7 @@ jobs:
         if: steps.freshness.outputs.current == 'true'
         uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
         with:
-          version: pnpm version-packages
+          version: bun run version-packages
           title: Version Packages
           commit: Version Packages
         env:
@@ -125,21 +111,7 @@ jobs:
             exit 1
           fi
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 11.0.4
-          run_install: false
-
-      - name: Setup Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Validate preview release state
         if: steps.release.outputs.channel == 'preview'
@@ -151,35 +123,35 @@ jobs:
 
       - name: Prepare preview package versions
         if: steps.release.outputs.channel == 'preview'
-        run: pnpm preview:version
+        run: bun run preview:version
 
       - name: Test release infrastructure
-        run: pnpm test:release-scripts
+        run: bun run test:release-scripts
 
       - name: Check formatting and linting
-        run: pnpm check
+        run: bun run check
 
       - name: Build Core
-        run: pnpm --filter @anvia/core build
+        run: bun --filter @anvia/core build
 
       - name: Build remaining packages
-        run: pnpm --filter './packages/**' --filter '!@anvia/core' build
+        run: bun --filter './packages/*' --filter '!@anvia/core' build
 
       - name: Verify packed internal versions
-        run: pnpm releases:verify-packs
+        run: bun run releases:verify-packs
 
       - name: Typecheck packages
         # tsrs reads the dist output built above, so it skips the per-package build:deps
         # rebuilds that raced with other typechecks.
-        run: pnpm typecheck:tsrs
+        run: bun run typecheck:tsrs
 
       - name: Typecheck cookbook and internal tests
         # tests/compat/peer-core rebuilds openai and studio (with --clean) before its typecheck;
         # run serially so other typechecks never read a dist that is being rebuilt.
-        run: pnpm --workspace-concurrency=1 --filter cookbook --filter './tests/**' typecheck
+        run: bun --sequential --filter cookbook --filter './tests/*/*' typecheck
 
       - name: Test packages
-        run: pnpm --filter './packages/**' test
+        run: bun run test
 
       - name: Archive package release files
         run: tar -cf package-release-files.tar packages/*/dist packages/*/package.json
@@ -208,11 +180,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          version: 11.0.4
-          run_install: false
+          bun-version: "1.4.4"
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -223,7 +194,9 @@ jobs:
           package-manager-cache: false
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: bun install --frozen-lockfile
 
       - name: Install OIDC-capable npm
         run: npm install --global npm@12.0.2
@@ -249,7 +222,7 @@ jobs:
 
       - name: Create GitHub Releases
         if: needs.prepare.outputs.channel != 'preview'
-        run: pnpm github-releases
+        run: bun run github-releases
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISHED_PACKAGES_FILE: .published-packages.json

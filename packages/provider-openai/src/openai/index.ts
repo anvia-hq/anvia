@@ -15,6 +15,21 @@ export {
   type OpenAITranscriptionModelOptions,
 } from "./client";
 export {
+  createOpenAICompatible,
+  type OpenAICompatibleModelOptions,
+  type OpenAICompatibleProvider,
+  type OpenAICompatibleProviderOptions,
+  type OpenAICompatibleVariantModelOptions,
+} from "./compatible";
+export {
+  createOpenAI,
+  type OpenAIProvider,
+  type OpenAIProviderCompletionModelOptions,
+  type OpenAIProviderEmbeddingModelOptions,
+  type OpenAIProviderOptions,
+  type OpenAIProviderVariantModelOptions,
+} from "./provider";
+export {
   OPENAI_REASONING_EFFORTS,
   type OpenAIControlsFor,
   type OpenAIReasoningControls,

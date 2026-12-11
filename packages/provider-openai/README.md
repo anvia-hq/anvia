@@ -18,14 +18,11 @@ Set `OPENAI_API_KEY` before running this example.
 
 ```ts
 import { Agent } from "@anvia/core";
-import { OpenAIClient } from "@anvia/openai";
+import { openai } from "@anvia/openai";
 
-const client = new OpenAIClient({
-  apiKey: process.env.OPENAI_API_KEY!,
-});
 const agent = new Agent({
   id: "assistant",
-  model: client.completionModel({ modelId: "gpt-5.6", api: "responses" }),
+  model: openai("gpt-6-luna"),
   instructions: "Answer clearly and concisely.",
 });
 
@@ -36,6 +33,36 @@ const result = await agent.generate({
 if (result.type === "response") {
   console.log(result.output);
 }
+```
+
+Use `createOpenAI({ apiKey, baseUrl, headers })` for explicit credentials or custom proxies, and
+`openai.chat(...)` / `openai.responses(...)` to pick a wire API explicitly (`openai(...)` defaults
+to the Responses API). `OpenAIClient` remains available for class-based usage.
+
+## OpenAI-compatible endpoints
+
+Connect to OpenRouter, Ollama, LM Studio, DeepSeek, Groq, vLLM, or any OpenAI-compatible server
+with `createOpenAICompatible`:
+
+```ts
+import { Agent } from "@anvia/core";
+import { createOpenAICompatible } from "@anvia/openai";
+
+const openrouter = createOpenAICompatible({
+  name: "openrouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  apiKey: process.env.OPENROUTER_API_KEY,
+});
+
+const ollama = createOpenAICompatible({
+  name: "ollama",
+  baseUrl: "http://localhost:11434/v1",
+});
+
+const agent = new Agent({
+  id: "assistant",
+  model: openrouter("openai/gpt-6-luna"),
+});
 ```
 
 ## Typed decisions
@@ -67,7 +94,8 @@ See the usage guide for mapping, limits, batches, and refusal handling.
 - Embeddings, image generation, speech generation, transcription, and model listing.
 - Custom endpoints through `baseUrl`.
 
-Model handles default to Chat Completions. The example selects Responses explicitly.
+`openai(...)` and `createOpenAI()(...)` default to the Responses API, while
+`OpenAIClient.completionModel()` and `createOpenAICompatible()` default to Chat Completions.
 Bun users can install the same packages with `bun add`.
 
 ## Learn more

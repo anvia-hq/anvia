@@ -21,6 +21,11 @@ import {
 } from "./chat-completion-request";
 import { fromOpenAIChatCompletionResponse } from "./chat-completion-response";
 import { OpenAIChatCompletionStreamState } from "./chat-completion-stream";
+import {
+  mergeCompletionCapabilities,
+  OPENAI_CHAT_DEFAULT_CAPABILITIES,
+  type OpenAIModelMetadata,
+} from "./model-metadata";
 import type { OpenAICompletionModelId } from "./models";
 import { openAIRequestOptions } from "./responses-request";
 
@@ -34,23 +39,22 @@ export { fromOpenAIChatCompletionStreamChunk } from "./chat-completion-stream";
 export class OpenAIChatCompletionModel<
   Controls extends CompletionModelControls = CompletionModelControls,
 > implements StreamingCompletionModel<unknown, Controls> {
-  readonly provider = "openai";
-  readonly capabilities: CompletionModelCapabilities = {
-    streaming: true,
-    tools: true,
-    toolChoice: true,
-    imageInput: true,
-    documentInput: false,
-    outputSchema: true,
-    reasoning: true,
-  };
+  readonly provider: string;
+  readonly capabilities: CompletionModelCapabilities;
 
   constructor(
     private readonly client: OpenAI,
     readonly modelId: OpenAICompletionModelId,
     readonly contextLimits?: ModelContextLimits,
     readonly controls?: Controls,
-  ) {}
+    metadata?: OpenAIModelMetadata,
+  ) {
+    this.provider = metadata?.provider ?? "openai";
+    this.capabilities = mergeCompletionCapabilities(
+      OPENAI_CHAT_DEFAULT_CAPABILITIES,
+      metadata?.capabilities,
+    );
+  }
 
   private modelInfo(): CompletionModelInfo | undefined {
     return this.contextLimits === undefined
@@ -70,7 +74,8 @@ export class OpenAIChatCompletionModel<
       params.stream_options = { ...streamOptions, include_usage: true };
     }
 
-    return chatCompletionRequestSummary(params, request, options);
+    const summary = chatCompletionRequestSummary(params, request, options);
+    return this.provider === "openai" ? summary : { ...summary, provider: `${this.provider}-chat` };
   }
 
   async completion(

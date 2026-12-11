@@ -11,7 +11,7 @@ export type OpenAIEmbeddingModelOptions = {
 };
 
 export class OpenAIEmbeddingModel implements EmbeddingModel {
-  readonly provider = "openai";
+  readonly provider: string;
   readonly modelId: OpenAIEmbeddingModelId;
   readonly dimensions: number | undefined;
   readonly maxBatchSize: number;
@@ -20,7 +20,9 @@ export class OpenAIEmbeddingModel implements EmbeddingModel {
   constructor(
     private readonly client: OpenAI,
     options: OpenAIEmbeddingModelOptions,
+    provider = "openai",
   ) {
+    this.provider = provider;
     this.modelId = options.modelId;
     this.dimensions = options.dimensions;
     this.maxBatchSize = options.maxBatchSize ?? 1024;

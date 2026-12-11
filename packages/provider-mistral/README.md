@@ -15,14 +15,11 @@ Set `MISTRAL_API_KEY` before running this example.
 
 ```ts
 import { Agent } from "@anvia/core";
-import { MistralClient } from "@anvia/mistral";
+import { mistral } from "@anvia/mistral";
 
-const client = new MistralClient({
-  apiKey: process.env.MISTRAL_API_KEY!,
-});
 const agent = new Agent({
   id: "assistant",
-  model: client.completionModel({ modelId: "mistral-medium-3-5" }),
+  model: mistral("mistral-medium-3-5"),
   instructions: "Answer clearly and concisely.",
 });
 
@@ -34,6 +31,9 @@ if (result.type === "response") {
   console.log(result.output);
 }
 ```
+
+Use `createMistral({ apiKey, baseUrl })` for explicit configuration. `MistralClient` remains
+available for class-based usage.
 
 ## What you can build
 

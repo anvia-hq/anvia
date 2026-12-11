@@ -40,6 +40,7 @@ type OpenAIManagedClientOptions = {
   apiKey: string;
   baseUrl?: string | undefined;
   headers?: Record<string, string> | undefined;
+  fetch?: typeof fetch | undefined;
   client?: never;
 };
 
@@ -48,6 +49,7 @@ type OpenAIInjectedClientOptions = {
   apiKey?: never;
   baseUrl?: never;
   headers?: never;
+  fetch?: never;
 };
 
 export type OpenAIClientOptions = OpenAIManagedClientOptions | OpenAIInjectedClientOptions;
@@ -88,6 +90,7 @@ export class OpenAIClient implements ModelListingClient {
         "apiKey",
         "baseUrl",
         "headers",
+        "fetch",
       ]);
       this.sdk = options.client;
       return;
@@ -97,6 +100,7 @@ export class OpenAIClient implements ModelListingClient {
       apiKey: requireApiKey("OpenAI", "OpenAIClient", options.apiKey),
       baseURL: options.baseUrl,
       defaultHeaders: options.headers,
+      fetch: options.fetch,
       maxRetries: 0,
     });
   }

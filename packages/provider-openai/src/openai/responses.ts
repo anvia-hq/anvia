@@ -13,6 +13,11 @@ import {
   withContextUsage,
 } from "@anvia/core/completion";
 import type { OpenAI } from "openai";
+import {
+  mergeCompletionCapabilities,
+  OPENAI_RESPONSES_DEFAULT_CAPABILITIES,
+  type OpenAIModelMetadata,
+} from "./model-metadata";
 import type { OpenAICompletionModelId } from "./models";
 import {
   openAIRequestOptions,
@@ -29,24 +34,22 @@ export { fromOpenAIStreamEvent } from "./responses-stream";
 export class OpenAIResponsesCompletionModel<
   Controls extends CompletionModelControls = CompletionModelControls,
 > implements StreamingCompletionModel<unknown, Controls> {
-  readonly provider: string = "openai";
-  readonly capabilities: CompletionModelCapabilities = {
-    streaming: true,
-    tools: true,
-    toolChoice: true,
-    imageInput: true,
-    documentInput: true,
-    outputSchema: true,
-    reasoning: true,
-    providerTools: true,
-  };
+  readonly provider: string;
+  readonly capabilities: CompletionModelCapabilities;
 
   constructor(
     private readonly client: OpenAI,
     readonly modelId: OpenAICompletionModelId,
     readonly contextLimits?: ModelContextLimits,
     readonly controls?: Controls,
-  ) {}
+    metadata?: OpenAIModelMetadata,
+  ) {
+    this.provider = metadata?.provider ?? "openai";
+    this.capabilities = mergeCompletionCapabilities(
+      OPENAI_RESPONSES_DEFAULT_CAPABILITIES,
+      metadata?.capabilities,
+    );
+  }
 
   private modelInfo(): CompletionModelInfo | undefined {
     return this.contextLimits === undefined
@@ -64,7 +67,8 @@ export class OpenAIResponsesCompletionModel<
       params.stream = true;
     }
 
-    return responsesRequestSummary(params, request, options);
+    const summary = responsesRequestSummary(params, request, options);
+    return this.provider === "openai" ? summary : { ...summary, provider: this.provider };
   }
 
   async completion(

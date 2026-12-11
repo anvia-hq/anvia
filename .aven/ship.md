@@ -14,7 +14,7 @@ every `gh` command. CI is `.github/workflows/ci.yml`.
    `docs(durable): document per-registration toolConcurrency`,
    `chore(deps): refresh security overrides`.
    Never commit secrets, API keys, `.env` files, `dist/`, `node_modules/`, or
-   coverage output. Only touch `pnpm-lock.yaml` when dependencies actually
+   coverage output. Only touch `bun.lock` when dependencies actually
    changed; never edit it by hand.
 2. If the change alters published behavior of any package in `packages/`
    (fix, feature, or a package README meant for npm), add a changeset in the
@@ -27,9 +27,9 @@ every `gh` command. CI is `.github/workflows/ci.yml`.
    force-push `main`; if the rebase rewrote this branch after a push, push it
    back with `git push --force-with-lease`.
 4. Run the same checks CI runs, in this order, from the repository root:
-   `pnpm check && pnpm build && pnpm typecheck && pnpm test`
-   Also run `pnpm releases:validate` when the branch adds or edits files under
-   `.changeset/`, and `pnpm test:oxlint` when it
+   `bun run check && bun run build && bun run typecheck && bun run test`
+   Also run `bun run releases:validate` when the branch adds or edits files under
+   `.changeset/`, and `bun run test:oxlint` when it
    touches `tooling/oxlint/`.
    If a step fails because of your change, fix it and re-run from that step. If
    it fails on code you did not touch, stop and tell me what failed instead of

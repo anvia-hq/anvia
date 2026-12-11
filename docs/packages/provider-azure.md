@@ -161,9 +161,9 @@ streams depend on Azure's normalization policy.
 ## Validation
 
 ```sh
-pnpm --filter @anvia/azure test
-pnpm --filter @anvia/azure typecheck
-pnpm --filter @anvia/azure build
+bun --filter @anvia/azure test
+bun --filter @anvia/azure typecheck
+bun --filter @anvia/azure build
 ```
 
 Ordinary tests use mocked SDK calls or fetch. The live Responses tool-call test runs only
@@ -174,7 +174,7 @@ To use the repository's root `.env`, fill `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_
 (the full API URL), and `AZURE_OPENAI_DEPLOYMENT`, then run from the repository root:
 
 ```sh
-pnpm --filter @anvia/azure test:live
+bun --filter @anvia/azure test:live
 ```
 
 This command loads the root `.env` and enables the live-test flag for its own process.

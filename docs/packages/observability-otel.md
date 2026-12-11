@@ -13,7 +13,7 @@ pnpm add @anvia/otel @anvia/core @opentelemetry/api zod
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/otel build
+bun --filter @anvia/otel build
 ```
 
 ## Usage
@@ -212,7 +212,7 @@ end-user metadata at the application boundary, and avoid sending raw personal id
 ## Development
 
 ```sh
-pnpm --filter @anvia/otel typecheck
-pnpm --filter @anvia/otel test
-pnpm --filter @anvia/otel build
+bun --filter @anvia/otel typecheck
+bun --filter @anvia/otel test
+bun --filter @anvia/otel build
 ```

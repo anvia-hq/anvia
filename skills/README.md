@@ -25,5 +25,5 @@ const skills = await loadSkills(skill.local("./skills"));
 | `anvia-evals`    | Measure quality — deterministic metrics, LLM judges, RAG checks, CI runs                              |
 | `release-notes`  | Demo skill — draft release notes (generic example, not Anvia-specific)                                |
 
-This folder is bundled into `@anvia/cli` at build time; `pnpm dlx @anvia/cli skills init`
+This folder is bundled into `@anvia/cli` at build time; `bunx @anvia/cli skills init`
 copies it into an app.

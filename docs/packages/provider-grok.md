@@ -14,7 +14,7 @@ pnpm add @anvia/grok @anvia/core
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/grok build
+bun --filter @anvia/grok build
 ```
 
 ## Usage

@@ -28,7 +28,7 @@ ANVIA_MODEL=gpt-5
 ## Run
 
 ```sh
-pnpm --filter langfuse-ops start
+bun --filter langfuse-ops start
 ```
 
 The quickstart:
@@ -46,5 +46,5 @@ Langfuse trace URL/base URL target to inspect.
 ## Checks
 
 ```sh
-pnpm --filter langfuse-ops typecheck
+bun --filter langfuse-ops typecheck
 ```

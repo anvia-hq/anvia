@@ -13,7 +13,7 @@ pnpm add @anvia/anthropic @anvia/core
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/anthropic build
+bun --filter @anvia/anthropic build
 ```
 
 ## Usage

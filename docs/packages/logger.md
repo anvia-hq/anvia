@@ -15,7 +15,7 @@ pnpm add @anvia/logger @anvia/core
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/logger build
+bun --filter @anvia/logger build
 ```
 
 ## Usage
@@ -146,7 +146,7 @@ stream when a transport is configured.
 ## Development
 
 ```sh
-pnpm --filter @anvia/logger typecheck
-pnpm --filter @anvia/logger test
-pnpm --filter @anvia/logger build
+bun --filter @anvia/logger typecheck
+bun --filter @anvia/logger test
+bun --filter @anvia/logger build
 ```

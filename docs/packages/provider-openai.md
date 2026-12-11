@@ -29,7 +29,7 @@ paths without contacting a model provider.
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/openai build
+bun --filter @anvia/openai build
 ```
 
 ## Usage

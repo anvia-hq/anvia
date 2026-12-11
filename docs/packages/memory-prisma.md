@@ -23,7 +23,7 @@ pnpm add @anvia/memory-prisma @anvia/core @prisma/client
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/memory-prisma build
+bun --filter @anvia/memory-prisma build
 ```
 
 ## Generate Prisma models
@@ -351,9 +351,9 @@ needed. The store does not add automatic retries or close caller-owned clients.
 ## Development
 
 ```sh
-pnpm --filter @anvia/memory-prisma typecheck
-pnpm --filter @anvia/memory-prisma test
-pnpm --filter @anvia/memory-prisma build
+bun --filter @anvia/memory-prisma typecheck
+bun --filter @anvia/memory-prisma test
+bun --filter @anvia/memory-prisma build
 ```
 
 Real-client checks live in `tests/integration/memory-prisma`. See its README for PostgreSQL

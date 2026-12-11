@@ -4,14 +4,14 @@ This guide describes the local development workflow for Anvia.
 
 ## Requirements
 
-- Node.js 20 or newer.
-- pnpm 11.0.4, as declared by `packageManager` in `package.json`.
+- Bun 1.4.4, as declared by `packageManager` in `package.json`.
+- Node.js 20 or newer (24 recommended for Vitest and `node:sqlite` tests).
 - Docker, only for cookbook examples that use local services such as ChromaDB.
 
 Install dependencies from the repository root:
 
 ```sh
-pnpm install
+bun install
 ```
 
 ## Repository Layout
@@ -35,7 +35,7 @@ pnpm install
 └── bin/                          # Local maintenance scripts
 ```
 
-The workspace is declared in `pnpm-workspace.yaml` and includes:
+The workspace is declared in `package.json` (`workspaces`) and uses `bunfig.toml` (`linker = "isolated"`):
 
 - `packages/*`
 - `cookbook`
@@ -46,29 +46,29 @@ The workspace is declared in `pnpm-workspace.yaml` and includes:
 Run these from the repository root:
 
 ```sh
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm check
-pnpm check:fix
-pnpm format
+bun run typecheck
+bun run test
+bun run build
+bun run check
+bun run check:fix
+bun run format
 ```
 
 Use package filters for faster iteration:
 
 ```sh
-pnpm --filter @anvia/core typecheck
-pnpm --filter @anvia/core test
-pnpm --filter @anvia/core build
+bun --filter @anvia/core typecheck
+bun --filter @anvia/core test
+bun --filter @anvia/core build
 
-pnpm --filter @anvia/openai typecheck
-pnpm --filter @anvia/openai test
+bun --filter @anvia/openai typecheck
+bun --filter @anvia/openai test
 
-pnpm --filter @anvia/studio typecheck
-pnpm --filter @anvia/studio test
-pnpm --filter @anvia/studio build
+bun --filter @anvia/studio typecheck
+bun --filter @anvia/studio test
+bun --filter @anvia/studio build
 
-pnpm --filter cookbook typecheck
+bun --filter cookbook typecheck
 ```
 
 ## Environment Variables
@@ -91,22 +91,22 @@ The cookbook lives in `cookbook` and is exposed through root scripts.
 Run the first basic example:
 
 ```sh
-pnpm cookbook:basics:01
+bun run cookbook:basics:01
 ```
 
 Run the default example for each learning path:
 
 ```sh
-pnpm cookbook:basics
-pnpm cookbook:tools
-pnpm cookbook:structured-output
-pnpm cookbook:providers
-pnpm cookbook:pipelines
-pnpm cookbook:retrieval
-pnpm cookbook:multi-agent
-pnpm cookbook:evals
-pnpm cookbook:studio
-pnpm cookbook:integrations
+bun run cookbook:basics
+bun run cookbook:tools
+bun run cookbook:structured-output
+bun run cookbook:providers
+bun run cookbook:pipelines
+bun run cookbook:retrieval
+bun run cookbook:multi-agent
+bun run cookbook:evals
+bun run cookbook:studio
+bun run cookbook:integrations
 ```
 
 Some retrieval examples need local services. Start ChromaDB before running Chroma-backed examples:
@@ -154,19 +154,19 @@ bin/check-upstream-deps.sh --fail-on-update
 
 The script checks external runtime dependencies declared by packages under `packages/` and ignores local workspace dependencies.
 
-When applying updates, use package-scoped pnpm commands:
+When applying updates, use package-scoped Bun commands:
 
 ```sh
-pnpm --filter @anvia/openai add openai@^x.y.z
-pnpm --filter @anvia/core add zod@^x.y.z
+bun add --cwd packages/provider-openai openai@^x.y.z
+bun add --cwd packages/core zod@^x.y.z
 ```
 
 After dependency updates, run:
 
 ```sh
 bin/check-upstream-deps.sh
-pnpm typecheck
-pnpm test
+bun run typecheck
+bun run test
 ```
 
 Keep related schema dependencies aligned across examples and packages. Multiple installed Zod minor versions can make TypeScript treat schemas as incompatible.
@@ -182,10 +182,10 @@ If a command rewrites generated files unexpectedly, inspect the diff before comm
 Husky is installed through the `prepare` script. Use the repository scripts directly when checking work manually:
 
 ```sh
-pnpm check:staged
-pnpm check
-pnpm typecheck
-pnpm test
+bun run check:staged
+bun run check
+bun run typecheck
+bun run test
 ```
 
 ## Troubleshooting
@@ -193,10 +193,10 @@ pnpm test
 If workspace types look inconsistent after dependency changes:
 
 ```sh
-pnpm install
-pnpm typecheck
+bun install
+bun run typecheck
 ```
 
-If pnpm installs multiple copies of a schema or SDK package, align the direct dependency ranges in every workspace that imports it.
+If Bun installs multiple copies of a schema or SDK package, align the direct dependency ranges in every workspace that imports it.
 
 If a package build passes but examples fail, check whether examples directly import the same dependency used by `@anvia/core` or a provider wrapper.

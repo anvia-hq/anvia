@@ -12,7 +12,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-89c83f?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/runtime-Node.js-3c873a?style=flat-square&logo=node.js&logoColor=white" alt="Node.js runtime" />
+  <img src="https://img.shields.io/badge/runtime-Bun%20%7C%20Node.js-3c873a?style=flat-square" alt="Bun and Node.js runtime" />
 </p>
 
 Anvia is an open, TypeScript agent stack that gives developers everything they need to build production agents — without taking ownership of their stack.
@@ -44,7 +44,7 @@ Anvia is an agent stack, not an agent platform. A platform asks you to build ins
 Install the core runtime and a provider adapter:
 
 ```sh
-pnpm add @anvia/core@latest @anvia/openai@latest
+bun add @anvia/core@latest @anvia/openai@latest
 ```
 
 Create a provider client, construct an agent, and run it from your app:
@@ -75,7 +75,7 @@ console.log(response.output);
 Use the same runtime shape with other providers:
 
 ```sh
-pnpm add @anvia/anthropic@latest @anvia/gemini@latest @anvia/mistral@latest
+bun add @anvia/anthropic@latest @anvia/gemini@latest @anvia/mistral@latest
 ```
 
 Anvia clients take explicit constructor values and do not read environment variables on their own, so credentials stay in your existing configuration layer.
@@ -117,14 +117,14 @@ The [cookbook](cookbook/README.md) is the fastest way to see Anvia in motion. It
 Run the first example from the repository root:
 
 ```sh
-pnpm install
-pnpm cookbook:basics:01
+bun install
+bun run cookbook:basics:01
 ```
 
 Run Studio locally:
 
 ```sh
-pnpm cookbook:studio:01
+bun run cookbook:studio:01
 ```
 
 ## Learn More

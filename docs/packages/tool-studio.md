@@ -66,7 +66,7 @@ pnpm add @anvia/studio @anvia/core
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/studio build
+bun --filter @anvia/studio build
 ```
 
 ## Usage
@@ -293,9 +293,9 @@ SQLite storage uses dedicated `anvia_studio_*` tables so it can share an applica
 ## Development
 
 ```sh
-pnpm --filter @anvia/studio typecheck
-pnpm --filter @anvia/studio test
-pnpm --filter @anvia/studio build
+bun --filter @anvia/studio typecheck
+bun --filter @anvia/studio test
+bun --filter @anvia/studio build
 ```
 
 ## Sandbox desktop views

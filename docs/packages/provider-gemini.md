@@ -13,7 +13,7 @@ pnpm add @anvia/gemini @anvia/core
 In this monorepo, the package is available through the workspace:
 
 ```sh
-pnpm --filter @anvia/gemini build
+bun --filter @anvia/gemini build
 ```
 
 ## Usage

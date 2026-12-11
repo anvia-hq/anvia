@@ -1240,7 +1240,7 @@ retaining one cannot change the runtime's registrations.
 
 See the [operations guide](./durable-operations.md) for fail-closed storage handling, readiness,
 metrics, admission limits, offline backup/restore, upgrade/rollback, and staged rollout.
-The SQLite package now requires Node.js 22.16 or newer. Custom task HTTP controls are covered
+The SQLite package requires Bun 1.3.14+ (`bun:sqlite`) or Node.js 22.16+ (`node:sqlite`). Custom task HTTP controls are covered
 in the [task guide](./durable-tasks.md#remote-task-controls).
 
 ## Verification
@@ -1248,14 +1248,14 @@ in the [task guide](./durable-tasks.md#remote-task-controls).
 Run from the repository root:
 
 ```sh
-pnpm --filter @anvia/core build
-pnpm --filter @anvia/durable typecheck
-pnpm --filter @anvia/durable test
-pnpm --filter @anvia/durable build
-pnpm --filter @anvia/client build
-pnpm --filter @anvia/server build
-pnpm --filter @anvia/client test
-pnpm --filter @anvia/server test
+bun --filter @anvia/core build
+bun --filter @anvia/durable typecheck
+bun --filter @anvia/durable test
+bun --filter @anvia/durable build
+bun --filter @anvia/client build
+bun --filter @anvia/server build
+bun --filter @anvia/client test
+bun --filter @anvia/server test
 ```
 
 Tests use fake models and local SQLite. Recovery tests kill child processes at real model/tool

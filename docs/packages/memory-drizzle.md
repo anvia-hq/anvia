@@ -128,7 +128,7 @@ check the writes table, so a missing migration surfaces on the first keyed appen
 ## Development
 
 ```sh
-pnpm --filter @anvia/memory-drizzle typecheck
-pnpm --filter @anvia/memory-drizzle test
-pnpm --filter @anvia/memory-drizzle build
+bun --filter @anvia/memory-drizzle typecheck
+bun --filter @anvia/memory-drizzle test
+bun --filter @anvia/memory-drizzle build
 ```

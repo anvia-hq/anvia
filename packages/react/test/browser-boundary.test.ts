@@ -59,7 +59,7 @@ describe("browser package boundary", () => {
     expect(
       inputs.filter(
         (input) =>
-          input.includes("node_modules/.pnpm/undici@") ||
+          /node_modules\/(?:\.(?:pnpm|bun)\/)?undici[@/]/.test(input) ||
           input.includes("node_modules/@modelcontextprotocol/") ||
           input.includes("core/src/agent/agent.ts") ||
           input.includes("core/src/internal/agent-runtime/") ||

@@ -47,7 +47,7 @@
     ".turbo",
     "**/.wrangler",
     "tests/integration/memory-prisma/generated",
-    "pnpm-lock.yaml"
+    "bun.lock"
   ],
   "env": {
     "builtin": true

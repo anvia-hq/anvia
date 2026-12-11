@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "generate": "tsx scripts/generate.ts",
-    "pretypecheck": "pnpm generate",
+    "pretypecheck": "bun run generate",
     "typecheck": "tsrs --noEmit",
     "test": "vitest run",
-    "pretest": "pnpm generate",
-    "test:postgres": "pnpm generate && vitest run"
+    "pretest": "bun run generate",
+    "test:postgres": "bun run generate && vitest run"
   },
   "dependencies": {
     "@anvia/core": "workspace:*",

@@ -20,6 +20,6 @@
     "**/coverage",
     ".turbo",
     "**/.wrangler",
-    "pnpm-lock.yaml"
+    "bun.lock"
   ]
 }

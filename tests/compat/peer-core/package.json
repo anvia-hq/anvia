@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "pretypecheck": "pnpm --filter @anvia/openai --filter @anvia/studio build",
+    "pretypecheck": "bun --filter @anvia/openai --filter @anvia/studio build",
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {

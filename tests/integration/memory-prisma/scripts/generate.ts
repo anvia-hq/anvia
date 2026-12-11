@@ -25,7 +25,9 @@ execFileSync(
   ["node_modules/prisma7/build/index.js", "generate", "--config", "prisma7.config.ts"],
   { stdio: "inherit" },
 );
-execFileSync("pnpm", ["exec", "prisma", "contract", "emit"], { stdio: "inherit" });
+execFileSync("node", ["node_modules/prisma/dist/prisma.js", "contract", "emit"], {
+  stdio: "inherit",
+});
 mkdirSync("generated/custom", { recursive: true });
 writeFileSync(
   "generated/custom/contract.prisma",
@@ -34,7 +36,7 @@ writeFileSync(
     .replace(/\bAgentMemoryMessage\b(?!")/g, "CustomMessage")
     .replace(/\bAgentMemoryError\b(?!")/g, "CustomError"),
 );
-execFileSync("pnpm", ["exec", "prisma", "contract", "emit"], {
+execFileSync("node", ["node_modules/prisma/dist/prisma.js", "contract", "emit"], {
   stdio: "inherit",
   env: { ...process.env, ANVIA_PRISMA_TEST_CONTRACT_DIR: "generated/custom" },
 });

@@ -29,9 +29,9 @@
     }
   },
   "scripts": {
-    "prebuild": "test -f ../core/dist/index.d.ts || pnpm --filter @anvia/core build",
+    "prebuild": "test -f ../core/dist/index.d.ts || bun --filter @anvia/core build",
     "build": "tsdown src/index.ts src/adapters.ts --format esm --dts --sourcemap --clean --no-fixed-extension",
-    "pretypecheck": "test -f ../core/dist/index.d.ts || pnpm --filter @anvia/core build",
+    "pretypecheck": "test -f ../core/dist/index.d.ts || bun --filter @anvia/core build",
     "test": "vitest run",
     "typecheck": "tsrs --noEmit"
   },

@@ -99,6 +99,14 @@
       "types": "./dist/tools/code-interpreter/index.d.ts",
       "import": "./dist/tools/code-interpreter/index.js"
     },
+    "./tools/code-mode": {
+      "types": "./dist/tools/code-mode/index.d.ts",
+      "import": "./dist/tools/code-mode/index.js"
+    },
+    "./tools/code-mode/quickjs": {
+      "types": "./dist/tools/code-mode/quickjs.d.ts",
+      "import": "./dist/tools/code-mode/quickjs.js"
+    },
     "./tools/email": {
       "types": "./dist/tools/email/index.d.ts",
       "import": "./dist/tools/email/index.js"
@@ -151,11 +159,18 @@
   },
   "peerDependencies": {
     "@anvia/core": "workspace:^",
+    "quickjs-emscripten": "^0.32.0",
     "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "quickjs-emscripten": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@anvia/core": "workspace:*",
     "@types/node": "^24.9.1",
+    "quickjs-emscripten": "^0.32.0",
     "tsdown": "^0.23.4",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11",

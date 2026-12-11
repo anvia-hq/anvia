@@ -71,7 +71,7 @@ export function detectPackageManager(cwd: string, manifest?: PackageManifest): P
     return fromAgent;
   }
 
-  return "pnpm";
+  return "bun";
 }
 
 function detectLockfileInDir(directory: string): PackageManager | undefined {

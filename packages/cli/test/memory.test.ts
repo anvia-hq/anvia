@@ -533,6 +533,7 @@ describe("anvia memory CLI commands", () => {
 
   it("runs interactive wizard (normalizing whitespace input and supporting decline), --dry-run, and check exitCode", async () => {
     const cwd = makeTempProject({
+      packageManager: "pnpm@10.0.0",
       dependencies: {},
       devDependencies: { typescript: "^5.9.0" },
     });

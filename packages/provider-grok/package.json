@@ -1,6 +1,6 @@
 {
   "name": "@anvia/grok",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "description": "Grok provider adapter for Anvia.",
   "author": "anvia",
   "license": "MIT",

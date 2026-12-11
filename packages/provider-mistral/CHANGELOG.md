@@ -1,5 +1,14 @@
 # @anvia/mistral
 
+## 1.4.0
+
+### Minor Changes
+
+- 4589509: Add callable provider factories (`openai`, `createOpenAI`, `createOpenAICompatible`, `anthropic`,
+  `createAnthropic`, `createAnthropicVertex`, `gemini`, `createGemini`, `grok`, `createGrok`,
+  `mistral`, `createMistral`, `azure`, and `createAzureOpenAI`) across all six provider packages while
+  preserving existing `<Provider>Client` classes and namespace exports.
+
 ## 1.3.1
 
 ### Patch Changes

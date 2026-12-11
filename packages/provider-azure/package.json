@@ -1,6 +1,6 @@
 {
   "name": "@anvia/azure",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Azure OpenAI provider adapter for Anvia.",
   "author": "anvia",
   "license": "MIT",

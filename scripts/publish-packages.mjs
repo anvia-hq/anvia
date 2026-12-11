@@ -189,27 +189,41 @@ async function isVersionPublished(name, version) {
 function packPackage(pkg) {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "anvia-publish-"));
   const cleanup = () => rmSync(tempDir, { recursive: true, force: true });
-  const result = spawnSync("pnpm", ["pack", "--pack-destination", tempDir, "--json"], {
+  const result = spawnSync("bun", ["pm", "pack", "--destination", tempDir, "--quiet"], {
     cwd: pkg.dir,
     env: process.env,
     encoding: "utf8",
   });
 
-  if (result.status !== 0) {
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
+  if (result.error !== undefined || result.status !== 0) {
+    if (result.error !== undefined) {
+      process.stderr.write(`${result.error.message}\n`);
+    }
+
+    if (result.stdout) {
+      process.stdout.write(result.stdout);
+    }
+
+    if (result.stderr) {
+      process.stderr.write(result.stderr);
+    }
+
     cleanup();
     return undefined;
   }
 
   try {
-    const packed = JSON.parse(result.stdout);
+    const packedName = result.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
+    const filename =
+      packedName !== undefined && packedName.length > 0
+        ? path.resolve(tempDir, packedName)
+        : undefined;
 
-    if (typeof packed.filename !== "string" || !existsSync(packed.filename)) {
-      throw new Error("pnpm pack did not return a package filename");
+    if (filename === undefined || !existsSync(filename)) {
+      throw new Error("bun pm pack did not return a package filename");
     }
 
-    return { filename: packed.filename, cleanup };
+    return { filename, cleanup };
   } catch (error) {
     cleanup();
     throw error;

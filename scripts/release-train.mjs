@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const DEPENDENCY_FIELDS = [
   "dependencies",
@@ -191,15 +192,23 @@ export function assertNoMajorReleases(releases) {
   }
 }
 
+export function resolveChangesetBin() {
+  return fileURLToPath(import.meta.resolve("@changesets/cli/bin.js"));
+}
+
 export function readReleasePlan(root = process.cwd()) {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "anvia-release-plan-"));
   const outputPath = path.join(tempDir, "status.json");
   try {
-    const result = spawnSync("pnpm", ["changeset", "status", "--output", outputPath], {
-      cwd: root,
-      encoding: "utf8",
-      env: process.env,
-    });
+    const result = spawnSync(
+      process.execPath,
+      [resolveChangesetBin(), "status", "--output", outputPath],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: process.env,
+      },
+    );
 
     if (result.status !== 0) {
       throw new Error(`Unable to calculate releases: ${result.stderr || result.stdout}`);

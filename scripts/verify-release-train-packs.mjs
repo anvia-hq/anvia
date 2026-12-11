@@ -71,7 +71,7 @@ export function assertPackedInternalVersions(manifest, packagesByName) {
 function packAndReadManifest(pkg) {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "anvia-release-train-pack-"));
   try {
-    const packed = spawnSync("pnpm", ["pack", "--pack-destination", tempDir, "--json"], {
+    const packed = spawnSync("bun", ["pm", "pack", "--destination", tempDir, "--quiet"], {
       cwd: pkg.dir,
       encoding: "utf8",
       env: process.env,
@@ -81,8 +81,13 @@ function packAndReadManifest(pkg) {
       throw new Error(`Failed to pack ${pkg.packageJson.name}: ${packed.stderr || packed.stdout}`);
     }
 
-    const result = JSON.parse(packed.stdout);
-    const filename = path.resolve(pkg.dir, result.filename);
+    const packedName = packed.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
+
+    if (packedName === undefined || packedName.length === 0) {
+      throw new Error(`bun pm pack did not output a tarball path for ${pkg.packageJson.name}`);
+    }
+
+    const filename = path.resolve(tempDir, packedName);
     const extracted = spawnSync("tar", ["-xOf", filename, "package/package.json"], {
       encoding: "utf8",
     });

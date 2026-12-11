@@ -12,27 +12,28 @@ const tsrsEntrypoint = resolve(dirname(rootRequire.resolve("tsrs/package.json"))
 const temporaryRoot = await mkdtemp(join(tmpdir(), "anvia-bun-packed-"));
 const packsDirectory = join(temporaryRoot, "packs");
 const consumerDirectory = join(temporaryRoot, "consumer");
+const packBun = process.env.ANVIA_WORKSPACE_BUN ?? "bun";
 const smokeSource = smokeTestSource();
 
 try {
   await mkdir(packsDirectory);
   await mkdir(consumerDirectory);
-  await run("pnpm", ["pack", "--pack-destination", packsDirectory], {
+  await run(packBun, ["pm", "pack", "--destination", packsDirectory, "--quiet"], {
     cwd: join(repositoryRoot, "packages/core"),
   });
-  await run("pnpm", ["pack", "--pack-destination", packsDirectory], {
+  await run(packBun, ["pm", "pack", "--destination", packsDirectory, "--quiet"], {
     cwd: join(repositoryRoot, "packages/client"),
   });
-  await run("pnpm", ["pack", "--pack-destination", packsDirectory], {
+  await run(packBun, ["pm", "pack", "--destination", packsDirectory, "--quiet"], {
     cwd: join(repositoryRoot, "packages/server"),
   });
-  await run("pnpm", ["pack", "--pack-destination", packsDirectory], {
+  await run(packBun, ["pm", "pack", "--destination", packsDirectory, "--quiet"], {
     cwd: join(repositoryRoot, "packages/provider-openai"),
   });
-  await run("pnpm", ["pack", "--pack-destination", packsDirectory], {
+  await run(packBun, ["pm", "pack", "--destination", packsDirectory, "--quiet"], {
     cwd: join(repositoryRoot, "packages/mcp"),
   });
-  await run("pnpm", ["pack", "--pack-destination", packsDirectory], {
+  await run(packBun, ["pm", "pack", "--destination", packsDirectory, "--quiet"], {
     cwd: join(repositoryRoot, "packages/memory-sqlite"),
   });
 

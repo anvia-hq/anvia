@@ -52,7 +52,7 @@ if (!/^[0-9a-f-]{36}$/.test(projectId)) {
   throw new Error("The configured public key does not resolve to an active Lens project");
 }
 
-const smoke = run("pnpm", ["--filter", "cookbook", "integrations:08"], {
+const smoke = run("bun", ["run", "--silent", "--cwd", "cookbook", "integrations:08"], {
   cwd: root,
   env: {
     ...environment,

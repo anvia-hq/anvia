@@ -5,13 +5,13 @@ The cookbook is the runnable learning path for the Anvia SDK. Each section adds 
 Run examples from the repository root:
 
 ```sh
-pnpm cookbook:basics:01
+bun run cookbook:basics:01
 ```
 
 Or from this directory:
 
 ```sh
-pnpm basics:01
+bun run basics:01
 ```
 
 Legacy script names such as `cookbook:basic:01`, `cookbook:intermediate:14`, `cookbook:pipeline:04`, `cookbook:rag:05`, and `cookbook:multimodal:03` remain as aliases.
@@ -63,12 +63,12 @@ Not every example needs every variable. Pure pipeline, dynamic tool, and core ev
 
   ```sh
   docker compose -f cookbook/compose.cookbook.yml up -d
-  pnpm cookbook:retrieval:05
-  pnpm cookbook:retrieval:06
-  pnpm cookbook:retrieval:07
-  pnpm cookbook:retrieval:08
-  pnpm cookbook:retrieval:12
-  pnpm cookbook:retrieval:14
+  bun run cookbook:retrieval:05
+  bun run cookbook:retrieval:06
+  bun run cookbook:retrieval:07
+  bun run cookbook:retrieval:08
+  bun run cookbook:retrieval:12
+  bun run cookbook:retrieval:14
   ```
 
 - `retrieval:08` uses the compose pgvector connection on host port `5439` by default. Set `DATABASE_URL` to point it at another Postgres database.
@@ -81,15 +81,15 @@ Not every example needs every variable. Pure pipeline, dynamic tool, and core ev
 - Image and audio generation examples write generated media files in the current working directory.
 - `providers:09` uses the bundled `assets/audio/voice.wav` sample by default. Set `ANVIA_AUDIO_FILE` to transcribe a different local audio file.
 - `tools:11` requires Docker and runs code in an ephemeral `@anvia/sandbox` container workspace.
-- `remote-sandbox:01` runs an Anthropic agent that drives a real Linux desktop (Xvnc, a window manager, Chromium) in a container, through screenshots and input tools from `@anvia/sandbox`. It needs Docker and `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_MODEL`; use a vision-capable model). Build the image from this checkout first with `pnpm cookbook:remote-sandbox:image`, which packs the local `@anvia/sandbox` into `packages/tool-sandbox/images/desktop` and tags `anvia-desktop` (override with `ANVIA_DESKTOP_IMAGE`). The container's daemon dials out to a hub the example runs, so nothing is published. Set `ANVIA_DEMO_TASK` to give the agent a different task, or `ANVIA_DEMO_TAKEOVER=1` to have a person take control for 15 seconds as the agent starts its second action, and watch its inputs fail, wait, and resume once control is handed back. Screenshots are saved to `desktop-demo-out/` as it runs, with `final.png` at the end.
-- `remote-sandbox:02` is the same agent as a web app: open `http://localhost:4030` (or set `PORT`) to watch the live desktop in a `<SandboxDesktop>` viewer next to a log of what the agent does, give it a task, and press "Take over" to drive the desktop yourself. While you hold control the agent's inputs fail and it waits; release and it carries on. One Node server runs the hub, the desktop relay, the page (bundled with esbuild at startup) and a small API that mints single-use viewer tickets. It needs the same Docker image and `ANTHROPIC_API_KEY` as `remote-sandbox:01`, and built workspace packages (`pnpm --filter @anvia/sandbox build` and `pnpm --filter @anvia/react build`).
+- `remote-sandbox:01` runs an Anthropic agent that drives a real Linux desktop (Xvnc, a window manager, Chromium) in a container, through screenshots and input tools from `@anvia/sandbox`. It needs Docker and `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_MODEL`; use a vision-capable model). Build the image from this checkout first with `bun run cookbook:remote-sandbox:image`, which packs the local `@anvia/sandbox` into `packages/tool-sandbox/images/desktop` and tags `anvia-desktop` (override with `ANVIA_DESKTOP_IMAGE`). The container's daemon dials out to a hub the example runs, so nothing is published. Set `ANVIA_DEMO_TASK` to give the agent a different task, or `ANVIA_DEMO_TAKEOVER=1` to have a person take control for 15 seconds as the agent starts its second action, and watch its inputs fail, wait, and resume once control is handed back. Screenshots are saved to `desktop-demo-out/` as it runs, with `final.png` at the end.
+- `remote-sandbox:02` is the same agent as a web app: open `http://localhost:4030` (or set `PORT`) to watch the live desktop in a `<SandboxDesktop>` viewer next to a log of what the agent does, give it a task, and press "Take over" to drive the desktop yourself. While you hold control the agent's inputs fail and it waits; release and it carries on. One Node server runs the hub, the desktop relay, the page (bundled with esbuild at startup) and a small API that mints single-use viewer tickets. It needs the same Docker image and `ANTHROPIC_API_KEY` as `remote-sandbox:01`, and built workspace packages (`bun --filter @anvia/sandbox build` and `bun --filter @anvia/react build`).
 
 ## Representative No-Network Checks
 
 ```sh
-pnpm --filter cookbook typecheck
-pnpm --filter cookbook pipelines:01
-pnpm --filter cookbook tools:09
-pnpm --filter cookbook tools:12
-pnpm --filter cookbook evals:01
+bun --filter cookbook typecheck
+bun --filter cookbook pipelines:01
+bun --filter cookbook tools:09
+bun --filter cookbook tools:12
+bun --filter cookbook evals:01
 ```

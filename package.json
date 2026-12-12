@@ -244,7 +244,7 @@
     "test:release-scripts": "node --test scripts/release-train.test.mjs",
     "test:lens-integration": "node scripts/test-lens-integration.mjs",
     "test:lens-integration:full": "node scripts/test-lens-integration.mjs --rebuild --durability",
-    "typecheck": "bun run typecheck:tsrs && bun --sequential --filter cookbook --filter './tests/*/*' typecheck",
+    "typecheck": "node scripts/typecheck-packages.mjs --include-consumers && bun --sequential --filter cookbook --filter './tests/*/*' typecheck",
     "typecheck:tsrs": "node scripts/typecheck-packages.mjs",
     "prepare": "husky && node scripts/fix-node-pty-permissions.mjs"
   },

@@ -1,5 +1,11 @@
 # @anvia/anthropic
 
+## 1.5.1
+
+### Patch Changes
+
+- af0f8da: Prevent `AnthropicVertexClient` and `createAnthropicVertex` from emitting an unhandled promise rejection when `@anthropic-ai/vertex-sdk`'s eager Google ADC lookup fails before any request is made.
+
 ## 1.5.0
 
 ### Minor Changes

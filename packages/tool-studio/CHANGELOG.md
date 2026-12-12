@@ -1,5 +1,17 @@
 # @anvia/studio
 
+## 1.10.0
+
+### Minor Changes
+
+- 25b615e: Support `bun:sqlite` automatically under Bun in `@anvia/durable` (including SQLite backup/restore via `VACUUM INTO`), `@anvia/rsi/sqlite`, and `@anvia/studio`, and default `@anvia/cli` package manager detection to `bun` when no lockfile or user agent is present.
+
+### Patch Changes
+
+- @anvia/client@1.11.0
+- @anvia/react@1.5.1
+- @anvia/server@1.5.1
+
 ## 1.9.1
 
 ### Patch Changes

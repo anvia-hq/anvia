@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AnthropicVertex } from "@anthropic-ai/vertex-sdk";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { Message } from "../../core/test/helpers/imports";
 import {
   anthropic,
   AnthropicClient,
@@ -61,6 +62,38 @@ describe("createAnthropic and anthropic", () => {
     process.env.CLOUD_ML_REGION = "us-east5";
     process.env.ANTHROPIC_VERTEX_PROJECT_ID = "demo-project";
     expect(createAnthropicVertex()("claude-sonnet-4-5").provider).toBe("anthropic");
+  });
+
+  it("does not emit an unhandled rejection when eager Vertex auth fails before any request", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandledRejection = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandledRejection);
+
+    try {
+      const vertex = createAnthropicVertex({
+        region: "us-east5",
+        projectId: "demo-project",
+        googleAuth: {
+          getClient: () => Promise.reject(new Error("ADC unavailable")),
+        } as never,
+      });
+      const model = vertex("claude-sonnet-4-5");
+
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      expect(unhandled).toEqual([]);
+      await expect(
+        model.completion({
+          chatHistory: [Message.user("hello")],
+          documents: [],
+          tools: [],
+        }),
+      ).rejects.toThrow("Failed to acquire Google OAuth credentials.");
+    } finally {
+      process.off("unhandledRejection", onUnhandledRejection);
+    }
   });
 
   it("resolves env lazily, rejects listModels asynchronously, invalidates cache, and preserves namespace compatibility", async () => {

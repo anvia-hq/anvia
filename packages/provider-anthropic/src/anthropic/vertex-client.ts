@@ -51,7 +51,9 @@ export class AnthropicVertexClient {
       return;
     }
 
-    this.sdk = new AnthropicVertex({ ...clientOptions, maxRetries: 0 });
+    const sdk = new AnthropicVertex({ ...clientOptions, maxRetries: 0 });
+    observeAuthClientPromise(sdk);
+    this.sdk = sdk;
   }
 
   completionModel<
@@ -61,5 +63,18 @@ export class AnthropicVertexClient {
     options: AnthropicVertexCompletionModelOptions<ModelId, Controls>,
   ): AnthropicVertexCompletionModelHandle<Controls> {
     return createAnthropicCompletionModel(this.sdk, options);
+  }
+}
+
+function observeAuthClientPromise(sdk: AnthropicVertex): void {
+  const candidate: unknown = Reflect.get(sdk, "_authClientPromise");
+
+  if (
+    candidate !== null &&
+    typeof candidate === "object" &&
+    "catch" in candidate &&
+    typeof candidate.catch === "function"
+  ) {
+    candidate.catch(() => undefined);
   }
 }

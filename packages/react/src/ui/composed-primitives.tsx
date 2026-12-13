@@ -256,17 +256,31 @@ export function UIDivider({ label, className, style }: UIDividerProps) {
 export type UITabsProps = {
   tabs: readonly { id: string; label: string; content: ReactNode }[];
   defaultTabId?: string | undefined;
+  activeTabId?: string | undefined;
+  onTabChange?: ((tabId: string) => void) | undefined;
   className?: string | undefined;
   style?: CSSProperties | undefined;
 };
 
-export function UITabs({ tabs, defaultTabId, className, style }: UITabsProps) {
+export function UITabs({
+  tabs,
+  defaultTabId,
+  activeTabId,
+  onTabChange,
+  className,
+  style,
+}: UITabsProps) {
   const baseId = useId();
   const initialId = tabs.find((tab) => tab.id === defaultTabId)?.id ?? tabs[0]?.id ?? "";
-  const [activeId, setActiveId] = useState(initialId);
+  const [uncontrolledId, setUncontrolledId] = useState(initialId);
+  const currentId = activeTabId ?? uncontrolledId;
+  const selectTab = (tabId: string) => {
+    setUncontrolledId(tabId);
+    onTabChange?.(tabId);
+  };
   const activeIndex = Math.max(
     0,
-    tabs.findIndex((tab) => tab.id === activeId),
+    tabs.findIndex((tab) => tab.id === currentId),
   );
   const activeTab = tabs[activeIndex];
   const activeTabButtonId = `${baseId}-tab-${activeIndex}`;
@@ -299,7 +313,7 @@ export function UITabs({ tabs, defaultTabId, className, style }: UITabsProps) {
                 cursor: "pointer",
               }}
               type="button"
-              onClick={() => setActiveId(tab.id)}
+              onClick={() => selectTab(tab.id)}
             >
               {tab.label}
             </button>
@@ -357,7 +371,7 @@ export function UIButton({
 export type UIInputProps = {
   name: string;
   label?: string | undefined;
-  inputType?: "text" | "email" | "number" | "textarea" | undefined;
+  inputType?: "text" | "email" | "number" | "textarea" | "password" | undefined;
   placeholder?: string | undefined;
   value: string;
   error?: string | undefined;

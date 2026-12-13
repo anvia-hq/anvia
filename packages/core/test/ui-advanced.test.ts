@@ -605,6 +605,20 @@ describe("mutable UI surfaces, catalog negotiation, and A2UI v1.0 interop", () =
       ]),
     ).toEqual([{ op: "delete", surfaceId: "s1" }]);
 
+    const backToNodes = a2uiComponentsToComposedNodes(
+      composedNodesToA2UIComponents([
+        { id: "pw", kind: "input", name: "secret", label: "Password", inputType: "password" },
+      ]),
+    );
+    expect(backToNodes[0]).toMatchObject({ id: "pw", kind: "input", inputType: "password" });
+    const a2uiSecret = composedNodesToA2UIComponents(backToNodes)[0];
+    expect(a2uiSecret).toMatchObject({ component: "TextField", variant: "obscured" });
+    expect(
+      a2uiComponentsToComposedNodes([
+        { id: "pw2", component: "TextField", variant: "obscured", label: "PIN" },
+      ])[0],
+    ).toMatchObject({ id: "pw2", kind: "input", inputType: "password" });
+
     expect(isUISurfaceEvent({ op: "create", surfaceId: "s1", rootId: "r", nodes: [null] })).toBe(
       false,
     );

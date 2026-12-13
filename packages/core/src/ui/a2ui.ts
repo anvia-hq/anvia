@@ -427,12 +427,14 @@ function readButtonVariant(
   return primary === true ? "primary" : "secondary";
 }
 
-function readInputType(variant: unknown): "text" | "email" | "number" | "textarea" {
+function readInputType(variant: unknown): "text" | "email" | "number" | "textarea" | "password" {
   if (variant === "longText") return "textarea";
 
   if (variant === "number") return "number";
 
   if (variant === "email") return "email";
+
+  if (variant === "obscured") return "password";
 
   return "text";
 }
@@ -739,13 +741,15 @@ function toA2UITextVariant(variant: "body" | "heading" | "muted"): string {
 }
 
 function toA2UIInputVariant(
-  inputType: "text" | "email" | "number" | "textarea",
+  inputType: "text" | "email" | "number" | "textarea" | "password",
 ): string | undefined {
   if (inputType === "textarea") return "longText";
 
   if (inputType === "number") return "number";
 
   if (inputType === "email") return "email";
+
+  if (inputType === "password") return "obscured";
 
   return undefined;
 }

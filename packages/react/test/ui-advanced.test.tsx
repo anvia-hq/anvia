@@ -371,6 +371,97 @@ describe("ComposedUITree progressive streaming, layouts, bindings, and interacti
       { guest: { email: "patched@example.com", note: "Local draft" } },
     );
   });
+
+  it("isolates list-template form inputs per row, scopes submit_form by formId, and switches to hidden tabs on validation failure", () => {
+    const onSubmitForm = vi.fn();
+
+    render(
+      <ComposedUITree
+        components={{}}
+        onSubmitForm={onSubmitForm}
+        tree={{
+          rootId: "root",
+          data: {
+            items: [{ title: "Alpha" }, { title: "Beta" }],
+          },
+          nodes: [
+            { id: "root", kind: "stack", childIds: ["formA", "formB"] },
+            { id: "formA", kind: "stack", childIds: ["rows", "submitA"] },
+            { id: "rows", kind: "list", itemsPath: "/items", itemTemplateId: "rowInput" },
+            {
+              id: "rowInput",
+              kind: "input",
+              name: "title",
+              label: "Item Title",
+              bindPath: "title",
+              checks: [{ rule: "required", message: "Title required" }],
+            },
+            {
+              id: "submitA",
+              kind: "button",
+              label: "Submit List",
+              action: { type: "submit_form", formId: "formA" },
+            },
+            { id: "formB", kind: "stack", childIds: ["tabs", "submitB"] },
+            {
+              id: "tabs",
+              kind: "tabs",
+              defaultTabId: "t1",
+              tabs: [
+                { id: "t1", label: "Tab One", childId: "tab1Text" },
+                { id: "t2", label: "Tab Two", childId: "secretCode" },
+              ],
+            },
+            { id: "tab1Text", kind: "text", text: "First tab content" },
+            {
+              id: "secretCode",
+              kind: "input",
+              name: "secretCode",
+              label: "Secret Code",
+              inputType: "password",
+              checks: [{ rule: "required", message: "Secret required" }],
+            },
+            {
+              id: "submitB",
+              kind: "button",
+              label: "Submit Tabs",
+              action: { type: "submit_form", formId: "formB" },
+            },
+          ],
+        }}
+      />,
+    );
+
+    const rowInputs = screen.getAllByLabelText("Item Title") as HTMLInputElement[];
+    expect(rowInputs).toHaveLength(2);
+    expect(rowInputs[0]?.value).toBe("Alpha");
+    expect(rowInputs[1]?.value).toBe("Beta");
+
+    fireEvent.change(rowInputs[1]!, { target: { value: "Beta Updated" } });
+    expect(rowInputs[0]?.value).toBe("Alpha");
+    expect(rowInputs[1]?.value).toBe("Beta Updated");
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit List" }));
+    expect(onSubmitForm).toHaveBeenCalledTimes(1);
+    expect(onSubmitForm).toHaveBeenLastCalledWith(
+      { "rows[0].title": "Alpha", "rows[1].title": "Beta Updated" },
+      { items: [{ title: "Alpha" }, { title: "Beta Updated" }] },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit Tabs" }));
+    expect(onSubmitForm).toHaveBeenCalledTimes(1);
+    const secretInput = screen.getByLabelText("Secret Code") as HTMLInputElement;
+    expect(secretInput.type).toBe("password");
+    expect(screen.getByRole("alert").textContent).toBe("Secret required");
+
+    fireEvent.change(secretInput, { target: { value: "hunter2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit Tabs" }));
+    expect(onSubmitForm).toHaveBeenCalledTimes(2);
+    expect(onSubmitForm).toHaveBeenLastCalledWith(
+      { secretCode: "hunter2" },
+      { items: [{ title: "Alpha" }, { title: "Beta Updated" }] },
+    );
+  });
 });
 
 describe("useToolUIResponse and HumanInputPrimitive.Responses", () => {

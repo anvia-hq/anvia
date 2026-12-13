@@ -126,3 +126,25 @@ export function applyClientStreamEventToSurfaces<
 
   return applyDataPayloadToSurfaces(surfaces, event.name, event.data);
 }
+
+/**
+ * Combines persisted surface data parts from `messages` with live transient `data` events from
+ * the active run's `events` stream without double-applying persisted events.
+ */
+export function extractLiveUISurfaces<
+  Metadata extends ClientMetadata = ClientMetadata,
+  Data extends ClientDataMap = ClientDataMap,
+>(
+  messages: readonly UIMessage<Metadata, Data>[],
+  events: readonly ClientStreamEvent<Metadata, Data>[],
+): Map<string, UISurfaceState> {
+  let surfaces: ReadonlyMap<string, UISurfaceState> = extractUISurfacesFromMessages(messages);
+
+  for (const event of events) {
+    if (event.type === "data" && event.transient === true) {
+      surfaces = applyDataPayloadToSurfaces(surfaces, event.name, event.data);
+    }
+  }
+
+  return surfaces instanceof Map ? surfaces : new Map(surfaces);
+}

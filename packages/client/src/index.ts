@@ -38,6 +38,7 @@ export {
   applyUISurfaceEvents,
   createUICatalogMetadata,
   createUISurfaceDataEvent,
+  extractLiveUISurfaces,
   extractToolOutputsFromMessages,
   extractUISurfacesFromMessages,
   isA2UIMessage,

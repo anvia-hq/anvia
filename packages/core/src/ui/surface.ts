@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "../completion/types";
+import type { ToolCallContext } from "../tool/tool";
 import type { ComposedUINode } from "./compose-ui";
 import { hasForbiddenPointerSegment, setJsonPointer } from "./data-binding";
 
@@ -109,6 +110,33 @@ export function createUISurfaceDataEvent(event: UISurfaceEvent): {
     name: ANVIA_UI_SURFACE_EVENT,
     data: event as unknown as JsonObject,
   };
+}
+
+/**
+ * Emits a live mutable UI surface event directly from a tool handler into the active run stream.
+ * Automatically forwarded as a `data` event by `agentToClientStream`.
+ */
+export async function emitUISurface(
+  context: ToolCallContext | undefined,
+  event: UISurfaceEvent,
+  options?: { transient?: boolean | undefined },
+): Promise<void> {
+  if (!isUISurfaceEvent(event)) {
+    throw new TypeError("Invalid UI surface event.");
+  }
+
+  if (context?.emitData === undefined) return;
+
+  const payload: { name: string; data: JsonValue; transient?: boolean } = {
+    name: ANVIA_UI_SURFACE_EVENT,
+    data: event as unknown as JsonObject,
+  };
+
+  if (options?.transient !== undefined) {
+    payload.transient = options.transient;
+  }
+
+  await context.emitData(payload);
 }
 
 /**

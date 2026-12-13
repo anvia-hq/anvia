@@ -55,12 +55,21 @@ export type ToolCallStreamEvent = {
   event: unknown;
 };
 
+/** A typed application data event emitted by a tool into the active run's stream. */
+export type ToolCallDataEvent = {
+  name: string;
+  data: JsonValue;
+  transient?: boolean | undefined;
+};
+
 /** Execution context handed to a tool when the run invokes it. */
 export type ToolCallContext = {
   /** Stable external-operation identity supplied by a durable execution runtime. */
   operationId?: string | undefined;
   /** Emits a child-agent event into the parent run's stream. */
   emitStreamEvent?(event: ToolCallStreamEvent): void | Promise<void>;
+  /** Emits a structured `data` event (e.g. live UI surface updates) into the parent run's stream. */
+  emitData?(event: ToolCallDataEvent): void | Promise<void>;
   /** Aborted when the run is cancelled or the stream consumer leaves. */
   abortSignal?: AbortSignal | undefined;
 };

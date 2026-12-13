@@ -99,5 +99,6 @@ export {
   applyUISurfaceEvent,
   applyUISurfaceEvents,
   createUISurfaceDataEvent,
+  emitUISurface,
   isUISurfaceEvent,
 } from "./surface";

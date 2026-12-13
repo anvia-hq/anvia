@@ -5,6 +5,7 @@ import type {
   CompletionResponse,
   CompletionSource,
   ContextUsage,
+  JsonValue,
   Message as MessageType,
   ProviderToolCall,
   ReasoningContentType,
@@ -316,6 +317,13 @@ type AgentChildStreamEventBase<Output = string, RawResponse = unknown> =
       type: "guardrail_decision";
       turn?: number | undefined;
       decision: GuardrailDecisionRecord;
+    }
+  | {
+      type: "data";
+      turn: number;
+      name: string;
+      data: JsonValue;
+      transient?: boolean | undefined;
     }
   | AgentMemoryCompactionEvent
   | AgentInteractionResponseEvent

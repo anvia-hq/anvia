@@ -1,3 +1,4 @@
+import { isJsonValue } from "../completion/json";
 import type { JsonObject, JsonValue } from "../completion/types";
 import type { ToolCallContext } from "../tool/tool";
 import type { ComposedUINode } from "./compose-ui";
@@ -112,9 +113,28 @@ export function createUISurfaceDataEvent(event: UISurfaceEvent): {
   };
 }
 
+function stripUndefinedProperties(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedProperties(item));
+  }
+
+  if (isPlainObject(value)) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry === undefined) continue;
+
+      cleaned[key] = stripUndefinedProperties(entry);
+    }
+    return cleaned;
+  }
+
+  return value;
+}
+
 /**
- * Emits a live mutable UI surface event directly from a tool handler into the active run stream.
- * Automatically forwarded as a `data` event by `agentToClientStream`.
+ * Emits a live mutable UI surface event directly from a tool handler into the active
+ * `agent.stream()` run. Automatically forwarded as a `data` event by `agentToClientStream`.
+ * No-op during `agent.generate()` and not persisted/replayed across durable checkpoints.
  */
 export async function emitUISurface(
   context: ToolCallContext | undefined,
@@ -125,11 +145,17 @@ export async function emitUISurface(
     throw new TypeError("Invalid UI surface event.");
   }
 
+  const normalized = stripUndefinedProperties(event);
+
+  if (!isJsonValue(normalized)) {
+    throw new TypeError("UI surface event payload must be a strict JSON value.");
+  }
+
   if (context?.emitData === undefined) return;
 
   const payload: { name: string; data: JsonValue; transient?: boolean } = {
     name: ANVIA_UI_SURFACE_EVENT,
-    data: event as unknown as JsonObject,
+    data: normalized,
   };
 
   if (options?.transient !== undefined) {

@@ -202,4 +202,96 @@ describe("UI surfaces and tool output bindings (@anvia/client)", () => {
     const liveSurfaces = extractLiveUISurfaces([], clientEvents);
     expect(liveSurfaces.get("live-sync")?.data).toEqual({ status: "50%" });
   });
+
+  it("preserves exact chronological order for mixed transient/persisted events and ignores child-scoped events", () => {
+    const persistedUpdatePayload = {
+      op: "update_data" as const,
+      surfaceId: "job-1",
+      path: "/status",
+      value: "100%",
+    };
+    const persistedDeletePayload = {
+      op: "delete" as const,
+      surfaceId: "temp-1",
+    };
+
+    const messages: UIMessage[] = [
+      {
+        id: "m1",
+        role: "assistant",
+        parts: [
+          {
+            id: "d1",
+            type: "data",
+            name: ANVIA_UI_SURFACE_EVENT,
+            data: persistedUpdatePayload,
+          },
+          {
+            id: "d2",
+            type: "data",
+            name: ANVIA_UI_SURFACE_EVENT,
+            data: persistedDeletePayload,
+          },
+        ],
+      },
+    ];
+
+    const events = [
+      {
+        type: "data" as const,
+        runId: "run-1",
+        name: ANVIA_UI_SURFACE_EVENT,
+        transient: true,
+        data: {
+          op: "create",
+          surfaceId: "job-1",
+          rootId: "t1",
+          nodes: [{ id: "t1", kind: "text", text: { $path: "/status" } }],
+          data: { status: "50%" },
+        },
+      },
+      {
+        type: "data" as const,
+        runId: "run-1",
+        name: ANVIA_UI_SURFACE_EVENT,
+        data: persistedUpdatePayload,
+      },
+      {
+        type: "data" as const,
+        runId: "run-1",
+        name: ANVIA_UI_SURFACE_EVENT,
+        transient: true,
+        data: {
+          op: "create",
+          surfaceId: "temp-1",
+          rootId: "t1",
+          nodes: [{ id: "t1", kind: "text", text: "Temp" }],
+        },
+      },
+      {
+        type: "data" as const,
+        runId: "run-1",
+        name: ANVIA_UI_SURFACE_EVENT,
+        data: persistedDeletePayload,
+      },
+      {
+        type: "data" as const,
+        runId: "run-1",
+        scope: { agentId: "child", parentRunId: "run-1", parentToolCallId: "call-child" },
+        name: ANVIA_UI_SURFACE_EVENT,
+        transient: true,
+        data: {
+          op: "create",
+          surfaceId: "child-surface",
+          rootId: "t1",
+          nodes: [{ id: "t1", kind: "text", text: "Child" }],
+        },
+      },
+    ];
+
+    const surfaces = extractLiveUISurfaces(messages, events);
+    expect(surfaces.get("job-1")?.data).toEqual({ status: "100%" });
+    expect(surfaces.has("temp-1")).toBe(false);
+    expect(surfaces.has("child-surface")).toBe(false);
+  });
 });

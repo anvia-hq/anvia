@@ -15,6 +15,7 @@ import {
   HumanInputQuestions,
   HumanInputQuestionTextAnswer,
 } from "./questions";
+import { HumanInputResponse, HumanInputResponses } from "./responses";
 
 export const HumanInputPrimitive = {
   Panel: HumanInputPanel,
@@ -30,6 +31,8 @@ export const HumanInputPrimitive = {
   QuestionChoice: HumanInputQuestionChoice,
   QuestionTextAnswer: HumanInputQuestionTextAnswer,
   QuestionSubmit: HumanInputQuestionSubmit,
+  Responses: HumanInputResponses,
+  Response: HumanInputResponse,
 } as const;
 
 export type {

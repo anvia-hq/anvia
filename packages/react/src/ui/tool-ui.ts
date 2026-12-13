@@ -1,6 +1,7 @@
 import type { UIError, UIToolMessagePart } from "@anvia/client";
 import type { JsonValue } from "@anvia/core/completion";
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
+import { ToolUIErrorBoundary } from "./error-boundary";
 
 /** Structural schema contract so `@anvia/react` validates without depending on `zod`. */
 export type UIToolSchema<Output = unknown> = {
@@ -64,6 +65,15 @@ export type ToolUIState<Input = unknown, Output = JsonValue> =
 
 export type ToolUIRenderFn = (part: UIToolMessagePart) => ReactNode;
 
+export type CreateToolUIRendererOptions = {
+  /** Wraps non-null widget output in a `ToolUIErrorBoundary` so crashes degrade cleanly. */
+  errorBoundary?: boolean | undefined;
+  /** Custom error boundary fallback; implicitly enables `errorBoundary`. */
+  errorFallback?: ((error: Error, reset: () => void) => ReactNode) | undefined;
+  /** Optional hook invoked when the error boundary catches a widget crash. */
+  onWidgetError?: ((error: Error) => void) | undefined;
+};
+
 export type ToolUIRendererMap<Declarations extends readonly UIToolDeclaration[]> = {
   [Name in Declarations[number]["name"]]: (
     state: ToolUIState<
@@ -120,8 +130,10 @@ export function formatValidationError(
 export function createToolUIRenderer<const Declarations extends readonly UIToolDeclaration[]>(
   declarations: Declarations,
   renderers: ToolUIRendererMap<Declarations>,
+  options?: CreateToolUIRendererOptions,
 ): ToolUIRenderFn {
   const registry = new Map<string, ToolRegistryEntry>();
+  const useBoundary = options?.errorBoundary === true || options?.errorFallback !== undefined;
 
   for (const declaration of declarations) {
     if (registry.has(declaration.name)) {
@@ -142,6 +154,22 @@ export function createToolUIRenderer<const Declarations extends readonly UIToolD
     });
   }
 
+  const wrap = (node: ReactNode, part: UIToolMessagePart): ReactNode => {
+    if (!useBoundary || node === null || node === undefined) {
+      return node;
+    }
+
+    return createElement(
+      ToolUIErrorBoundary,
+      {
+        fallback: options?.errorFallback,
+        onError: options?.onWidgetError,
+        resetKey: `${part.toolCallId}:${part.state}`,
+      },
+      node,
+    );
+  };
+
   return (part: UIToolMessagePart): ReactNode => {
     const entry = registry.get(part.toolName);
 
@@ -152,71 +180,92 @@ export function createToolUIRenderer<const Declarations extends readonly UIToolD
     const { declaration, render } = entry;
 
     if (part.state === "input-streaming") {
-      return render({
-        status: "streaming",
-        input: part.input,
+      return wrap(
+        render({
+          status: "streaming",
+          input: part.input,
+          part,
+        }),
         part,
-      });
+      );
     }
 
     const parsedInput = declaration.inputSchema.safeParse(part.input);
 
     if (part.state === "error") {
-      return render({
-        status: "error",
-        input: parsedInput.success ? parsedInput.data : undefined,
-        rawInput: part.input,
-        error: part.error,
+      return wrap(
+        render({
+          status: "error",
+          input: parsedInput.success ? parsedInput.data : undefined,
+          rawInput: part.input,
+          error: part.error,
+          part,
+        }),
         part,
-      });
+      );
     }
 
     if (!parsedInput.success) {
-      return render({
-        status: "invalid",
-        phase: "input",
-        rawInput: part.input,
-        error: formatValidationError(parsedInput.error, "input", part.toolName),
+      return wrap(
+        render({
+          status: "invalid",
+          phase: "input",
+          rawInput: part.input,
+          error: formatValidationError(parsedInput.error, "input", part.toolName),
+          part,
+        }),
         part,
-      });
+      );
     }
 
     if (part.state === "input-available") {
-      return render({
-        status: "ready",
-        input: parsedInput.data,
+      return wrap(
+        render({
+          status: "ready",
+          input: parsedInput.data,
+          part,
+        }),
         part,
-      });
+      );
     }
 
     if (declaration.outputSchema !== undefined) {
       const parsedOutput = declaration.outputSchema.safeParse(part.output);
 
       if (!parsedOutput.success) {
-        return render({
-          status: "invalid",
-          phase: "output",
-          input: parsedInput.data,
-          rawOutput: part.output,
-          error: formatValidationError(parsedOutput.error, "output", part.toolName),
+        return wrap(
+          render({
+            status: "invalid",
+            phase: "output",
+            input: parsedInput.data,
+            rawOutput: part.output,
+            error: formatValidationError(parsedOutput.error, "output", part.toolName),
+            part,
+          }),
           part,
-        });
+        );
       }
 
-      return render({
-        status: "complete",
-        input: parsedInput.data,
-        output: parsedOutput.data,
+      return wrap(
+        render({
+          status: "complete",
+          input: parsedInput.data,
+          output: parsedOutput.data,
+          part,
+        }),
         part,
-      });
+      );
     }
 
-    return render({
-      status: "complete",
-      input: parsedInput.data,
-      output: part.output,
+    return wrap(
+      render({
+        status: "complete",
+        input: parsedInput.data,
+        output: part.output,
+        part,
+      }),
       part,
-    });
+    );
   };
 }
 

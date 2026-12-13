@@ -1,69 +1,155 @@
 import type { UIToolMessagePart } from "@anvia/client";
 import type { JsonValue } from "@anvia/core/completion";
-import { showChart, showTable } from "@anvia/core/ui";
-import { createToolUIRenderer, UIChart, UITable } from "@anvia/react/ui";
+import { defineComposeUITool, showChart, showTable } from "@anvia/core/ui";
+import {
+  composeToolUIRenderers,
+  createComposedUIRenderer,
+  createToolUIRenderer,
+  UIChart,
+  UITable,
+} from "@anvia/react/ui";
 import type { ReactNode } from "react";
 import type { ToolMessage } from "../shared/types";
 
-const studioToolUIRenderer = createToolUIRenderer([showChart, showTable], {
-  show_chart: (state) => {
-    if (state.status === "streaming") {
+const CHART_CLASS =
+  "grid gap-2 text-xs [&_[data-ui-slot=legend-item]]:inline-flex [&_[data-ui-slot=legend-item]]:items-center [&_[data-ui-slot=legend-item]]:gap-1.5 [&_[data-ui-slot=legend-swatch]]:size-2.5 [&_[data-ui-slot=legend-swatch]]:rounded-xs [&_[data-ui-slot=legend]]:flex [&_[data-ui-slot=legend]]:flex-wrap [&_[data-ui-slot=legend]]:gap-3 [&_[data-ui-slot=title]]:font-medium [&_[data-ui-slot=title]]:text-foreground";
+
+const TABLE_CLASS =
+  "w-full text-xs [&_caption]:mb-2 [&_caption]:text-left [&_caption]:font-medium [&_caption]:text-foreground [&_table]:w-full [&_table]:border-collapse [&_td]:border-t [&_td]:border-border [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:text-muted-foreground";
+
+const studioComposeUI = defineComposeUITool({ components: [showChart, showTable] });
+
+const studioBasicToolUIRenderer = createToolUIRenderer(
+  [showChart, showTable],
+  {
+    show_chart: (state) => {
+      if (state.status === "streaming") {
+        return (
+          <div className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
+            Rendering chart…
+          </div>
+        );
+      }
+
+      if (state.status === "invalid" || state.status === "error") {
+        return (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+            {state.error.message}
+          </div>
+        );
+      }
+
       return (
-        <div className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
-          Rendering chart…
+        <div className="rounded-lg border border-border bg-card p-3">
+          <UIChart
+            className={CHART_CLASS}
+            kind={state.input.kind}
+            labels={state.input.labels}
+            series={state.input.series}
+            title={state.input.title}
+          />
         </div>
       );
-    }
+    },
+    show_table: (state) => {
+      if (state.status === "streaming") {
+        return (
+          <div className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
+            Rendering table…
+          </div>
+        );
+      }
 
-    if (state.status === "invalid" || state.status === "error") {
+      if (state.status === "invalid" || state.status === "error") {
+        return (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+            {state.error.message}
+          </div>
+        );
+      }
+
       return (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-          {state.error.message}
+        <div className="overflow-x-auto rounded-lg border border-border bg-card p-3">
+          <UITable
+            className={TABLE_CLASS}
+            columns={state.input.columns}
+            rows={state.input.rows}
+            title={state.input.title}
+          />
         </div>
       );
-    }
-
-    return (
-      <div className="rounded-lg border border-border bg-card p-3">
-        <UIChart
-          className="grid gap-2 text-xs [&_[data-ui-slot=legend-item]]:inline-flex [&_[data-ui-slot=legend-item]]:items-center [&_[data-ui-slot=legend-item]]:gap-1.5 [&_[data-ui-slot=legend-swatch]]:size-2.5 [&_[data-ui-slot=legend-swatch]]:rounded-xs [&_[data-ui-slot=legend]]:flex [&_[data-ui-slot=legend]]:flex-wrap [&_[data-ui-slot=legend]]:gap-3 [&_[data-ui-slot=title]]:font-medium [&_[data-ui-slot=title]]:text-foreground"
-          kind={state.input.kind}
-          labels={state.input.labels}
-          series={state.input.series}
-          title={state.input.title}
-        />
-      </div>
-    );
+    },
   },
-  show_table: (state) => {
-    if (state.status === "streaming") {
-      return (
-        <div className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
-          Rendering table…
-        </div>
-      );
-    }
-
-    if (state.status === "invalid" || state.status === "error") {
-      return (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-          {state.error.message}
-        </div>
-      );
-    }
-
-    return (
-      <div className="overflow-x-auto rounded-lg border border-border bg-card p-3">
-        <UITable
-          className="w-full text-xs [&_caption]:mb-2 [&_caption]:text-left [&_caption]:font-medium [&_caption]:text-foreground [&_table]:w-full [&_table]:border-collapse [&_td]:border-t [&_td]:border-border [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:text-muted-foreground"
-          columns={state.input.columns}
-          rows={state.input.rows}
-          title={state.input.title}
-        />
+  {
+    errorBoundary: true,
+    errorFallback: (error) => (
+      <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+        {error.message}
       </div>
-    );
+    ),
   },
-});
+);
+
+const studioComposedUIRenderer = createComposedUIRenderer(
+  studioComposeUI,
+  [showChart, showTable],
+  {
+    show_chart: (props) => <UIChart className={CHART_CLASS} {...props} />,
+    show_table: (props) => (
+      <div className="overflow-x-auto">
+        <UITable className={TABLE_CLASS} {...props} />
+      </div>
+    ),
+  },
+  {
+    loading: () => (
+      <div className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
+        Composing UI…
+      </div>
+    ),
+    error: (message) => (
+      <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+        {message}
+      </div>
+    ),
+    layouts: {
+      card: ({ title, subtitle, children }) => (
+        <section className="rounded-lg border border-border bg-card p-3">
+          {title !== undefined || subtitle !== undefined ? (
+            <header className="mb-2">
+              {title !== undefined ? (
+                <h3 className="text-xs font-medium text-foreground">{title}</h3>
+              ) : null}
+              {subtitle !== undefined ? (
+                <p className="text-xs text-muted-foreground">{subtitle}</p>
+              ) : null}
+            </header>
+          ) : null}
+          <div>{children}</div>
+        </section>
+      ),
+      metric: ({ label, value, change }) => (
+        <div className="grid gap-0.5 rounded-lg border border-border bg-card p-3">
+          <span className="text-[11px] text-muted-foreground">{label}</span>
+          <strong className="text-base font-semibold text-foreground">{value}</strong>
+          {change !== undefined ? (
+            <span className="text-[11px] text-muted-foreground">{change}</span>
+          ) : null}
+        </div>
+      ),
+      badge: ({ text }) => (
+        <span className="inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+          {text}
+        </span>
+      ),
+    },
+  },
+);
+
+const studioToolUIRenderer = composeToolUIRenderers(
+  studioBasicToolUIRenderer,
+  studioComposedUIRenderer,
+);
 
 function toJsonValue(value: unknown): JsonValue {
   if (value === undefined) return null;
@@ -111,7 +197,7 @@ function toToolMessagePart(entry: ToolMessage, live?: boolean): UIToolMessagePar
   };
 }
 
-const UI_TOOL_NAMES = new Set<string>([showChart.name, showTable.name]);
+const UI_TOOL_NAMES = new Set<string>([showChart.name, showTable.name, studioComposeUI.name]);
 
 export function renderStudioToolUI(entry: ToolMessage, live?: boolean): ReactNode {
   if (!UI_TOOL_NAMES.has(entry.toolName)) {

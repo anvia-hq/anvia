@@ -1,4 +1,5 @@
 import type { AgentInteractionResponse } from "@anvia/core/agent/interactions";
+import { isJsonValue, type JsonValue } from "@anvia/core/completion";
 import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
@@ -11,6 +12,8 @@ export function TeamInteractionCard(props: {
   respond: (id: string, response: AgentInteractionResponse) => Promise<boolean>;
 }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [responseJson, setResponseJson] = useState("");
+  const [responseError, setResponseError] = useState<string | undefined>(undefined);
   const { request, status } = props.item;
   const disabled = props.busy || status !== "pending";
   let statusLabel: string = status;
@@ -116,7 +119,53 @@ export function TeamInteractionCard(props: {
         </form>
       ) : null}
       {request.type === "tool-response" ? (
-        <p className="text-sm text-muted-foreground">Waiting for interactive tool response…</p>
+        <form
+          className="space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(responseJson);
+            } catch {
+              setResponseError("Enter valid JSON for the tool response payload.");
+              return;
+            }
+
+            if (!isJsonValue(parsed)) {
+              setResponseError("Response must be a strict JSON value.");
+              return;
+            }
+
+            setResponseError(undefined);
+            void props.respond(request.id, {
+              type: "tool-response",
+              output: parsed as JsonValue,
+            });
+          }}
+        >
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">
+            {JSON.stringify(request.input, null, 2)}
+          </pre>
+          <Textarea
+            aria-label={`JSON response for ${request.toolName}`}
+            disabled={disabled}
+            placeholder='{"confirmed": true}'
+            value={responseJson}
+            onChange={(event) => {
+              setResponseJson(event.target.value);
+
+              if (responseError !== undefined) setResponseError(undefined);
+            }}
+          />
+          {responseError !== undefined ? (
+            <p className="text-xs text-destructive" role="alert">
+              {responseError}
+            </p>
+          ) : null}
+          <Button size="sm" disabled={disabled || responseJson.trim().length === 0}>
+            Send response
+          </Button>
+        </form>
       ) : null}
     </section>
   );

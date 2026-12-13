@@ -380,6 +380,39 @@ describe("TranscriptItem response actions", () => {
     expect(container.textContent).toContain("Input");
     expect(container.textContent).toContain("Output");
   });
+
+  it("renders compose_ui tool calls with Studio layout overrides", () => {
+    render(
+      <TranscriptItem
+        isFinalResponse
+        entry={{
+          entryId: 17,
+          kind: "tool",
+          toolName: "compose_ui",
+          args: JSON.stringify({
+            rootId: "root",
+            data: { arr: "$1.2M" },
+            nodes: [
+              { id: "root", kind: "card", title: "Revenue", childIds: ["m1", "b1"] },
+              { id: "m1", kind: "metric", label: "ARR", value: { $path: "/arr" } },
+              { id: "b1", kind: "badge", text: "On track", tone: "success" },
+            ],
+          }),
+          result: "Rendered to the user.",
+        }}
+        decidingApprovals={new Set()}
+        answeringQuestions={new Set()}
+        onApprovalDecision={vi.fn()}
+        onQuestionAnswer={vi.fn()}
+        onOpenTrace={vi.fn()}
+      />,
+    );
+
+    expect(container.textContent).toContain("Revenue");
+    expect(container.textContent).toContain("ARR");
+    expect(container.textContent).toContain("$1.2M");
+    expect(container.textContent).toContain("On track");
+  });
 });
 
 describe("describeRunError", () => {

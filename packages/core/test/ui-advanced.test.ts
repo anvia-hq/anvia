@@ -761,5 +761,34 @@ describe("mutable UI surfaces, catalog negotiation, and A2UI v1.0 interop", () =
         value: Number.NaN as unknown as number,
       }),
     ).rejects.toThrow("strict JSON");
+
+    await expect(
+      emitUISurface(undefined, {
+        op: "update_data",
+        surfaceId: "s1",
+        path: "/date",
+        value: new Date() as unknown as string,
+      }),
+    ).rejects.toThrow("strict JSON");
+
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    await expect(
+      emitUISurface(undefined, {
+        op: "update_data",
+        surfaceId: "s1",
+        path: "/cycle",
+        value: cyclic as unknown as string,
+      }),
+    ).rejects.toThrow("strict JSON");
+
+    await expect(
+      emitUISurface(undefined, {
+        op: "update_data",
+        surfaceId: "s1",
+        path: "/missing",
+        value: undefined as unknown as string,
+      }),
+    ).rejects.toThrow("Invalid UI surface event");
   });
 });

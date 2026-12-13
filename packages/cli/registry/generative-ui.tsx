@@ -1,11 +1,8 @@
 "use client";
 
-import type { JsonObject, JsonValue } from "@anvia/core/completion";
-import type { ComposedUIAction } from "@anvia/core/ui";
 import {
   type ComposedGap,
   type ComposedLayoutOverrides,
-  type ComposedUIActionContext,
   type UIBadgeProps,
   type UIButtonProps,
   type UICardProps,
@@ -17,13 +14,14 @@ import {
   type UISelectProps,
   type UIStackProps,
   UISurfaceRenderer,
+  type UISurfaceRendererProps,
   type UITabsProps,
   type UITextProps,
   useChatContext,
   useChatUISurfaces,
   useToolOutputs,
 } from "@anvia/react";
-import { type KeyboardEvent, type ReactNode, useCallback, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useId, useRef, useState } from "react";
 
 const GAP_CLASSES: Record<ComposedGap, string> = {
   sm: "gap-2",
@@ -222,6 +220,7 @@ function StyledTabs({ tabs, defaultTabId }: UITabsProps) {
         aria-labelledby={`${baseId}-tab-${activeIndex}`}
         id={`${baseId}-panel-${activeIndex}`}
         role="tabpanel"
+        tabIndex={0}
       >
         {activeTab?.content ?? null}
       </div>
@@ -391,12 +390,18 @@ export const generativeUILayouts: ComposedLayoutOverrides = {
   checkbox: (props) => <StyledCheckbox {...props} />,
 };
 
+type SurfaceActionHandler = NonNullable<UISurfaceRendererProps["onAction"]>;
+
 export type GenerativeUISurfacesProps = {
-  components?: Record<string, (props: unknown) => ReactNode> | undefined;
+  components?: UISurfaceRendererProps["components"];
+  componentSchemas?: UISurfaceRendererProps["componentSchemas"];
   layouts?: ComposedLayoutOverrides | undefined;
+  errorFallback?: UISurfaceRendererProps["errorFallback"];
+  onWidgetError?: UISurfaceRendererProps["onWidgetError"];
+  maxDepth?: UISurfaceRendererProps["maxDepth"];
   autoSendMessage?: boolean | undefined;
-  onAction?: ((action: ComposedUIAction, context: ComposedUIActionContext) => void) | undefined;
-  onSubmitForm?: ((values: Record<string, JsonValue>, data: JsonObject) => void) | undefined;
+  onAction?: UISurfaceRendererProps["onAction"];
+  onSubmitForm?: UISurfaceRendererProps["onSubmitForm"];
   onActionError?: ((error: Error) => void) | undefined;
   className?: string | undefined;
 };
@@ -404,7 +409,11 @@ export type GenerativeUISurfacesProps = {
 /** Drop-in live surface host wired to the active `ChatProvider` and styled with `generativeUILayouts`. */
 export function GenerativeUISurfaces({
   components,
+  componentSchemas,
   layouts,
+  errorFallback,
+  onWidgetError,
+  maxDepth,
   autoSendMessage = true,
   onAction,
   onSubmitForm,
@@ -415,8 +424,8 @@ export function GenerativeUISurfaces({
   const surfaces = useChatUISurfaces();
   const toolOutputs = useToolOutputs(chat.messages);
 
-  const handleAction = useCallback(
-    (action: ComposedUIAction, context: ComposedUIActionContext) => {
+  const handleAction = useCallback<SurfaceActionHandler>(
+    (action, context) => {
       if (action.type === "send_message" && autoSendMessage) {
         try {
           void Promise.resolve(chat.sendMessage({ text: action.prompt })).catch((err: unknown) => {
@@ -441,10 +450,14 @@ export function GenerativeUISurfaces({
       {[...surfaces.values()].map((surface) => (
         <UISurfaceRenderer
           components={components}
+          componentSchemas={componentSchemas}
+          errorFallback={errorFallback}
           key={surface.surfaceId}
           layouts={layouts ?? generativeUILayouts}
+          maxDepth={maxDepth}
           onAction={handleAction}
           onSubmitForm={onSubmitForm}
+          onWidgetError={onWidgetError}
           surface={surface}
           toolOutputs={toolOutputs}
         />

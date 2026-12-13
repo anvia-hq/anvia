@@ -100,7 +100,7 @@ and optional local `--image` (in `docker` mode), or `ANVIA_SANDBOX_TOKEN` and `A
 
 `ui init` auto-detects Next.js or Vite from `package.json` and configures shadcn. `ui list` lists
 all available chat items (`chat`, `thread`, `message`, `composer`, `attachment`, `markdown`,
-`tool-fallback`) and RSI items (`rsi-feedback`, `rsi-diff`, `rsi-rollout`, `rsi-approvals`,
+`tool-fallback`, `generative-ui`) and RSI items (`rsi-feedback`, `rsi-diff`, `rsi-rollout`, `rsi-approvals`,
 `rsi-console`), marking installed ones. `ui add` installs one or more items and writes editable
 components below the components alias in `components.json` (resolving `tsconfig.json`/`jsconfig.json`
 including JSONC comments, trailing commas, and relative `extends` chains).

@@ -51,7 +51,12 @@ export type UISurfaceState = Readonly<{
 }>;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 function isSurfaceNodeRecord(value: unknown): value is UISurfaceNode {
@@ -93,6 +98,7 @@ export function isUISurfaceEvent(value: unknown): value is UISurfaceEvent {
     case "update_data":
       return (
         "value" in value &&
+        value.value !== undefined &&
         (value.path === undefined ||
           (typeof value.path === "string" && !hasForbiddenPointerSegment(value.path)))
       );
@@ -113,18 +119,32 @@ export function createUISurfaceDataEvent(event: UISurfaceEvent): {
   };
 }
 
-function stripUndefinedProperties(value: unknown): unknown {
+function stripUndefinedProperties(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => stripUndefinedProperties(item));
+    if (seen.has(value)) return value;
+
+    seen.add(value);
+    const cleaned = value.map((item) => stripUndefinedProperties(item, seen));
+    seen.delete(value);
+    return cleaned;
   }
 
   if (isPlainObject(value)) {
+    if (seen.has(value)) return value;
+
+    seen.add(value);
     const cleaned: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
       if (entry === undefined) continue;
 
-      cleaned[key] = stripUndefinedProperties(entry);
+      Object.defineProperty(cleaned, key, {
+        value: stripUndefinedProperties(entry, seen),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
+    seen.delete(value);
     return cleaned;
   }
 
@@ -146,6 +166,10 @@ export async function emitUISurface(
   }
 
   const normalized = stripUndefinedProperties(event);
+
+  if (!isUISurfaceEvent(normalized)) {
+    throw new TypeError("Invalid UI surface event.");
+  }
 
   if (!isJsonValue(normalized)) {
     throw new TypeError("UI surface event payload must be a strict JSON value.");

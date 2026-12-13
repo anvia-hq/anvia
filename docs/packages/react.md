@@ -402,5 +402,10 @@ attempt, and the same status line.
 - **Interactive responses:** `useToolUIResponse(definition, toolCallId)` and
   `HumanInputPrimitive.Responses` correlate `requiresResponse` tool calls with pending `tool-response`
   interactions and validate output before resuming.
+- **All-in-one chat hooks:** `useGenerativeUI`, `useComposedUIRenderer`, and `useChatUISurfaces`
+  auto-wire `ChatProvider` for `toolOutputs`, `send_message` follow-ups, `submit_form`
+  `tool-response` resumption, and live transient + persisted surfaces. Scaffold editable
+  Tailwind/shadcn `generativeUILayouts` and `<GenerativeUISurfaces />` via
+  `bunx @anvia/cli ui add generative-ui`.
 - **Mutable surfaces & A2UI v1.0:** `useUISurfaces`, `useToolOutputs`, `UISurfaceRenderer`, and
   `A2UISurfaceRenderer` render live Anvia surfaces and A2UI v1.0 wire messages natively.

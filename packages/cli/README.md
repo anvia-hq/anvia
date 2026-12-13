@@ -71,7 +71,7 @@ bunx @anvia/cli ui update --apply
 ```
 
 `ui init` auto-detects Next.js or Vite and configures shadcn; `ui add` accepts one or more chat items
-(`chat`, `thread`, `message`, `composer`, `attachment`, `markdown`, `tool-fallback`) or RSI control
+(`chat`, `thread`, `message`, `composer`, `attachment`, `markdown`, `tool-fallback`, `generative-ui`) or RSI control
 items (`rsi-feedback`, `rsi-diff`, `rsi-rollout`, `rsi-approvals`, `rsi-console`) and writes
 editable components under your configured components alias.
 

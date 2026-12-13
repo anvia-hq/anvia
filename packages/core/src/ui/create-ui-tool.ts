@@ -1,7 +1,8 @@
 import { z } from "zod";
+import type { JsonValue } from "../completion/types";
 import type { ZodSchema } from "../schema/zod-schema";
 import { createTool } from "../tool/create-tool";
-import type { Tool, ToolCallContext, ToolRequiresApproval } from "../tool/tool";
+import type { RichToolOutput, Tool, ToolCallContext, ToolRequiresApproval } from "../tool/tool";
 import type { UIToolDefinition } from "./define-ui-tool";
 
 export const DEFAULT_UI_TOOL_ACKNOWLEDGEMENT =
@@ -13,11 +14,17 @@ export type CreateDisplayUIToolOptions<InputSchema extends ZodSchema> =
       handler?: (args: z.output<InputSchema>, context: ToolCallContext) => string | Promise<string>;
       requiresApproval?: ToolRequiresApproval<z.output<InputSchema>> | undefined;
       requiresResponse?: false | undefined;
+      formatModelOutput?:
+        | ((output: string, args: z.output<InputSchema>) => string | JsonValue | RichToolOutput)
+        | undefined;
     }
   | {
       requiresResponse: true;
       handler?: never;
       requiresApproval?: never;
+      formatModelOutput?:
+        | ((output: string, args: z.output<InputSchema>) => string | JsonValue | RichToolOutput)
+        | undefined;
     };
 
 /** Options for creating a data-backed or interactive UI tool where `outputSchema` was declared. */
@@ -32,11 +39,27 @@ export type CreateDataUIToolOptions<
       ) => z.input<OutputSchema> | Promise<z.input<OutputSchema>>;
       requiresApproval?: ToolRequiresApproval<z.output<InputSchema>> | undefined;
       requiresResponse?: false | undefined;
+      /**
+       * Optional formatter producing a compact model-visible summary while preserving the full
+       * validated output on the client stream for UI rendering.
+       */
+      formatModelOutput?:
+        | ((
+            output: z.output<OutputSchema>,
+            args: z.output<InputSchema>,
+          ) => string | JsonValue | RichToolOutput)
+        | undefined;
     }
   | {
       requiresResponse: true;
       handler?: never;
       requiresApproval?: never;
+      formatModelOutput?:
+        | ((
+            output: z.output<OutputSchema>,
+            args: z.output<InputSchema>,
+          ) => string | JsonValue | RichToolOutput)
+        | undefined;
     };
 
 const defaultDisplayHandler = (): string => DEFAULT_UI_TOOL_ACKNOWLEDGEMENT;
@@ -137,6 +160,12 @@ export function createUITool<
       value: true,
       writable: false,
     });
+  }
+
+  if (options?.formatModelOutput !== undefined) {
+    const formatter = options.formatModelOutput;
+    tool.formatModelOutput = (output, args) =>
+      (formatter as (o: unknown, a: unknown) => string | JsonValue | RichToolOutput)(output, args);
   }
 
   return tool;

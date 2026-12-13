@@ -78,6 +78,7 @@ export interface Tool<Args = unknown, Output = unknown> {
   call(args: Args, context?: ToolCallContext): Output | Promise<Output>;
   parseInput?(args: JsonValue): Args;
   parseOutput?(output: JsonValue): Output;
+  formatModelOutput?(output: Output, args: Args): string | JsonValue | RichToolOutput;
 }
 
 /** A tool with its argument and output types erased, e.g. as stored in an agent's catalog. */

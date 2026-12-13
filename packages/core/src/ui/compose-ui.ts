@@ -1,15 +1,40 @@
 import { z } from "zod";
+import type { JsonObject, JsonValue } from "../completion/types";
 import type { ZodSchema } from "../schema/zod-schema";
-import { createUITool, type CreateDisplayUIToolOptions } from "./create-ui-tool";
-import { defineUITool, type UIToolDefinition } from "./define-ui-tool";
 import type { Tool } from "../tool/tool";
+import {
+  createUITool,
+  type CreateDataUIToolOptions,
+  type CreateDisplayUIToolOptions,
+} from "./create-ui-tool";
+import type { ComposedDynamicValue, ComposedUIFieldCheck } from "./data-binding";
+import { defineUITool, type UIToolDefinition } from "./define-ui-tool";
 
 export const DEFAULT_COMPOSE_UI_MAX_DEPTH = 6;
 export const DEFAULT_COMPOSE_UI_MAX_NODES = 40;
 
-const RESERVED_LAYOUT_KINDS = new Set(["stack", "grid", "card", "text"]);
+const RESERVED_LAYOUT_KINDS = new Set([
+  "stack",
+  "grid",
+  "card",
+  "text",
+  "metric",
+  "badge",
+  "divider",
+  "tabs",
+  "list",
+  "button",
+  "input",
+  "select",
+  "checkbox",
+]);
 
 export type ComposedLayoutGap = "sm" | "md" | "lg";
+
+export type ComposedUIAction =
+  | { type: "send_message"; prompt: string }
+  | { type: "client_action"; name: string; payload?: JsonObject | undefined }
+  | { type: "submit_form"; formId?: string | undefined };
 
 export type ComposedStackNode = {
   id: string;
@@ -30,28 +55,127 @@ export type ComposedGridNode = {
 export type ComposedCardNode = {
   id: string;
   kind: "card";
-  title?: string | undefined;
-  subtitle?: string | undefined;
+  title?: ComposedDynamicValue<string> | undefined;
+  subtitle?: ComposedDynamicValue<string> | undefined;
   childIds: string[];
 };
 
 export type ComposedTextNode = {
   id: string;
   kind: "text";
-  text: string;
+  text: ComposedDynamicValue<string>;
   variant?: "body" | "heading" | "muted" | undefined;
+};
+
+export type ComposedMetricNode = {
+  id: string;
+  kind: "metric";
+  label: ComposedDynamicValue<string>;
+  value: ComposedDynamicValue<string | number>;
+  change?: ComposedDynamicValue<string> | undefined;
+  trend?: "up" | "down" | "neutral" | undefined;
+};
+
+export type ComposedBadgeNode = {
+  id: string;
+  kind: "badge";
+  text: ComposedDynamicValue<string>;
+  tone?: "neutral" | "info" | "success" | "warning" | "danger" | undefined;
+};
+
+export type ComposedDividerNode = {
+  id: string;
+  kind: "divider";
+  label?: string | undefined;
+};
+
+export type ComposedTabItem = {
+  id: string;
+  label: string;
+  childId: string;
+};
+
+export type ComposedTabsNode = {
+  id: string;
+  kind: "tabs";
+  defaultTabId?: string | undefined;
+  tabs: ComposedTabItem[];
+};
+
+export type ComposedListNode = {
+  id: string;
+  kind: "list";
+  itemsPath: string;
+  itemTemplateId: string;
+  emptyText?: string | undefined;
+  gap?: ComposedLayoutGap | undefined;
+};
+
+export type ComposedButtonNode = {
+  id: string;
+  kind: "button";
+  label: ComposedDynamicValue<string>;
+  variant?: "primary" | "secondary" | "ghost" | "danger" | undefined;
+  action: ComposedUIAction;
+};
+
+export type ComposedInputNode = {
+  id: string;
+  kind: "input";
+  name: string;
+  label?: string | undefined;
+  inputType?: "text" | "email" | "number" | "textarea" | undefined;
+  placeholder?: string | undefined;
+  defaultValue?: string | undefined;
+  bindPath?: string | undefined;
+  checks?: ComposedUIFieldCheck[] | undefined;
+};
+
+export type ComposedSelectOption = {
+  label: string;
+  value: string;
+};
+
+export type ComposedSelectNode = {
+  id: string;
+  kind: "select";
+  name: string;
+  label?: string | undefined;
+  options: ComposedSelectOption[];
+  defaultValue?: string | undefined;
+  bindPath?: string | undefined;
+  checks?: ComposedUIFieldCheck[] | undefined;
+};
+
+export type ComposedCheckboxNode = {
+  id: string;
+  kind: "checkbox";
+  name: string;
+  label: string;
+  defaultChecked?: boolean | undefined;
+  bindPath?: string | undefined;
+  checks?: ComposedUIFieldCheck[] | undefined;
 };
 
 export type ComposedLayoutNode =
   | ComposedStackNode
   | ComposedGridNode
   | ComposedCardNode
-  | ComposedTextNode;
+  | ComposedTextNode
+  | ComposedMetricNode
+  | ComposedBadgeNode
+  | ComposedDividerNode
+  | ComposedTabsNode
+  | ComposedListNode
+  | ComposedButtonNode
+  | ComposedInputNode
+  | ComposedSelectNode
+  | ComposedCheckboxNode;
 
 export type ComposedComponentNode<Name extends string = string, Props = unknown> = {
   id: string;
   kind: Name;
-  props: Props;
+  props: ComposedDynamicValue<Props>;
 };
 
 export type ComposedUIToolComponent<
@@ -79,6 +203,7 @@ export type ComposedUIInput<
   Components extends readonly ComposedUIToolComponent[] = readonly ComposedUIToolComponent[],
 > = {
   rootId: string;
+  data?: JsonObject | undefined;
   nodes: ComposedUINode<Components>[];
 };
 
@@ -90,44 +215,32 @@ export type ValidateComposedUIOptions = {
 export type DefineComposeUIToolOptions<
   Name extends string = "compose_ui",
   Components extends readonly ComposedUIToolComponent[] = readonly ComposedUIToolComponent[],
+  OutputSchema extends ZodSchema | undefined = undefined,
 > = {
   name?: Name | undefined;
   description?: string | undefined;
   components?: Components | undefined;
+  outputSchema?: OutputSchema;
   maxDepth?: number | undefined;
   maxNodes?: number | undefined;
 };
 
-const stackNodeSchema = z.object({
-  id: z.string().min(1),
-  kind: z.literal("stack"),
-  direction: z.enum(["vertical", "horizontal"]).optional(),
-  gap: z.enum(["sm", "md", "lg"]).optional(),
-  childIds: z.array(z.string().min(1)),
-});
+type ValidatableTreeNode = {
+  id: string;
+  childIds?: readonly string[] | undefined;
+  tabs?: readonly { childId: string }[] | undefined;
+  itemTemplateId?: string | undefined;
+};
 
-const gridNodeSchema = z.object({
-  id: z.string().min(1),
-  kind: z.literal("grid"),
-  columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
-  gap: z.enum(["sm", "md", "lg"]).optional(),
-  childIds: z.array(z.string().min(1)),
-});
+function getNodeChildIds(node: ValidatableTreeNode): readonly string[] {
+  if (node.childIds !== undefined) return node.childIds;
 
-const cardNodeSchema = z.object({
-  id: z.string().min(1),
-  kind: z.literal("card"),
-  title: z.string().min(1).optional(),
-  subtitle: z.string().min(1).optional(),
-  childIds: z.array(z.string().min(1)),
-});
+  if (node.tabs !== undefined) return node.tabs.map((tab) => tab.childId);
 
-const textNodeSchema = z.object({
-  id: z.string().min(1),
-  kind: z.literal("text"),
-  text: z.string(),
-  variant: z.enum(["body", "heading", "muted"]).optional(),
-});
+  if (node.itemTemplateId !== undefined) return [node.itemTemplateId];
+
+  return [];
+}
 
 /**
  * Validates a flat ID-referenced composed UI tree for duplicate IDs, missing targets,
@@ -136,7 +249,7 @@ const textNodeSchema = z.object({
 export function validateComposedUITree(
   input: {
     rootId: string;
-    nodes: readonly { id: string; childIds?: readonly string[] | undefined }[];
+    nodes: readonly ValidatableTreeNode[];
   },
   options: ValidateComposedUIOptions = {},
 ): string | undefined {
@@ -151,7 +264,7 @@ export function validateComposedUITree(
     return `Composed UI tree exceeds maximum node count (${input.nodes.length} > ${maxNodes}).`;
   }
 
-  const byId = new Map<string, { id: string; childIds?: readonly string[] | undefined }>();
+  const byId = new Map<string, ValidatableTreeNode>();
   for (const node of input.nodes) {
     if (byId.has(node.id)) {
       return `Duplicate composed UI node id "${node.id}".`;
@@ -187,7 +300,7 @@ export function validateComposedUITree(
     }
 
     visiting.add(nodeId);
-    for (const childId of node.childIds ?? []) {
+    for (const childId of getNodeChildIds(node)) {
       const error = walk(childId, depth + 1);
 
       if (error !== undefined) return error;
@@ -200,20 +313,203 @@ export function validateComposedUITree(
   return walk(input.rootId, 1);
 }
 
+function createBuiltInNodeSchemas() {
+  const dataPathBindingSchema = z.object({ $path: z.string().min(1) });
+  const toolRefBindingSchema = z.object({
+    $refToolCallId: z.string().min(1),
+    path: z.string().optional(),
+  });
+  const dynamicBindingSchema = z.union([dataPathBindingSchema, toolRefBindingSchema]);
+  const dynamicStringSchema = z.union([z.string(), dynamicBindingSchema]);
+  const dynamicStringOrNumberSchema = z.union([z.string(), z.number(), dynamicBindingSchema]);
+  const gapSchema = z.enum(["sm", "md", "lg"]);
+
+  const fieldCheckSchema = z.discriminatedUnion("rule", [
+    z.object({ rule: z.literal("required"), message: z.string().optional() }),
+    z.object({
+      rule: z.literal("minLength"),
+      value: z.number().int().min(0),
+      message: z.string().optional(),
+    }),
+    z.object({
+      rule: z.literal("maxLength"),
+      value: z.number().int().min(0),
+      message: z.string().optional(),
+    }),
+    z.object({ rule: z.literal("min"), value: z.number(), message: z.string().optional() }),
+    z.object({ rule: z.literal("max"), value: z.number(), message: z.string().optional() }),
+    z.object({
+      rule: z.literal("pattern"),
+      value: z.string().min(1),
+      message: z.string().optional(),
+    }),
+    z.object({ rule: z.literal("email"), message: z.string().optional() }),
+  ]);
+
+  const actionSchema = z.discriminatedUnion("type", [
+    z.object({ type: z.literal("send_message"), prompt: z.string().min(1) }),
+    z.object({
+      type: z.literal("client_action"),
+      name: z.string().min(1),
+      payload: z.record(z.string(), z.unknown()).optional(),
+    }),
+    z.object({ type: z.literal("submit_form"), formId: z.string().optional() }),
+  ]);
+
+  const stackNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("stack"),
+    direction: z.enum(["vertical", "horizontal"]).optional(),
+    gap: gapSchema.optional(),
+    childIds: z.array(z.string().min(1)),
+  });
+
+  const gridNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("grid"),
+    columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+    gap: gapSchema.optional(),
+    childIds: z.array(z.string().min(1)),
+  });
+
+  const cardNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("card"),
+    title: dynamicStringSchema.optional(),
+    subtitle: dynamicStringSchema.optional(),
+    childIds: z.array(z.string().min(1)),
+  });
+
+  const textNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("text"),
+    text: dynamicStringSchema,
+    variant: z.enum(["body", "heading", "muted"]).optional(),
+  });
+
+  const metricNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("metric"),
+    label: dynamicStringSchema,
+    value: dynamicStringOrNumberSchema,
+    change: dynamicStringSchema.optional(),
+    trend: z.enum(["up", "down", "neutral"]).optional(),
+  });
+
+  const badgeNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("badge"),
+    text: dynamicStringSchema,
+    tone: z.enum(["neutral", "info", "success", "warning", "danger"]).optional(),
+  });
+
+  const dividerNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("divider"),
+    label: z.string().min(1).optional(),
+  });
+
+  const tabsNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("tabs"),
+    defaultTabId: z.string().min(1).optional(),
+    tabs: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          label: z.string().min(1),
+          childId: z.string().min(1),
+        }),
+      )
+      .min(1),
+  });
+
+  const listNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("list"),
+    itemsPath: z.string().min(1),
+    itemTemplateId: z.string().min(1),
+    emptyText: z.string().optional(),
+    gap: gapSchema.optional(),
+  });
+
+  const buttonNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("button"),
+    label: dynamicStringSchema,
+    variant: z.enum(["primary", "secondary", "ghost", "danger"]).optional(),
+    action: actionSchema,
+  });
+
+  const inputNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("input"),
+    name: z.string().min(1),
+    label: z.string().optional(),
+    inputType: z.enum(["text", "email", "number", "textarea"]).optional(),
+    placeholder: z.string().optional(),
+    defaultValue: z.string().optional(),
+    bindPath: z.string().optional(),
+    checks: z.array(fieldCheckSchema).optional(),
+  });
+
+  const selectNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("select"),
+    name: z.string().min(1),
+    label: z.string().optional(),
+    options: z.array(z.object({ label: z.string().min(1), value: z.string() })).min(1),
+    defaultValue: z.string().optional(),
+    bindPath: z.string().optional(),
+    checks: z.array(fieldCheckSchema).optional(),
+  });
+
+  const checkboxNodeSchema = z.object({
+    id: z.string().min(1),
+    kind: z.literal("checkbox"),
+    name: z.string().min(1),
+    label: z.string().min(1),
+    defaultChecked: z.boolean().optional(),
+    bindPath: z.string().optional(),
+    checks: z.array(fieldCheckSchema).optional(),
+  });
+
+  return {
+    dynamicBindingSchema,
+    builtInSchemas: [
+      stackNodeSchema,
+      gridNodeSchema,
+      cardNodeSchema,
+      textNodeSchema,
+      metricNodeSchema,
+      badgeNodeSchema,
+      dividerNodeSchema,
+      tabsNodeSchema,
+      listNodeSchema,
+      buttonNodeSchema,
+      inputNodeSchema,
+      selectNodeSchema,
+      checkboxNodeSchema,
+    ] as const,
+  };
+}
+
 /**
- * Declares a `compose_ui` tool using flat ID-referenced layout and component nodes
- * with cycle, depth, and node-count validation.
+ * Declares a `compose_ui` tool using flat ID-referenced layout, interactive, data-bound,
+ * and component nodes with cycle, depth, and node-count validation.
  */
 export function defineComposeUITool<
   const Name extends string = "compose_ui",
   const Components extends readonly ComposedUIToolComponent[] = readonly [],
+  OutputSchema extends ZodSchema | undefined = undefined,
 >(
-  options: DefineComposeUIToolOptions<Name, Components> = {},
-): UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, undefined> {
+  options: DefineComposeUIToolOptions<Name, Components, OutputSchema> = {},
+): UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, OutputSchema> {
   const name = (options.name ?? "compose_ui") as Name;
   const maxDepth = options.maxDepth ?? DEFAULT_COMPOSE_UI_MAX_DEPTH;
   const maxNodes = options.maxNodes ?? DEFAULT_COMPOSE_UI_MAX_NODES;
   const components = options.components ?? ([] as unknown as Components);
+  const { dynamicBindingSchema, builtInSchemas } = createBuiltInNodeSchemas();
 
   const seenNames = new Set<string>();
   const componentSchemas = components.map((component) => {
@@ -231,25 +527,26 @@ export function defineComposeUITool<
     return z.object({
       id: z.string().min(1),
       kind: z.literal(component.name),
-      props: component.inputSchema,
+      props: z.union([component.inputSchema, dynamicBindingSchema]),
     });
   });
 
-  const nodeSchema = z.discriminatedUnion("kind", [
-    stackNodeSchema,
-    gridNodeSchema,
-    cardNodeSchema,
-    textNodeSchema,
-    ...componentSchemas,
-  ]);
+  const nodeSchema = z.discriminatedUnion("kind", [...builtInSchemas, ...componentSchemas]);
 
   const inputSchema = z
     .object({
       rootId: z.string().min(1),
+      data: z.record(z.string(), z.unknown()).optional(),
       nodes: z.array(nodeSchema).min(1).max(maxNodes),
     })
     .superRefine((value, ctx) => {
-      const error = validateComposedUITree(value, { maxDepth, maxNodes });
+      const error = validateComposedUITree(
+        value as { rootId: string; nodes: ValidatableTreeNode[] },
+        {
+          maxDepth,
+          maxNodes,
+        },
+      );
 
       if (error !== undefined) {
         ctx.addIssue({
@@ -263,11 +560,20 @@ export function defineComposeUITool<
     options.description ??
     `Compose a multi-widget UI layout from flat ID-referenced nodes (maxDepth=${maxDepth}, maxNodes=${maxNodes}).`;
 
+  if (options.outputSchema === undefined) {
+    return defineUITool({
+      name,
+      description,
+      inputSchema,
+    }) as UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, OutputSchema>;
+  }
+
   return defineUITool({
     name,
     description,
     inputSchema,
-  });
+    outputSchema: options.outputSchema,
+  }) as UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, OutputSchema>;
 }
 
 /** Builds a runtime `Tool` from a `defineComposeUITool` declaration. */
@@ -277,6 +583,54 @@ export function createComposeUITool<
 >(
   definition: UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, undefined>,
   options?: CreateDisplayUIToolOptions<z.ZodType<ComposedUIInput<Components>>>,
-): Tool<ComposedUIInput<Components>, string> {
-  return createUITool(definition, options);
+): Tool<ComposedUIInput<Components>, string>;
+
+export function createComposeUITool<
+  Name extends string,
+  Components extends readonly ComposedUIToolComponent[],
+  OutputSchema extends ZodSchema,
+>(
+  definition: UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, OutputSchema>,
+  options: CreateDataUIToolOptions<z.ZodType<ComposedUIInput<Components>>, OutputSchema>,
+): Tool<ComposedUIInput<Components>, z.output<OutputSchema>>;
+
+export function createComposeUITool<
+  Name extends string,
+  Components extends readonly ComposedUIToolComponent[],
+  OutputSchema extends ZodSchema | undefined = undefined,
+>(
+  definition: UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, OutputSchema>,
+  options?:
+    | CreateDisplayUIToolOptions<z.ZodType<ComposedUIInput<Components>>>
+    | CreateDataUIToolOptions<z.ZodType<ComposedUIInput<Components>>, NonNullable<OutputSchema>>,
+): Tool<
+  ComposedUIInput<Components>,
+  OutputSchema extends ZodSchema ? z.output<OutputSchema> : string
+> {
+  if (definition.outputSchema === undefined) {
+    return createUITool(
+      definition as UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, undefined>,
+      options as CreateDisplayUIToolOptions<z.ZodType<ComposedUIInput<Components>>> | undefined,
+    ) as Tool<
+      ComposedUIInput<Components>,
+      OutputSchema extends ZodSchema ? z.output<OutputSchema> : string
+    >;
+  }
+
+  return createUITool(
+    definition as UIToolDefinition<
+      Name,
+      z.ZodType<ComposedUIInput<Components>>,
+      NonNullable<OutputSchema>
+    >,
+    options as CreateDataUIToolOptions<
+      z.ZodType<ComposedUIInput<Components>>,
+      NonNullable<OutputSchema>
+    >,
+  ) as Tool<
+    ComposedUIInput<Components>,
+    OutputSchema extends ZodSchema ? z.output<OutputSchema> : string
+  >;
 }
+
+export type ComposedFormOutput = Record<string, JsonValue>;

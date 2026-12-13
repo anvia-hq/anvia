@@ -776,8 +776,16 @@ export type CreateComposedUIRendererOptions = {
   error?: ((message: string) => ReactNode) | undefined;
   layouts?: ComposedLayoutOverrides | undefined;
   toolOutputs?: ReadonlyMap<string, JsonValue> | undefined;
-  onAction?: ((action: ComposedUIAction, context: ComposedUIActionContext) => void) | undefined;
-  onSubmitForm?: ((values: Record<string, JsonValue>, data: JsonObject) => void) | undefined;
+  onAction?:
+    | ((
+        action: ComposedUIAction,
+        context: ComposedUIActionContext,
+        part: UIToolMessagePart,
+      ) => void)
+    | undefined;
+  onSubmitForm?:
+    | ((values: Record<string, JsonValue>, data: JsonObject, part: UIToolMessagePart) => void)
+    | undefined;
   /** Enables progressive partial-JSON node rendering during `input-streaming` (default: `true`). */
   progressive?: boolean | undefined;
   /** Isolates rendered trees behind `ToolUIErrorBoundary` (default: `true`). */
@@ -837,8 +845,16 @@ export function createComposedUIRenderer<const Components extends readonly UIToo
         layouts={options.layouts}
         maxDepth={options.maxDepth ?? (streaming ? DEFAULT_MAX_DEPTH : Number.POSITIVE_INFINITY)}
         maxRenderedNodes={options.maxRenderedNodes}
-        onAction={options.onAction}
-        onSubmitForm={options.onSubmitForm}
+        onAction={
+          options.onAction
+            ? (action, context) => options.onAction?.(action, context, part)
+            : undefined
+        }
+        onSubmitForm={
+          options.onSubmitForm
+            ? (values, data) => options.onSubmitForm?.(values, data, part)
+            : undefined
+        }
         streaming={streaming}
         toolOutputs={options.toolOutputs}
         tree={tree}

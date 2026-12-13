@@ -159,6 +159,10 @@ export type {
   UIToolDeclaration,
   UIToolSchema,
   UIToolSchemaOutput,
+  UseComposedUIRendererOptions,
+  UseGenerativeUIComposeConfig,
+  UseGenerativeUIOptions,
+  UseGenerativeUIResult,
   UseToolUIResponseResult,
 } from "./ui/index";
 export {
@@ -183,6 +187,9 @@ export {
   UITable,
   UITabs,
   UIText,
+  useChatUISurfaces,
+  useComposedUIRenderer,
+  useGenerativeUI,
   useToolOutputs,
   useToolUIResponse,
   useUISurfaces,

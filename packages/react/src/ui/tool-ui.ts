@@ -121,16 +121,16 @@ export function formatValidationError(
   };
 }
 
+function IsolatedToolRender({ invoke }: { invoke: () => ReactNode }): ReactNode {
+  return invoke();
+}
+
 /**
  * Builds a `MessagePrimitive.Tool` render function from typed UI tool declarations.
  *
  * Validates `part.input` and `part.output` at runtime before calling the component renderer,
  * and returns `null` for any tool name not in `declarations`.
  */
-function IsolatedToolRender({ invoke }: { invoke: () => ReactNode }): ReactNode {
-  return invoke();
-}
-
 export function createToolUIRenderer<const Declarations extends readonly UIToolDeclaration[]>(
   declarations: Declarations,
   renderers: ToolUIRendererMap<Declarations>,

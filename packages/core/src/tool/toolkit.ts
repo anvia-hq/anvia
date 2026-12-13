@@ -230,6 +230,7 @@ function wrapToolkitTool(
     definition(prompt: string): Promise<ToolDefinition>;
     parseInput?: (args: JsonValue) => unknown;
     parseOutput?: (output: JsonValue) => unknown;
+    formatModelOutput?: NonNullable<AnyTool["formatModelOutput"]>;
     call(args: unknown, context?: ToolCallContext): unknown;
   } = {
     name,
@@ -262,6 +263,11 @@ function wrapToolkitTool(
   if (tool.parseOutput !== undefined) {
     const parseOutput = tool.parseOutput.bind(tool);
     wrapped.parseOutput = (output: JsonValue) => parseOutput(output);
+  }
+
+  if (tool.formatModelOutput !== undefined) {
+    const formatModelOutput = tool.formatModelOutput.bind(tool);
+    wrapped.formatModelOutput = (output: unknown, args: unknown) => formatModelOutput(output, args);
   }
 
   copyPreparedToolOwner(tool, wrapped);

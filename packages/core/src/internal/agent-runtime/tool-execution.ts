@@ -24,7 +24,7 @@ import type {
   ToolCallContext,
   ToolRequiresApproval,
 } from "../../tool";
-import { parseToolArgs } from "../../tool";
+import { normalizeToolResultOutput, parseToolArgs } from "../../tool";
 import type { AgentMiddleware } from "../../agent/middleware";
 import { isQuestionTool } from "../../tool/question-tool";
 import { isSkillTool } from "../../tool/skill-tool-marker";
@@ -612,11 +612,26 @@ export class ToolCallExecutor {
     if (args.toolCall.callId !== undefined) resultPayload.callId = args.toolCall.callId;
 
     args.onResult?.(resultPayload);
+
+    let modelOutput: ToolResultOutput = output;
+
+    if (!args.failed && args.tool?.formatModelOutput !== undefined) {
+      const rawValue = output.type === "json" || output.type === "text" ? output.value : output;
+      let parsedArgs: unknown;
+      try {
+        const jsonArgs = parseToolArgs(args.effectiveArgs);
+        parsedArgs = args.tool.parseInput ? args.tool.parseInput(jsonArgs) : jsonArgs;
+      } catch {
+        parsedArgs = undefined;
+      }
+      modelOutput = normalizeToolResultOutput(args.tool.formatModelOutput(rawValue, parsedArgs));
+    }
+
     let resultPart: ToolResultPart = {
       type: "tool-result",
       toolCallId: args.toolCall.toolCallId,
       toolName: args.toolCall.toolName,
-      output,
+      output: modelOutput,
     };
 
     if (args.toolCall.callId !== undefined) {

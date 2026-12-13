@@ -747,6 +747,8 @@ export class ToolCallExecutor {
             );
           }
 
+          if (onStreamEvent === undefined) return;
+
           const payload: ToolDataEventPayload = {
             type: "data",
             name: event.name,
@@ -757,7 +759,7 @@ export class ToolCallExecutor {
             payload.transient = event.transient;
           }
 
-          onStreamEvent?.(payload);
+          onStreamEvent(payload);
         },
         emitStreamEvent: async (event) => {
           if (settled || this.abortSignal.aborted) return;

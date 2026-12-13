@@ -71,8 +71,11 @@ function invokeAsyncSafely(
         onFinally?.();
       });
   } catch (err: unknown) {
-    onError?.(toError(err));
-    onFinally?.();
+    try {
+      onError?.(toError(err));
+    } finally {
+      onFinally?.();
+    }
   }
 }
 
@@ -126,7 +129,7 @@ function useComposedUIRendererInternal<const Components extends readonly UIToolD
       if (action.type === "send_message" && current.options.autoSendMessage !== false) {
         invokeAsyncSafely(
           () => current.chat.sendMessage({ text: action.prompt }),
-          (err) => current.options.onActionError?.(err),
+          (err) => latestRef.current.options.onActionError?.(err),
         );
       }
 
@@ -177,7 +180,7 @@ function useComposedUIRendererInternal<const Components extends readonly UIToolD
                 interactionId: pending.request.id,
                 response: { type: "tool-response", output: payload },
               }),
-            (err) => current.options.onSubmitError?.(err, part),
+            (err) => latestRef.current.options.onSubmitError?.(err, part),
             () => {
               submittingIdsRef.current.delete(pending.request.id);
             },
@@ -414,7 +417,7 @@ export function useGenerativeUI<
       if (action.type === "send_message" && current.autoSendMessage !== false) {
         invokeAsyncSafely(
           () => current.chat.sendMessage({ text: action.prompt }),
-          (err) => current.onActionError?.(err),
+          (err) => surfaceCallbackRef.current.onActionError?.(err),
         );
       }
 

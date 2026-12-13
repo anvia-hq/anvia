@@ -29,8 +29,28 @@ export type DataBindingContext = {
   toolOutputs?: ReadonlyMap<string, JsonValue> | undefined;
 };
 
-const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+const ARRAY_INDEX_RE = /^(?:0|[1-9]\d*)$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+const MAX_EMAIL_LENGTH = 320;
+const MAX_PATTERN_LENGTH = 256;
+const MAX_PATTERN_INPUT_LENGTH = 4_096;
+const NESTED_QUANTIFIER_RE = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]/;
+const BACKREFERENCE_RE = /\\[1-9]/;
+
+export function hasForbiddenPointerSegment(pointer: string): boolean {
+  return parseJsonPointer(pointer).some((segment) => FORBIDDEN_PATH_SEGMENTS.has(segment));
+}
+
+export function isSafeRegexPattern(pattern: string): boolean {
+  if (pattern.length === 0 || pattern.length > MAX_PATTERN_LENGTH) return false;
+
+  if (BACKREFERENCE_RE.test(pattern)) return false;
+
+  if (NESTED_QUANTIFIER_RE.test(pattern)) return false;
+
+  return true;
+}
 
 export function isDataPathBinding(value: unknown): value is DataPathBinding {
   return (
@@ -57,7 +77,11 @@ export function isToolOutputRefBinding(value: unknown): value is ToolOutputRefBi
 
   if (keys.length === 1) return true;
 
-  return keys.length === 2 && (candidate.path === undefined || typeof candidate.path === "string");
+  return (
+    keys.length === 2 &&
+    Object.hasOwn(value, "path") &&
+    (candidate.path === undefined || typeof candidate.path === "string")
+  );
 }
 
 export function isDynamicBinding(value: unknown): value is DynamicBinding {
@@ -73,6 +97,13 @@ export function parseJsonPointer(pointer: string): string[] {
     .map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
 }
 
+function parseStrictArrayIndex(segment: string): number | undefined {
+  if (!ARRAY_INDEX_RE.test(segment)) return undefined;
+
+  const index = Number(segment);
+  return Number.isSafeInteger(index) ? index : undefined;
+}
+
 export function resolveJsonPointer(root: unknown, pointer: string): unknown {
   if (pointer === "" || pointer === "/") return root;
 
@@ -83,9 +114,9 @@ export function resolveJsonPointer(root: unknown, pointer: string): unknown {
     if (FORBIDDEN_PATH_SEGMENTS.has(segment)) return undefined;
 
     if (Array.isArray(current)) {
-      const index = Number(segment);
+      const index = parseStrictArrayIndex(segment);
 
-      if (!Number.isInteger(index) || index < 0 || index >= current.length) {
+      if (index === undefined || index >= current.length) {
         return undefined;
       }
 
@@ -125,18 +156,28 @@ export function setJsonPointer(root: JsonObject, pointer: string, value: JsonVal
     if (segment === undefined) return value;
 
     const isLast = depth === segments.length - 1;
-    const nextValue = isLast ? value : assignAt(readChild(current, segment), depth + 1);
 
     if (Array.isArray(current)) {
-      const index = Number(segment);
-
-      if (Number.isInteger(index) && index >= 0) {
-        const copy = [...current] as JsonValue[];
-        copy[index] = nextValue;
-        return copy;
+      if (segment === "-") {
+        const nextValue = isLast ? value : assignAt(undefined, depth + 1);
+        return [...(current as JsonValue[]), nextValue];
       }
+
+      const index = parseStrictArrayIndex(segment);
+
+      if (index === undefined || index > current.length) {
+        throw new RangeError(
+          `Invalid array index "${segment}" for array of length ${current.length}.`,
+        );
+      }
+
+      const nextValue = isLast ? value : assignAt(current[index], depth + 1);
+      const copy = [...(current as JsonValue[])];
+      copy[index] = nextValue;
+      return copy;
     }
 
+    const nextValue = isLast ? value : assignAt(readObjectChild(current, segment), depth + 1);
     const base: Record<string, JsonValue> =
       typeof current === "object" && current !== null && !Array.isArray(current)
         ? { ...(current as Record<string, JsonValue>) }
@@ -148,12 +189,7 @@ export function setJsonPointer(root: JsonObject, pointer: string, value: JsonVal
   return assignAt(root, 0) as JsonObject;
 }
 
-function readChild(current: unknown, segment: string): unknown {
-  if (Array.isArray(current)) {
-    const index = Number(segment);
-    return Number.isInteger(index) && index >= 0 ? current[index] : undefined;
-  }
-
+function readObjectChild(current: unknown, segment: string): unknown {
   if (typeof current === "object" && current !== null && Object.hasOwn(current, segment)) {
     return (current as Record<string, unknown>)[segment];
   }
@@ -209,12 +245,35 @@ export function resolveBoundProps(value: unknown, context: DataBindingContext): 
   if (typeof value === "object" && value !== null) {
     const result: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
+      if (FORBIDDEN_PATH_SEGMENTS.has(key)) continue;
+
       result[key] = resolveBoundProps(entry, context);
     }
     return result;
   }
 
   return value;
+}
+
+function isEmptyFieldValue(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === "string" && value.trim().length === 0)
+  );
+}
+
+function parseNumericFieldValue(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+
+  if (typeof value === "string") {
+    const numeric = Number(value.trim());
+    return Number.isFinite(numeric) ? numeric : undefined;
+  }
+
+  return undefined;
 }
 
 export function evaluateFieldChecks(
@@ -226,13 +285,9 @@ export function evaluateFieldChecks(
   for (const check of checks) {
     switch (check.rule) {
       case "required": {
-        const empty =
-          value === undefined ||
-          value === null ||
-          value === false ||
-          (typeof value === "string" && value.trim().length === 0);
-
-        if (empty) return check.message ?? "This field is required.";
+        if (isEmptyFieldValue(value) || value === false) {
+          return check.message ?? "This field is required.";
+        }
 
         break;
       }
@@ -251,28 +306,22 @@ export function evaluateFieldChecks(
         break;
       }
       case "min": {
-        const numeric = typeof value === "number" ? value : Number(value);
+        if (isEmptyFieldValue(value)) break;
 
-        if (
-          value !== "" &&
-          value !== undefined &&
-          Number.isFinite(numeric) &&
-          numeric < check.value
-        ) {
+        const numeric = parseNumericFieldValue(value);
+
+        if (numeric === undefined || numeric < check.value) {
           return check.message ?? `Must be at least ${check.value}.`;
         }
 
         break;
       }
       case "max": {
-        const numeric = typeof value === "number" ? value : Number(value);
+        if (isEmptyFieldValue(value)) break;
 
-        if (
-          value !== "" &&
-          value !== undefined &&
-          Number.isFinite(numeric) &&
-          numeric > check.value
-        ) {
+        const numeric = parseNumericFieldValue(value);
+
+        if (numeric === undefined || numeric > check.value) {
           return check.message ?? `Must be at most ${check.value}.`;
         }
 
@@ -280,6 +329,10 @@ export function evaluateFieldChecks(
       }
       case "pattern": {
         if (typeof value === "string" && value.length > 0) {
+          if (value.length > MAX_PATTERN_INPUT_LENGTH || !isSafeRegexPattern(check.value)) {
+            return check.message ?? "Invalid validation pattern.";
+          }
+
           try {
             const regex = new RegExp(check.value);
 
@@ -294,7 +347,11 @@ export function evaluateFieldChecks(
         break;
       }
       case "email": {
-        if (typeof value === "string" && value.length > 0 && !EMAIL_PATTERN.test(value)) {
+        if (
+          typeof value === "string" &&
+          value.length > 0 &&
+          (value.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(value))
+        ) {
           return check.message ?? "Enter a valid email address.";
         }
 

@@ -1,6 +1,6 @@
 import type { JsonObject, JsonValue } from "../completion/types";
 import type { ComposedUINode } from "./compose-ui";
-import { setJsonPointer } from "./data-binding";
+import { hasForbiddenPointerSegment, setJsonPointer } from "./data-binding";
 
 export const ANVIA_UI_SURFACE_EVENT = "anvia.ui.surface" as const;
 
@@ -48,24 +48,52 @@ export type UISurfaceState = Readonly<{
   catalogId?: string | undefined;
 }>;
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSurfaceNodeRecord(value: unknown): value is UISurfaceNode {
+  return (
+    isPlainObject(value) &&
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    typeof value.kind === "string" &&
+    value.kind.length > 0
+  );
+}
+
 export function isUISurfaceEvent(value: unknown): value is UISurfaceEvent {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isPlainObject(value)) {
     return false;
   }
 
-  const record = value as Record<string, unknown>;
-
-  if (typeof record.surfaceId !== "string" || record.surfaceId.length === 0) {
+  if (typeof value.surfaceId !== "string" || value.surfaceId.length === 0) {
     return false;
   }
 
-  switch (record.op) {
+  switch (value.op) {
     case "create":
-      return typeof record.rootId === "string" && Array.isArray(record.nodes);
+      return (
+        typeof value.rootId === "string" &&
+        value.rootId.length > 0 &&
+        Array.isArray(value.nodes) &&
+        value.nodes.every(isSurfaceNodeRecord) &&
+        (value.data === undefined || isPlainObject(value.data)) &&
+        (value.catalogId === undefined || typeof value.catalogId === "string")
+      );
     case "update_components":
-      return Array.isArray(record.nodes);
+      return (
+        Array.isArray(value.nodes) &&
+        value.nodes.every(isSurfaceNodeRecord) &&
+        (value.rootId === undefined ||
+          (typeof value.rootId === "string" && value.rootId.length > 0))
+      );
     case "update_data":
-      return "value" in record;
+      return (
+        "value" in value &&
+        (value.path === undefined ||
+          (typeof value.path === "string" && !hasForbiddenPointerSegment(value.path)))
+      );
     case "delete":
       return true;
     default:
@@ -86,6 +114,9 @@ export function createUISurfaceDataEvent(event: UISurfaceEvent): {
 /**
  * Pure reducer applying a single surface lifecycle event (`create`, `update_components`,
  * `update_data`, or `delete`) to an immutable map of active UI surfaces.
+ *
+ * For `update_data`, an omitted `path` shallow-merges top-level keys when `value` is an object,
+ * while `path: "/"` replaces the root data model object.
  */
 export function applyUISurfaceEvent(
   surfaces: ReadonlyMap<string, UISurfaceState>,
@@ -99,7 +130,7 @@ export function applyUISurfaceEvent(
         surfaceId: event.surfaceId,
         rootId: event.rootId,
         nodes: [...event.nodes],
-        data: event.data ? { ...event.data } : {},
+        data: isPlainObject(event.data) ? { ...(event.data as JsonObject) } : {},
         catalogId: event.catalogId,
       });
       return next;
@@ -140,18 +171,20 @@ export function applyUISurfaceEvent(
 
       if (existing === undefined) return next;
 
-      let nextData: JsonObject;
+      let nextData: JsonObject = existing.data;
 
-      if (event.path !== undefined && event.path.length > 0 && event.path !== "/") {
-        nextData = setJsonPointer(existing.data, event.path, event.value);
-      } else if (
-        typeof event.value === "object" &&
-        event.value !== null &&
-        !Array.isArray(event.value)
-      ) {
+      if (event.path === "/") {
+        if (isPlainObject(event.value)) {
+          nextData = { ...(event.value as JsonObject) };
+        }
+      } else if (event.path !== undefined && event.path.length > 0) {
+        try {
+          nextData = setJsonPointer(existing.data, event.path, event.value);
+        } catch {
+          return next;
+        }
+      } else if (isPlainObject(event.value)) {
         nextData = { ...existing.data, ...(event.value as JsonObject) };
-      } else {
-        nextData = existing.data;
       }
 
       next.set(event.surfaceId, {

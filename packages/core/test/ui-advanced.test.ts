@@ -142,10 +142,81 @@ describe("formatModelOutput (model-vs-UI payload split)", () => {
     expect(lastToolMessage).toContain("Returned 3 rows; top region APAC.");
     expect(lastToolMessage).not.toContain("31000");
   });
+
+  it("does not run formatModelOutput when a tool approval is rejected", async () => {
+    const guarded = defineUITool({
+      name: "guarded_sql",
+      description: "Guarded query.",
+      inputSchema: z.object({ query: z.string() }),
+      outputSchema: z.object({ rows: z.array(z.string()) }),
+      requiresApproval: true,
+    });
+
+    let formatterCalls = 0;
+    const tool = createUITool(guarded, {
+      handler: () => ({ rows: ["a"] }),
+      formatModelOutput: (output) => {
+        formatterCalls += 1;
+        return `rows=${output.rows.length}`;
+      },
+    });
+
+    let calls = 0;
+    const model: CompletionModel = {
+      provider: "test",
+      modelId: "mock-deny",
+      capabilities: {
+        streaming: false,
+        tools: true,
+        toolChoice: true,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(): Promise<CompletionResponse> {
+        calls += 1;
+
+        if (calls === 1) {
+          return {
+            choice: [
+              {
+                type: "tool-call",
+                toolCallId: "call_deny",
+                toolName: "guarded_sql",
+                input: { query: "DROP TABLE x" },
+              },
+            ],
+            usage: Usage.empty(),
+            rawResponse: {},
+          };
+        }
+
+        return {
+          choice: [{ type: "text", text: "Denied." }],
+          usage: Usage.empty(),
+          rawResponse: {},
+        };
+      },
+    };
+
+    const agent = new Agent({ id: "deny-agent", model, tools: [tool] });
+    const first = await agent.generate({ prompt: "Run query" });
+    expect(first.type).toBe("interaction");
+
+    if (first.type !== "interaction") return;
+
+    const resumed = await agent.generate({
+      continuation: first.continuation,
+      response: { type: "tool-approval", approved: false, reason: "Not permitted" },
+    });
+    expect(resumed.type).toBe("response");
+    expect(formatterCalls).toBe(0);
+  });
 });
 
 describe("data binding and declarative validation", () => {
-  it("resolves and immutably sets RFC 6901 JSON pointers and blocks prototype pollution", () => {
+  it("resolves and immutably sets RFC 6901 JSON pointers, array append '-', and blocks DoS/pollution", () => {
     const data = {
       metrics: { revenue: 125_000, "a/b~c": "escaped" },
       items: [{ name: "Alpha" }, { name: "Beta" }],
@@ -154,15 +225,47 @@ describe("data binding and declarative validation", () => {
     expect(resolveJsonPointer(data, "/metrics/revenue")).toBe(125_000);
     expect(resolveJsonPointer(data, "/metrics/a~1b~0c")).toBe("escaped");
     expect(resolveJsonPointer(data, "/items/1/name")).toBe("Beta");
+    expect(resolveJsonPointer(data, "/items/")).toBeUndefined();
+    expect(resolveJsonPointer(data, "/items/01")).toBeUndefined();
     expect(resolveJsonPointer(data, "/__proto__/polluted")).toBeUndefined();
 
     const updated = setJsonPointer(data, "/metrics/revenue", 150_000);
     expect(updated.metrics).toEqual({ revenue: 150_000, "a/b~c": "escaped" });
     expect(data.metrics.revenue).toBe(125_000);
 
+    const appended = setJsonPointer(data, "/items/-", { name: "Gamma" });
+    expect(appended.items).toEqual([{ name: "Alpha" }, { name: "Beta" }, { name: "Gamma" }]);
+
+    expect(() => setJsonPointer(data, "/items/999999999", { name: "Boom" })).toThrow(RangeError);
     expect(() => setJsonPointer(data, "/__proto__/polluted", true)).toThrow(
       "Forbidden JSON pointer",
     );
+  });
+
+  it("rejects extra keys on tool refs, strips __proto__ keys, and guards min/max/ReDoS checks", () => {
+    const parsedWithProto = JSON.parse('{"__proto__":{"polluted":true},"ok":"yes"}') as Record<
+      string,
+      unknown
+    >;
+    const resolved = resolveBoundProps(parsedWithProto, { data: {} }) as Record<string, unknown>;
+    expect(resolved.ok).toBe("yes");
+    expect(resolved.polluted).toBeUndefined();
+
+    expect(
+      resolveBoundValue(
+        { $refToolCallId: "call_sql", extra: 1 },
+        { toolOutputs: new Map([["call_sql", "x"]]) },
+      ),
+    ).toEqual({ $refToolCallId: "call_sql", extra: 1 });
+
+    expect(evaluateFieldChecks(null, [{ rule: "min", value: 5 }])).toBeUndefined();
+    expect(evaluateFieldChecks("   ", [{ rule: "min", value: 5 }])).toBeUndefined();
+    expect(evaluateFieldChecks("abc", [{ rule: "min", value: 5 }])).toContain("at least 5");
+    expect(evaluateFieldChecks(false, [{ rule: "max", value: 5 }])).toContain("at most 5");
+    expect(evaluateFieldChecks("a@b..c", [{ rule: "email" }])).toContain("valid email");
+    expect(
+      evaluateFieldChecks("aaaaaaaaaaaaaaaaaaaa!", [{ rule: "pattern", value: "(a+)+$" }]),
+    ).toBe("Invalid validation pattern.");
   });
 
   it("resolves $path, @index, scoped item paths, and $refToolCallId bindings", () => {
@@ -487,5 +590,47 @@ describe("mutable UI surfaces, catalog negotiation, and A2UI v1.0 interop", () =
       );
       expect(backToNodes.map((n) => n.kind)).toEqual(["stack", "text", "input", "button"]);
     }
+  });
+
+  it("rejects malformed surface and A2UI wire payloads and round-trips grid/metric/badge/actions", () => {
+    expect(isA2UIMessage({ updateComponents: {} })).toBe(false);
+    expect(isA2UIMessage({ createSurface: { surfaceId: "s1", components: [null] } })).toBe(false);
+    expect(isA2UIMessage({ createSurface: undefined, deleteSurface: { surfaceId: "s1" } })).toBe(
+      true,
+    );
+    expect(
+      a2uiToAnviaSurfaceEvents([
+        { createSurface: undefined, deleteSurface: { surfaceId: "s1" } } as unknown as never,
+      ]),
+    ).toEqual([{ op: "delete", surfaceId: "s1" }]);
+
+    expect(isUISurfaceEvent({ op: "create", surfaceId: "s1", rootId: "r", nodes: [null] })).toBe(
+      false,
+    );
+    expect(
+      isUISurfaceEvent({ op: "update_data", surfaceId: "s1", path: "/__proto__/x", value: 1 }),
+    ).toBe(false);
+
+    const nodes = [
+      { id: "g1", kind: "grid" as const, columns: 3 as const, childIds: ["m1", "b1", "btn1"] },
+      {
+        id: "m1",
+        kind: "metric" as const,
+        label: "ARR",
+        value: { $path: "/arr" },
+        change: "+12%",
+        trend: "up" as const,
+      },
+      { id: "b1", kind: "badge" as const, text: "Healthy", tone: "success" as const },
+      {
+        id: "btn1",
+        kind: "button" as const,
+        label: "Save",
+        variant: "primary" as const,
+        action: { type: "submit_form" as const, formId: "checkout" },
+      },
+    ];
+    const roundTripped = a2uiComponentsToComposedNodes(composedNodesToA2UIComponents(nodes));
+    expect(roundTripped).toEqual(nodes);
   });
 });

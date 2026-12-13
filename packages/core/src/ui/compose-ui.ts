@@ -228,7 +228,8 @@ export type DefineComposeUIToolOptions<
 type ValidatableTreeNode = {
   id: string;
   childIds?: readonly string[] | undefined;
-  tabs?: readonly { childId: string }[] | undefined;
+  defaultTabId?: string | undefined;
+  tabs?: readonly { id?: string | undefined; childId: string }[] | undefined;
   itemTemplateId?: string | undefined;
 };
 
@@ -297,6 +298,23 @@ export function validateComposedUITree(
 
     if (visited.has(nodeId)) {
       return `Composed UI node "${nodeId}" is referenced multiple times.`;
+    }
+
+    if (node.tabs !== undefined) {
+      const tabIds = new Set<string>();
+      for (const tab of node.tabs) {
+        if (tab.id !== undefined) {
+          if (tabIds.has(tab.id)) {
+            return `Duplicate tab id "${tab.id}" in tabs node "${nodeId}".`;
+          }
+
+          tabIds.add(tab.id);
+        }
+      }
+
+      if (node.defaultTabId !== undefined && !tabIds.has(node.defaultTabId)) {
+        return `Tabs node "${nodeId}" defaultTabId "${node.defaultTabId}" does not match any tab.`;
+      }
     }
 
     visiting.add(nodeId);

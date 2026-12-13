@@ -179,6 +179,15 @@ function snapshotMcpTool(tool: McpServer["tools"][number]): McpServer["tools"][n
     };
   }
 
+  if (tool.formatModelOutput !== undefined) {
+    const formatModelOutput = tool.formatModelOutput;
+    snapshot = {
+      ...snapshot,
+      formatModelOutput: (output: unknown, args: unknown) =>
+        formatModelOutput.call(tool, output, args),
+    };
+  }
+
   return Object.freeze(snapshot);
 }
 

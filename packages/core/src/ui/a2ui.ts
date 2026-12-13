@@ -1,11 +1,14 @@
 import type { JsonObject, JsonValue } from "../completion/types";
 import type {
+  ComposedBadgeNode,
   ComposedButtonNode,
   ComposedCardNode,
   ComposedCheckboxNode,
   ComposedDividerNode,
+  ComposedGridNode,
   ComposedInputNode,
   ComposedListNode,
+  ComposedMetricNode,
   ComposedSelectNode,
   ComposedStackNode,
   ComposedTabItem,
@@ -13,8 +16,13 @@ import type {
   ComposedTextNode,
   ComposedUIAction,
 } from "./compose-ui";
-import type { ComposedDynamicValue, ComposedUIFieldCheck } from "./data-binding";
-import { isDataPathBinding } from "./data-binding";
+import {
+  type ComposedDynamicValue,
+  type ComposedUIFieldCheck,
+  FORBIDDEN_PATH_SEGMENTS,
+  hasForbiddenPointerSegment,
+  isDataPathBinding,
+} from "./data-binding";
 import {
   applyUISurfaceEvents,
   type UISurfaceEvent,
@@ -80,25 +88,67 @@ export type A2UIMessage =
   | A2UIUpdateDataModelMessage
   | A2UIDeleteSurfaceMessage;
 
-export function isA2UIMessage(value: unknown): value is A2UIMessage {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-
-  const record = value as Record<string, unknown>;
-  return (
-    isRecord(record.createSurface) ||
-    isRecord(record.updateComponents) ||
-    isRecord(record.updateDataModel) ||
-    isRecord(record.deleteSurface)
-  );
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isA2UIComponentRecord(value: unknown): value is A2UIComponent {
+  return isRecord(value) && isNonEmptyString(value.id) && isNonEmptyString(value.component);
+}
+
+export function isA2UIMessage(value: unknown): value is A2UIMessage {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  if (isRecord(value.createSurface)) {
+    const msg = value.createSurface;
+    return (
+      isNonEmptyString(msg.surfaceId) &&
+      (msg.catalogId === undefined || typeof msg.catalogId === "string") &&
+      (msg.rootId === undefined || isNonEmptyString(msg.rootId)) &&
+      (msg.components === undefined ||
+        (Array.isArray(msg.components) && msg.components.every(isA2UIComponentRecord))) &&
+      (msg.dataModel === undefined || isRecord(msg.dataModel))
+    );
+  }
+
+  if (isRecord(value.updateComponents)) {
+    const msg = value.updateComponents;
+    return (
+      isNonEmptyString(msg.surfaceId) &&
+      (msg.rootId === undefined || isNonEmptyString(msg.rootId)) &&
+      Array.isArray(msg.components) &&
+      msg.components.every(isA2UIComponentRecord)
+    );
+  }
+
+  if (isRecord(value.updateDataModel)) {
+    const msg = value.updateDataModel;
+    return (
+      isNonEmptyString(msg.surfaceId) &&
+      "value" in msg &&
+      (msg.path === undefined ||
+        (typeof msg.path === "string" && !hasForbiddenPointerSegment(msg.path)))
+    );
+  }
+
+  if (isRecord(value.deleteSurface)) {
+    return isNonEmptyString(value.deleteSurface.surfaceId);
+  }
+
+  return false;
+}
+
 function fromA2UIValue<T>(value: unknown): ComposedDynamicValue<T> {
+  if (Array.isArray(value)) {
+    return value.map((entry) => fromA2UIValue(entry)) as unknown as ComposedDynamicValue<T>;
+  }
+
   if (isRecord(value)) {
     if (typeof value["@path"] === "string") {
       return { $path: value["@path"] };
@@ -111,6 +161,14 @@ function fromA2UIValue<T>(value: unknown): ComposedDynamicValue<T> {
     if (value["@call"] === "@index") {
       return { $path: "@index" };
     }
+
+    const cloned: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (FORBIDDEN_PATH_SEGMENTS.has(key)) continue;
+
+      cloned[key] = fromA2UIValue(entry);
+    }
+    return cloned as ComposedDynamicValue<T>;
   }
 
   return value as T;
@@ -123,6 +181,20 @@ function toA2UIValue(value: unknown): unknown {
     }
 
     return { "@path": value.$path };
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((entry) => toA2UIValue(entry));
+  }
+
+  if (isRecord(value)) {
+    const cloned: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (FORBIDDEN_PATH_SEGMENTS.has(key)) continue;
+
+      cloned[key] = toA2UIValue(entry);
+    }
+    return cloned;
   }
 
   return value;
@@ -236,10 +308,18 @@ function fromA2UIAction(action: unknown): ComposedUIAction {
   if (isRecord(action)) {
     if (isRecord(action.event) && typeof action.event.name === "string") {
       if (action.event.name === "submit") {
-        return { type: "submit_form" };
+        const formId =
+          isRecord(action.event.context) && typeof action.event.context.formId === "string"
+            ? action.event.context.formId
+            : undefined;
+        return formId !== undefined ? { type: "submit_form", formId } : { type: "submit_form" };
       }
 
-      if (isRecord(action.event.context) && typeof action.event.context.prompt === "string") {
+      if (
+        action.event.name === "send_message" &&
+        isRecord(action.event.context) &&
+        typeof action.event.context.prompt === "string"
+      ) {
         return { type: "send_message", prompt: action.event.context.prompt };
       }
 
@@ -357,6 +437,38 @@ function readInputType(variant: unknown): "text" | "email" | "number" | "textare
   return "text";
 }
 
+function readGridColumns(value: unknown): 1 | 2 | 3 | 4 | undefined {
+  if (value === 1 || value === 2 || value === 3 || value === 4) {
+    return value;
+  }
+
+  return undefined;
+}
+
+function readTrend(value: unknown): "up" | "down" | "neutral" | undefined {
+  if (value === "up" || value === "down" || value === "neutral") {
+    return value;
+  }
+
+  return undefined;
+}
+
+function readBadgeTone(
+  value: unknown,
+): "neutral" | "info" | "success" | "warning" | "danger" | undefined {
+  if (
+    value === "neutral" ||
+    value === "info" ||
+    value === "success" ||
+    value === "warning" ||
+    value === "danger"
+  ) {
+    return value;
+  }
+
+  return undefined;
+}
+
 function readA2UITabs(component: A2UIComponent): ComposedTabItem[] {
   let rawTabs: unknown[] = [];
 
@@ -432,6 +544,8 @@ function readChoiceOptions(rawOptions: unknown): { label: string; value: string 
 export function a2uiComponentsToComposedNodes(
   components: readonly A2UIComponent[],
 ): UISurfaceNode[] {
+  if (!Array.isArray(components)) return [];
+
   return components.map((component): UISurfaceNode => {
     switch (component.component) {
       case "Column": {
@@ -448,6 +562,15 @@ export function a2uiComponentsToComposedNodes(
           id: component.id,
           kind: "stack",
           direction: "horizontal",
+          childIds: readChildrenArray(component),
+        };
+        return node;
+      }
+      case "Grid": {
+        const node: ComposedGridNode = {
+          id: component.id,
+          kind: "grid",
+          columns: readGridColumns(component.columns),
           childIds: readChildrenArray(component),
         };
         return node;
@@ -471,6 +594,27 @@ export function a2uiComponentsToComposedNodes(
           kind: "text",
           text: fromA2UIValue<string>(component.text ?? ""),
           variant: readTextVariant(component.variant ?? component.usageHint),
+        };
+        return node;
+      }
+      case "Metric": {
+        const node: ComposedMetricNode = {
+          id: component.id,
+          kind: "metric",
+          label: fromA2UIValue<string>(component.label ?? ""),
+          value: fromA2UIValue<string | number>(component.value ?? ""),
+          change:
+            component.change !== undefined ? fromA2UIValue<string>(component.change) : undefined,
+          trend: readTrend(component.trend),
+        };
+        return node;
+      }
+      case "Badge": {
+        const node: ComposedBadgeNode = {
+          id: component.id,
+          kind: "badge",
+          text: fromA2UIValue<string>(component.text ?? ""),
+          tone: readBadgeTone(component.tone),
         };
         return node;
       }
@@ -576,6 +720,8 @@ export function a2uiComponentsToComposedNodes(
         const { id, component: kind, ...rest } = component;
         const props: Record<string, unknown> = {};
         for (const [key, entry] of Object.entries(rest)) {
+          if (FORBIDDEN_PATH_SEGMENTS.has(key)) continue;
+
           props[key] = fromA2UIValue(entry);
         }
         return { id, kind, props };
@@ -606,6 +752,8 @@ function toA2UIInputVariant(
 
 /** Converts Anvia composed UI nodes into A2UI v1.0 component definitions. */
 export function composedNodesToA2UIComponents(nodes: readonly UISurfaceNode[]): A2UIComponent[] {
+  if (!Array.isArray(nodes)) return [];
+
   return nodes.map((node): A2UIComponent => {
     switch (node.kind) {
       case "stack": {
@@ -613,15 +761,27 @@ export function composedNodesToA2UIComponents(nodes: readonly UISurfaceNode[]): 
         return {
           id: stack.id,
           component: stack.direction === "horizontal" ? "Row" : "Column",
-          children: [...stack.childIds],
+          children: Array.isArray(stack.childIds) ? [...stack.childIds] : [],
         };
+      }
+      case "grid": {
+        const grid = node as ComposedGridNode;
+        const result: A2UIComponent = {
+          id: grid.id,
+          component: "Grid",
+          children: Array.isArray(grid.childIds) ? [...grid.childIds] : [],
+        };
+
+        if (grid.columns !== undefined) result.columns = grid.columns;
+
+        return result;
       }
       case "card": {
         const card = node as ComposedCardNode;
         const result: A2UIComponent = {
           id: card.id,
           component: "Card",
-          children: [...card.childIds],
+          children: Array.isArray(card.childIds) ? [...card.childIds] : [],
         };
 
         if (card.title !== undefined) result.title = toA2UIValue(card.title);
@@ -644,6 +804,33 @@ export function composedNodesToA2UIComponents(nodes: readonly UISurfaceNode[]): 
 
         return result;
       }
+      case "metric": {
+        const metric = node as ComposedMetricNode;
+        const result: A2UIComponent = {
+          id: metric.id,
+          component: "Metric",
+          label: toA2UIValue(metric.label),
+          value: toA2UIValue(metric.value),
+        };
+
+        if (metric.change !== undefined) result.change = toA2UIValue(metric.change);
+
+        if (metric.trend !== undefined) result.trend = metric.trend;
+
+        return result;
+      }
+      case "badge": {
+        const badge = node as ComposedBadgeNode;
+        const result: A2UIComponent = {
+          id: badge.id,
+          component: "Badge",
+          text: toA2UIValue(badge.text),
+        };
+
+        if (badge.tone !== undefined) result.tone = badge.tone;
+
+        return result;
+      }
       case "divider": {
         const divider = node as ComposedDividerNode;
         const result: A2UIComponent = {
@@ -660,7 +847,9 @@ export function composedNodesToA2UIComponents(nodes: readonly UISurfaceNode[]): 
         return {
           id: tabs.id,
           component: "Tabs",
-          tabs: tabs.tabs.map((tab) => ({ id: tab.id, title: tab.label, child: tab.childId })),
+          tabs: Array.isArray(tabs.tabs)
+            ? tabs.tabs.map((tab) => ({ id: tab.id, title: tab.label, child: tab.childId }))
+            : [],
         };
       }
       case "list": {
@@ -695,6 +884,8 @@ export function composedNodesToA2UIComponents(nodes: readonly UISurfaceNode[]): 
 
         if (input.label !== undefined) result.label = input.label;
 
+        if (input.placeholder !== undefined) result.placeholder = input.placeholder;
+
         if (input.inputType !== undefined) {
           const variant = toA2UIInputVariant(input.inputType);
 
@@ -718,7 +909,9 @@ export function composedNodesToA2UIComponents(nodes: readonly UISurfaceNode[]): 
           id: select.id,
           component: "ChoicePicker",
           name: select.name,
-          options: select.options.map((opt) => ({ label: opt.label, value: opt.value })),
+          options: Array.isArray(select.options)
+            ? select.options.map((opt) => ({ label: opt.label, value: opt.value }))
+            : [],
         };
 
         if (select.label !== undefined) result.label = select.label;
@@ -755,15 +948,22 @@ export function composedNodesToA2UIComponents(nodes: readonly UISurfaceNode[]): 
       }
       default: {
         const record = node as { id: string; kind: string; props?: unknown; [k: string]: unknown };
-        const props = isRecord(record.props) ? record.props : {};
         const converted: Record<string, unknown> = {};
-        for (const [key, entry] of Object.entries(props)) {
-          converted[key] = toA2UIValue(entry);
+
+        if (isDataPathBinding(record.props)) {
+          converted.props = toA2UIValue(record.props);
+        } else if (isRecord(record.props)) {
+          for (const [key, entry] of Object.entries(record.props)) {
+            if (FORBIDDEN_PATH_SEGMENTS.has(key) || key === "id" || key === "component") continue;
+
+            converted[key] = toA2UIValue(entry);
+          }
         }
+
         return {
+          ...converted,
           id: record.id,
           component: record.kind,
-          ...converted,
         };
       }
     }
@@ -775,46 +975,61 @@ export function a2uiToAnviaSurfaceEvents(messages: readonly A2UIMessage[]): UISu
   const events: UISurfaceEvent[] = [];
 
   for (const message of messages) {
-    if ("createSurface" in message) {
-      const { surfaceId, catalogId, rootId, components, dataModel } = message.createSurface;
-      const nodes = components ? a2uiComponentsToComposedNodes(components) : [];
+    if (!isRecord(message)) continue;
+
+    const record = message as Record<string, unknown>;
+
+    if (isRecord(record.createSurface) && isNonEmptyString(record.createSurface.surfaceId)) {
+      const { surfaceId, catalogId, rootId, components, dataModel } =
+        record.createSurface as A2UICreateSurfaceMessage["createSurface"];
+      const nodes = Array.isArray(components) ? a2uiComponentsToComposedNodes(components) : [];
       events.push({
         op: "create",
         surfaceId,
         rootId: rootId ?? nodes[0]?.id ?? "root",
         nodes,
-        data: dataModel,
-        catalogId,
+        data: isRecord(dataModel) ? dataModel : undefined,
+        catalogId: typeof catalogId === "string" ? catalogId : undefined,
       });
       continue;
     }
 
-    if ("updateComponents" in message) {
-      const { surfaceId, rootId, components } = message.updateComponents;
+    if (
+      isRecord(record.updateComponents) &&
+      isNonEmptyString(record.updateComponents.surfaceId) &&
+      Array.isArray(record.updateComponents.components)
+    ) {
+      const { surfaceId, rootId, components } =
+        record.updateComponents as A2UIUpdateComponentsMessage["updateComponents"];
       events.push({
         op: "update_components",
         surfaceId,
-        rootId,
+        rootId: typeof rootId === "string" ? rootId : undefined,
         nodes: a2uiComponentsToComposedNodes(components),
       });
       continue;
     }
 
-    if ("updateDataModel" in message) {
-      const { surfaceId, path, value } = message.updateDataModel;
+    if (
+      isRecord(record.updateDataModel) &&
+      isNonEmptyString(record.updateDataModel.surfaceId) &&
+      "value" in record.updateDataModel
+    ) {
+      const { surfaceId, path, value } =
+        record.updateDataModel as A2UIUpdateDataModelMessage["updateDataModel"];
       events.push({
         op: "update_data",
         surfaceId,
-        path,
+        path: typeof path === "string" ? path : undefined,
         value,
       });
       continue;
     }
 
-    if ("deleteSurface" in message) {
+    if (isRecord(record.deleteSurface) && isNonEmptyString(record.deleteSurface.surfaceId)) {
       events.push({
         op: "delete",
-        surfaceId: message.deleteSurface.surfaceId,
+        surfaceId: record.deleteSurface.surfaceId,
       });
     }
   }

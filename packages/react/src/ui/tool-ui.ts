@@ -127,13 +127,21 @@ export function formatValidationError(
  * Validates `part.input` and `part.output` at runtime before calling the component renderer,
  * and returns `null` for any tool name not in `declarations`.
  */
+function IsolatedToolRender({ invoke }: { invoke: () => ReactNode }): ReactNode {
+  return invoke();
+}
+
 export function createToolUIRenderer<const Declarations extends readonly UIToolDeclaration[]>(
   declarations: Declarations,
   renderers: ToolUIRendererMap<Declarations>,
   options?: CreateToolUIRendererOptions,
 ): ToolUIRenderFn {
   const registry = new Map<string, ToolRegistryEntry>();
-  const useBoundary = options?.errorBoundary === true || options?.errorFallback !== undefined;
+  const useBoundary =
+    options?.errorBoundary !== false &&
+    (options?.errorBoundary === true ||
+      options?.errorFallback !== undefined ||
+      options?.onWidgetError !== undefined);
 
   for (const declaration of declarations) {
     if (registry.has(declaration.name)) {
@@ -154,20 +162,47 @@ export function createToolUIRenderer<const Declarations extends readonly UIToolD
     });
   }
 
-  const wrap = (node: ReactNode, part: UIToolMessagePart): ReactNode => {
-    if (!useBoundary || node === null || node === undefined) {
-      return node;
+  const invokeAndWrap = (
+    render: (state: ToolUIState<unknown, unknown>) => ReactNode,
+    state: ToolUIState<unknown, unknown>,
+    part: UIToolMessagePart,
+  ): ReactNode => {
+    if (!useBoundary) {
+      return render(state);
     }
 
-    return createElement(
-      ToolUIErrorBoundary,
-      {
-        fallback: options?.errorFallback,
-        onError: options?.onWidgetError,
-        resetKey: `${part.toolCallId}:${part.state}`,
-      },
-      node,
-    );
+    const resetKey =
+      part.state === "input-streaming"
+        ? `${part.toolCallId}:${part.state}:${part.input.length}`
+        : `${part.toolCallId}:${part.state}`;
+
+    try {
+      const node = render(state);
+
+      if (node === null || node === undefined) {
+        return node;
+      }
+
+      return createElement(
+        ToolUIErrorBoundary,
+        {
+          fallback: options?.errorFallback,
+          onError: options?.onWidgetError,
+          resetKey,
+        },
+        node,
+      );
+    } catch {
+      return createElement(
+        ToolUIErrorBoundary,
+        {
+          fallback: options?.errorFallback,
+          onError: options?.onWidgetError,
+          resetKey,
+        },
+        createElement(IsolatedToolRender, { invoke: () => render(state) }),
+      );
+    }
   };
 
   return (part: UIToolMessagePart): ReactNode => {
@@ -180,12 +215,13 @@ export function createToolUIRenderer<const Declarations extends readonly UIToolD
     const { declaration, render } = entry;
 
     if (part.state === "input-streaming") {
-      return wrap(
-        render({
+      return invokeAndWrap(
+        render,
+        {
           status: "streaming",
           input: part.input,
           part,
-        }),
+        },
         part,
       );
     }
@@ -193,38 +229,41 @@ export function createToolUIRenderer<const Declarations extends readonly UIToolD
     const parsedInput = declaration.inputSchema.safeParse(part.input);
 
     if (part.state === "error") {
-      return wrap(
-        render({
+      return invokeAndWrap(
+        render,
+        {
           status: "error",
           input: parsedInput.success ? parsedInput.data : undefined,
           rawInput: part.input,
           error: part.error,
           part,
-        }),
+        },
         part,
       );
     }
 
     if (!parsedInput.success) {
-      return wrap(
-        render({
+      return invokeAndWrap(
+        render,
+        {
           status: "invalid",
           phase: "input",
           rawInput: part.input,
           error: formatValidationError(parsedInput.error, "input", part.toolName),
           part,
-        }),
+        },
         part,
       );
     }
 
     if (part.state === "input-available") {
-      return wrap(
-        render({
+      return invokeAndWrap(
+        render,
+        {
           status: "ready",
           input: parsedInput.data,
           part,
-        }),
+        },
         part,
       );
     }
@@ -233,37 +272,40 @@ export function createToolUIRenderer<const Declarations extends readonly UIToolD
       const parsedOutput = declaration.outputSchema.safeParse(part.output);
 
       if (!parsedOutput.success) {
-        return wrap(
-          render({
+        return invokeAndWrap(
+          render,
+          {
             status: "invalid",
             phase: "output",
             input: parsedInput.data,
             rawOutput: part.output,
             error: formatValidationError(parsedOutput.error, "output", part.toolName),
             part,
-          }),
+          },
           part,
         );
       }
 
-      return wrap(
-        render({
+      return invokeAndWrap(
+        render,
+        {
           status: "complete",
           input: parsedInput.data,
           output: parsedOutput.data,
           part,
-        }),
+        },
         part,
       );
     }
 
-    return wrap(
-      render({
+    return invokeAndWrap(
+      render,
+      {
         status: "complete",
         input: parsedInput.data,
         output: part.output,
         part,
-      }),
+      },
       part,
     );
   };

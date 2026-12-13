@@ -21,7 +21,10 @@ const HumanInputStatus = forwardRef<HTMLDivElement, HumanInputStatusProps>(
   function HumanInputStatus({ children, ...props }, ref) {
     const humanInput = useHumanInput();
     const renderedChildren = typeof children === "function" ? children(humanInput) : children;
-    const pendingCount = humanInput.approvals.pending.length + humanInput.questions.pending.length;
+    const pendingCount =
+      humanInput.approvals.pending.length +
+      humanInput.questions.pending.length +
+      humanInput.responses.pending.length;
 
     return renderPrimitive(
       "div",

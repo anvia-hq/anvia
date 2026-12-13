@@ -315,6 +315,30 @@ export function withToolSummary<T extends AnyTool | Toolkit>(
         parseOutput(output);
     }
 
+    if (tool.formatModelOutput !== undefined) {
+      const formatModelOutput = tool.formatModelOutput.bind(tool);
+      (
+        wrapped as { formatModelOutput?: NonNullable<AnyTool["formatModelOutput"]> }
+      ).formatModelOutput = (output, rawArgs) => {
+        const meta =
+          typeof rawArgs === "object" && rawArgs !== null ? preparedMeta.get(rawArgs) : undefined;
+        let cleanArgs = rawArgs;
+
+        if (meta !== undefined && !meta.passThrough) {
+          cleanArgs = meta.parsedInner;
+        } else if (
+          schemaState !== undefined &&
+          !schemaState.alreadyPresent &&
+          schemaState.injected &&
+          isPlainObject(rawArgs)
+        ) {
+          cleanArgs = stripField(rawArgs, field);
+        }
+
+        return formatModelOutput(output, cleanArgs);
+      };
+    }
+
     const sourceRecord = tool as unknown as Record<PropertyKey, unknown>;
 
     if (sourceRecord[QUESTION_TOOL_SYMBOL] === true) {

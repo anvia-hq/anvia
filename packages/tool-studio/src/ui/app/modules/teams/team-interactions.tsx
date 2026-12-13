@@ -123,6 +123,9 @@ export function TeamInteractionCard(props: {
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
+
+            if (disabled) return;
+
             let parsed: unknown;
             try {
               parsed = JSON.parse(responseJson);

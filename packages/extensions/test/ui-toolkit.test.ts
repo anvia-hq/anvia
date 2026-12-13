@@ -1,5 +1,8 @@
-import { DEFAULT_UI_TOOL_ACKNOWLEDGEMENT } from "@anvia/core/ui";
+import { createUITool, DEFAULT_UI_TOOL_ACKNOWLEDGEMENT, defineUITool } from "@anvia/core/ui";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { withToolCache } from "../src/tools/cache";
+import { withToolSummary } from "../src/tools/summary";
 import { ui } from "../src/tools/ui/index";
 
 describe("ui toolkit (@anvia/extensions/tools/ui)", () => {
@@ -58,5 +61,45 @@ describe("ui toolkit (@anvia/extensions/tools/ui)", () => {
       nodes: [{ id: "n1", kind: "text", text: "Summary" }],
     });
     expect(result).toBe(DEFAULT_UI_TOOL_ACKNOWLEDGEMENT);
+
+    const composeOnly = ui({ include: ["compose_ui"] });
+    expect(composeOnly.tools.map((tool) => tool.name)).toEqual(["compose_ui"]);
+  });
+
+  it("preserves formatModelOutput across withToolCache and withToolSummary wrappers", async () => {
+    const queryDef = defineUITool({
+      name: "run_query",
+      description: "Run query.",
+      inputSchema: z.object({ sql: z.string() }),
+      outputSchema: z.object({ rows: z.array(z.string()) }),
+    });
+    const baseTool = createUITool(queryDef, {
+      handler: () => ({ rows: ["a", "b"] }),
+      formatModelOutput: (output, args) => `${args.sql}: ${output.rows.length} rows`,
+    });
+
+    const cached = withToolCache(baseTool, { ttlMs: 1_000 });
+    expect(cached.formatModelOutput?.({ rows: ["a", "b"] }, { sql: "SELECT 1" })).toBe(
+      "SELECT 1: 2 rows",
+    );
+
+    const receivedKeys: string[] = [];
+    const spyingTool = createUITool(queryDef, {
+      handler: () => ({ rows: ["a", "b"] }),
+      formatModelOutput: (output, args) => {
+        receivedKeys.push(...Object.keys(args));
+        return `${args.sql}: ${output.rows.length} rows`;
+      },
+    });
+    const summarizedSpy = withToolSummary(spyingTool);
+    await summarizedSpy.definition("");
+    const parsedArgs = summarizedSpy.parseInput?.({ sql: "SELECT 1", summary: "Count rows" });
+    expect(
+      summarizedSpy.formatModelOutput?.(
+        { rows: ["a", "b"] },
+        parsedArgs as unknown as { sql: string },
+      ),
+    ).toBe("SELECT 1: 2 rows");
+    expect(receivedKeys).toEqual(["sql"]);
   });
 });

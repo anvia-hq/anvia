@@ -8,14 +8,41 @@ import {
   type ComposedUIFieldCheck,
   type DataBindingContext,
   evaluateFieldChecks,
-  isDynamicBinding,
   parsePartialComposedUITree,
   resolveBoundProps,
   resolveBoundValue,
   resolveJsonPointer,
   setJsonPointer,
 } from "@anvia/core/ui";
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ComposedGap,
+  type ComposedLayoutOverrides,
+  UIBadge,
+  type UIBadgeProps,
+  UIButton,
+  type UIButtonProps,
+  UICard,
+  type UICardProps,
+  UICheckbox,
+  type UICheckboxProps,
+  UIDivider,
+  type UIDividerProps,
+  UIGrid,
+  type UIGridProps,
+  UIInput,
+  type UIInputProps,
+  UIMetric,
+  type UIMetricProps,
+  UISelect,
+  type UISelectProps,
+  UIStack,
+  type UIStackProps,
+  UITabs,
+  type UITabsProps,
+  UIText,
+  type UITextProps,
+} from "./composed-primitives";
 import { ToolUIErrorBoundary } from "./error-boundary";
 import {
   formatValidationError,
@@ -25,518 +52,35 @@ import {
   type UIToolSchemaOutput,
 } from "./tool-ui";
 
-export type ComposedGap = "sm" | "md" | "lg";
-
-const GAP_VALUES: Record<ComposedGap, string> = {
-  sm: "0.5rem",
-  md: "0.75rem",
-  lg: "1.25rem",
+export type {
+  ComposedGap,
+  ComposedLayoutOverrides,
+  UIBadgeProps,
+  UIButtonProps,
+  UICardProps,
+  UICheckboxProps,
+  UIDividerProps,
+  UIGridProps,
+  UIInputProps,
+  UIMetricProps,
+  UISelectProps,
+  UIStackProps,
+  UITabsProps,
+  UITextProps,
 };
-
-export type UIStackProps = {
-  direction?: "vertical" | "horizontal" | undefined;
-  gap?: ComposedGap | undefined;
-  children?: ReactNode;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UIStack({
-  direction = "vertical",
-  gap = "md",
-  children,
-  className,
-  style,
-}: UIStackProps) {
-  return (
-    <div
-      className={className}
-      data-direction={direction}
-      data-ui-component="stack"
-      style={{
-        display: "flex",
-        flexDirection: direction === "horizontal" ? "row" : "column",
-        gap: GAP_VALUES[gap],
-        ...style,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-export type UIGridProps = {
-  columns?: 1 | 2 | 3 | 4 | undefined;
-  gap?: ComposedGap | undefined;
-  children?: ReactNode;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UIGrid({ columns = 2, gap = "md", children, className, style }: UIGridProps) {
-  return (
-    <div
-      className={className}
-      data-columns={columns}
-      data-ui-component="grid"
-      style={{
-        display: "grid",
-        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-        gap: GAP_VALUES[gap],
-        ...style,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-export type UICardProps = {
-  title?: string | undefined;
-  subtitle?: string | undefined;
-  children?: ReactNode;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UICard({ title, subtitle, children, className, style }: UICardProps) {
-  return (
-    <section
-      className={className}
-      data-ui-component="card"
-      style={{
-        border: "1px solid currentColor",
-        borderColor: "color-mix(in srgb, currentColor 15%, transparent)",
-        borderRadius: "0.5rem",
-        padding: "0.75rem",
-        ...style,
-      }}
-    >
-      {title !== undefined || subtitle !== undefined ? (
-        <header data-ui-slot="card-header" style={{ marginBottom: "0.5rem" }}>
-          {title !== undefined ? (
-            <h3 data-ui-slot="card-title" style={{ fontWeight: 600, margin: 0 }}>
-              {title}
-            </h3>
-          ) : null}
-          {subtitle !== undefined ? (
-            <p data-ui-slot="card-subtitle" style={{ opacity: 0.7, margin: 0 }}>
-              {subtitle}
-            </p>
-          ) : null}
-        </header>
-      ) : null}
-      <div data-ui-slot="card-body">{children}</div>
-    </section>
-  );
-}
-
-export type UITextProps = {
-  text: string;
-  variant?: "body" | "heading" | "muted" | undefined;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UIText({ text, variant = "body", className, style }: UITextProps) {
-  if (variant === "heading") {
-    return (
-      <h2
-        className={className}
-        data-ui-component="text"
-        data-variant={variant}
-        style={{ fontWeight: 600, fontSize: "1.125rem", margin: 0, ...style }}
-      >
-        {text}
-      </h2>
-    );
-  }
-
-  return (
-    <p
-      className={className}
-      data-ui-component="text"
-      data-variant={variant}
-      style={{
-        margin: 0,
-        opacity: variant === "muted" ? 0.7 : undefined,
-        ...style,
-      }}
-    >
-      {text}
-    </p>
-  );
-}
-
-export type UIMetricProps = {
-  label: string;
-  value: string | number;
-  change?: string | undefined;
-  trend?: "up" | "down" | "neutral" | undefined;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UIMetric({
-  label,
-  value,
-  change,
-  trend = "neutral",
-  className,
-  style,
-}: UIMetricProps) {
-  return (
-    <div
-      className={className}
-      data-trend={trend}
-      data-ui-component="metric"
-      style={{ display: "grid", gap: "0.25rem", ...style }}
-    >
-      <span data-ui-slot="metric-label" style={{ opacity: 0.7, fontSize: "0.75rem" }}>
-        {label}
-      </span>
-      <strong data-ui-slot="metric-value" style={{ fontSize: "1.25rem", fontWeight: 600 }}>
-        {value}
-      </strong>
-      {change !== undefined ? (
-        <span data-ui-slot="metric-change" style={{ fontSize: "0.75rem", opacity: 0.85 }}>
-          {change}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-export type UIBadgeProps = {
-  text: string;
-  tone?: "neutral" | "info" | "success" | "warning" | "danger" | undefined;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UIBadge({ text, tone = "neutral", className, style }: UIBadgeProps) {
-  return (
-    <span
-      className={className}
-      data-tone={tone}
-      data-ui-component="badge"
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        padding: "0.125rem 0.5rem",
-        borderRadius: "9999px",
-        border: "1px solid color-mix(in srgb, currentColor 20%, transparent)",
-        fontSize: "0.75rem",
-        fontWeight: 500,
-        ...style,
-      }}
-    >
-      {text}
-    </span>
-  );
-}
-
-export type UIDividerProps = {
-  label?: string | undefined;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UIDivider({ label, className, style }: UIDividerProps) {
-  if (label !== undefined) {
-    return (
-      <div
-        className={className}
-        data-ui-component="divider"
-        role="separator"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.5rem",
-          fontSize: "0.75rem",
-          opacity: 0.7,
-          ...style,
-        }}
-      >
-        <span>{label}</span>
-      </div>
-    );
-  }
-
-  return (
-    <hr
-      className={className}
-      data-ui-component="divider"
-      style={{
-        border: 0,
-        borderTop: "1px solid color-mix(in srgb, currentColor 15%, transparent)",
-        margin: "0.25rem 0",
-        ...style,
-      }}
-    />
-  );
-}
-
-export type UITabsProps = {
-  tabs: readonly { id: string; label: string; content: ReactNode }[];
-  defaultTabId?: string | undefined;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UITabs({ tabs, defaultTabId, className, style }: UITabsProps) {
-  const initialId = tabs.find((tab) => tab.id === defaultTabId)?.id ?? tabs[0]?.id ?? "";
-  const [activeId, setActiveId] = useState(initialId);
-  const activeTab = tabs.find((tab) => tab.id === activeId) ?? tabs[0];
-
-  return (
-    <div
-      className={className}
-      data-ui-component="tabs"
-      style={{ display: "grid", gap: "0.5rem", ...style }}
-    >
-      <div data-ui-slot="tabs-list" role="tablist" style={{ display: "flex", gap: "0.375rem" }}>
-        {tabs.map((tab) => {
-          const selected = tab.id === activeTab?.id;
-          return (
-            <button
-              aria-selected={selected}
-              data-state={selected ? "active" : "inactive"}
-              key={tab.id}
-              role="tab"
-              style={{
-                padding: "0.25rem 0.625rem",
-                borderRadius: "0.375rem",
-                border: "1px solid color-mix(in srgb, currentColor 20%, transparent)",
-                background: selected
-                  ? "color-mix(in srgb, currentColor 10%, transparent)"
-                  : "transparent",
-                cursor: "pointer",
-              }}
-              type="button"
-              onClick={() => setActiveId(tab.id)}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-      <div data-ui-slot="tabs-panel" role="tabpanel">
-        {activeTab?.content ?? null}
-      </div>
-    </div>
-  );
-}
-
-export type UIButtonProps = {
-  label: string;
-  variant?: "primary" | "secondary" | "ghost" | "danger" | undefined;
-  onClick: () => void;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UIButton({
-  label,
-  variant = "secondary",
-  onClick,
-  className,
-  style,
-}: UIButtonProps) {
-  return (
-    <button
-      className={className}
-      data-ui-component="button"
-      data-variant={variant}
-      style={{
-        padding: "0.375rem 0.75rem",
-        borderRadius: "0.375rem",
-        border: "1px solid color-mix(in srgb, currentColor 25%, transparent)",
-        cursor: "pointer",
-        fontWeight: variant === "primary" ? 600 : 500,
-        ...style,
-      }}
-      type="button"
-      onClick={onClick}
-    >
-      {label}
-    </button>
-  );
-}
-
-export type UIInputProps = {
-  name: string;
-  label?: string | undefined;
-  inputType?: "text" | "email" | "number" | "textarea" | undefined;
-  placeholder?: string | undefined;
-  value: string;
-  error?: string | undefined;
-  onChange: (value: string) => void;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UIInput({
-  name,
-  label,
-  inputType = "text",
-  placeholder,
-  value,
-  error,
-  onChange,
-  className,
-  style,
-}: UIInputProps) {
-  const inputId = `anvia-ui-input-${name}`;
-  return (
-    <div
-      className={className}
-      data-ui-component="input"
-      style={{ display: "grid", gap: "0.25rem", ...style }}
-    >
-      {label !== undefined ? <label htmlFor={inputId}>{label}</label> : null}
-      {inputType === "textarea" ? (
-        <textarea
-          aria-invalid={error !== undefined}
-          id={inputId}
-          name={name}
-          placeholder={placeholder}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      ) : (
-        <input
-          aria-invalid={error !== undefined}
-          id={inputId}
-          name={name}
-          placeholder={placeholder}
-          type={inputType}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      )}
-      {error !== undefined ? (
-        <span data-ui-slot="field-error" role="alert">
-          {error}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-export type UISelectProps = {
-  name: string;
-  label?: string | undefined;
-  options: readonly ComposedSelectOption[];
-  value: string;
-  error?: string | undefined;
-  onChange: (value: string) => void;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UISelect({
-  name,
-  label,
-  options,
-  value,
-  error,
-  onChange,
-  className,
-  style,
-}: UISelectProps) {
-  const selectId = `anvia-ui-select-${name}`;
-  return (
-    <div
-      className={className}
-      data-ui-component="select"
-      style={{ display: "grid", gap: "0.25rem", ...style }}
-    >
-      {label !== undefined ? <label htmlFor={selectId}>{label}</label> : null}
-      <select
-        aria-invalid={error !== undefined}
-        id={selectId}
-        name={name}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-      {error !== undefined ? (
-        <span data-ui-slot="field-error" role="alert">
-          {error}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-export type UICheckboxProps = {
-  name: string;
-  label: string;
-  checked: boolean;
-  error?: string | undefined;
-  onChange: (checked: boolean) => void;
-  className?: string | undefined;
-  style?: CSSProperties | undefined;
-};
-
-export function UICheckbox({
-  name,
-  label,
-  checked,
-  error,
-  onChange,
-  className,
-  style,
-}: UICheckboxProps) {
-  const checkboxId = `anvia-ui-checkbox-${name}`;
-  return (
-    <div
-      className={className}
-      data-ui-component="checkbox"
-      style={{ display: "grid", gap: "0.25rem", ...style }}
-    >
-      <label
-        htmlFor={checkboxId}
-        style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}
-      >
-        <input
-          aria-invalid={error !== undefined}
-          checked={checked}
-          id={checkboxId}
-          name={name}
-          type="checkbox"
-          onChange={(event) => onChange(event.target.checked)}
-        />
-        <span>{label}</span>
-      </label>
-      {error !== undefined ? (
-        <span data-ui-slot="field-error" role="alert">
-          {error}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-export type ComposedLayoutOverrides = {
-  stack?: (props: UIStackProps) => ReactNode;
-  grid?: (props: UIGridProps) => ReactNode;
-  card?: (props: UICardProps) => ReactNode;
-  text?: (props: UITextProps) => ReactNode;
-  metric?: (props: UIMetricProps) => ReactNode;
-  badge?: (props: UIBadgeProps) => ReactNode;
-  divider?: (props: UIDividerProps) => ReactNode;
-  tabs?: (props: UITabsProps) => ReactNode;
-  button?: (props: UIButtonProps) => ReactNode;
-  input?: (props: UIInputProps) => ReactNode;
-  select?: (props: UISelectProps) => ReactNode;
-  checkbox?: (props: UICheckboxProps) => ReactNode;
+export {
+  UIBadge,
+  UIButton,
+  UICard,
+  UICheckbox,
+  UIDivider,
+  UIGrid,
+  UIInput,
+  UIMetric,
+  UISelect,
+  UIStack,
+  UITabs,
+  UIText,
 };
 
 export type ComposedRenderNode =
@@ -669,10 +213,15 @@ export type ComposedUITreeProps = {
   toolOutputs?: ReadonlyMap<string, JsonValue> | undefined;
   onAction?: ((action: ComposedUIAction, context: ComposedUIActionContext) => void) | undefined;
   onSubmitForm?: ((values: Record<string, JsonValue>, data: JsonObject) => void) | undefined;
+  streaming?: boolean | undefined;
   maxDepth?: number | undefined;
+  maxRenderedNodes?: number | undefined;
 };
 
 const DEFAULT_MAX_DEPTH = 6;
+const DEFAULT_MAX_RENDERED_NODES = 500;
+
+type FormFieldNode = Extract<ComposedRenderNode, { kind: "input" | "select" | "checkbox" }>;
 
 function resolveTextValue(value: unknown, context: DataBindingContext): string {
   const resolved = resolveBoundValue(value, context);
@@ -692,44 +241,117 @@ function resolveOptionalText(value: unknown, context: DataBindingContext): strin
   return String(resolved);
 }
 
-function buildInitialFormValues(
-  nodes: readonly ComposedRenderNode[],
-  data: JsonObject,
-): Record<string, JsonValue> {
-  const values: Record<string, JsonValue> = {};
+function resolveFieldValue(
+  field: FormFieldNode,
+  dataModel: JsonObject,
+  formValues: Readonly<Record<string, JsonValue>>,
+): JsonValue {
+  if (field.bindPath !== undefined) {
+    const bound = resolveJsonPointer(dataModel, field.bindPath);
 
-  for (const node of nodes) {
-    if (node.kind === "input") {
-      const inputNode = node as Extract<ComposedRenderNode, { kind: "input" }>;
-      const bound = inputNode.bindPath ? resolveJsonPointer(data, inputNode.bindPath) : undefined;
-      values[inputNode.name] =
-        typeof bound === "string" || typeof bound === "number"
-          ? String(bound)
-          : (inputNode.defaultValue ?? "");
-      continue;
-    }
-
-    if (node.kind === "select") {
-      const selectNode = node as Extract<ComposedRenderNode, { kind: "select" }>;
-      const bound = selectNode.bindPath ? resolveJsonPointer(data, selectNode.bindPath) : undefined;
-      values[selectNode.name] =
-        typeof bound === "string"
-          ? bound
-          : (selectNode.defaultValue ?? selectNode.options[0]?.value ?? "");
-      continue;
-    }
-
-    if (node.kind === "checkbox") {
-      const checkboxNode = node as Extract<ComposedRenderNode, { kind: "checkbox" }>;
-      const bound = checkboxNode.bindPath
-        ? resolveJsonPointer(data, checkboxNode.bindPath)
-        : undefined;
-      values[checkboxNode.name] =
-        typeof bound === "boolean" ? bound : (checkboxNode.defaultChecked ?? false);
+    if (field.kind === "checkbox") {
+      if (typeof bound === "boolean") return bound;
+    } else if (typeof bound === "string" || typeof bound === "number") {
+      return String(bound);
     }
   }
 
-  return values;
+  if (Object.hasOwn(formValues, field.name)) {
+    const stored = formValues[field.name];
+
+    if (stored !== undefined) return stored;
+  }
+
+  if (field.kind === "checkbox") {
+    return field.defaultChecked ?? false;
+  }
+
+  if (field.kind === "select") {
+    const options = Array.isArray(field.options) ? field.options : [];
+    return field.defaultValue ?? options[0]?.value ?? "";
+  }
+
+  return field.defaultValue ?? "";
+}
+
+function collectReachableFormFields(
+  byId: ReadonlyMap<string, ComposedRenderNode>,
+  rootId: string,
+  maxDepth: number,
+  maxNodes: number,
+): FormFieldNode[] {
+  const fields: FormFieldNode[] = [];
+  let visitedCount = 0;
+
+  const walk = (nodeId: string, depth: number, trail: Set<string>): void => {
+    if (depth > maxDepth || trail.has(nodeId) || visitedCount >= maxNodes) return;
+
+    const node = byId.get(nodeId);
+
+    if (node === undefined) return;
+
+    visitedCount += 1;
+    const nextTrail = new Set(trail);
+    nextTrail.add(nodeId);
+
+    if (node.kind === "input" || node.kind === "select" || node.kind === "checkbox") {
+      fields.push(node as FormFieldNode);
+      return;
+    }
+
+    if (node.kind === "stack" || node.kind === "grid" || node.kind === "card") {
+      const childIds = (node as { childIds?: unknown }).childIds;
+
+      if (Array.isArray(childIds)) {
+        for (const childId of childIds) {
+          if (typeof childId === "string") walk(childId, depth + 1, nextTrail);
+        }
+      }
+
+      return;
+    }
+
+    if (node.kind === "tabs") {
+      const tabs = (node as { tabs?: unknown }).tabs;
+
+      if (Array.isArray(tabs)) {
+        for (const tab of tabs) {
+          if (
+            typeof tab === "object" &&
+            tab !== null &&
+            typeof (tab as { childId?: unknown }).childId === "string"
+          ) {
+            walk((tab as { childId: string }).childId, depth + 1, nextTrail);
+          }
+        }
+      }
+    }
+  };
+
+  walk(rootId, 1, new Set());
+  return fields;
+}
+
+function mergeServerDataPreservingDirty(
+  incoming: JsonObject | undefined,
+  current: JsonObject,
+  dirtyPaths: ReadonlySet<string>,
+): JsonObject {
+  let merged: JsonObject = incoming ? { ...incoming } : {};
+
+  for (const dirtyPath of dirtyPaths) {
+    const localVal = resolveJsonPointer(current, dirtyPath);
+
+    if (localVal !== undefined) {
+      try {
+        merged = setJsonPointer(merged, dirtyPath, localVal as JsonValue);
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  return merged;
 }
 
 export function ComposedUITree({
@@ -740,18 +362,17 @@ export function ComposedUITree({
   toolOutputs,
   onAction,
   onSubmitForm,
+  streaming = false,
   maxDepth = DEFAULT_MAX_DEPTH,
+  maxRenderedNodes = DEFAULT_MAX_RENDERED_NODES,
 }: ComposedUITreeProps) {
   const [dataModel, setDataModel] = useState<JsonObject>(() => (tree.data ? { ...tree.data } : {}));
-  const [formValues, setFormValues] = useState<Record<string, JsonValue>>(() =>
-    buildInitialFormValues(tree.nodes, tree.data ?? {}),
-  );
+  const [formValues, setFormValues] = useState<Record<string, JsonValue>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const dirtyPathsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (tree.data !== undefined) {
-      setDataModel({ ...tree.data });
-    }
+    setDataModel((prev) => mergeServerDataPreservingDirty(tree.data, prev, dirtyPathsRef.current));
   }, [tree.data]);
 
   const byId = new Map<string, ComposedRenderNode>();
@@ -768,7 +389,14 @@ export function ComposedUITree({
     setFormValues((prev) => ({ ...prev, [name]: value }));
 
     if (bindPath !== undefined) {
-      setDataModel((prev) => setJsonPointer(prev, bindPath, value));
+      dirtyPathsRef.current.add(bindPath);
+      setDataModel((prev) => {
+        try {
+          return setJsonPointer(prev, bindPath, value);
+        } catch {
+          return prev;
+        }
+      });
     }
 
     if (checks !== undefined) {
@@ -787,21 +415,34 @@ export function ComposedUITree({
     }
   };
 
-  const handleAction = (action: ComposedUIAction): void => {
+  const buildCurrentFormSnapshot = (): {
+    fields: FormFieldNode[];
+    values: Record<string, JsonValue>;
+  } => {
+    const fields = collectReachableFormFields(byId, tree.rootId, maxDepth, maxRenderedNodes);
+    const values: Record<string, JsonValue> = { ...formValues };
+
+    for (const field of fields) {
+      values[field.name] = resolveFieldValue(field, dataModel, formValues);
+    }
+
+    return { fields, values };
+  };
+
+  const handleAction = (action: ComposedUIAction | undefined): void => {
+    if (action === undefined || typeof action !== "object" || typeof action.type !== "string") {
+      return;
+    }
+
+    const { fields, values } = buildCurrentFormSnapshot();
+
     if (action.type === "submit_form") {
       const errors: Record<string, string> = {};
-      for (const node of tree.nodes) {
-        if (node.kind === "input" || node.kind === "select" || node.kind === "checkbox") {
-          const field = node as Extract<
-            ComposedRenderNode,
-            { kind: "input" | "select" | "checkbox" }
-          >;
-          const val = formValues[field.name];
-          const err = evaluateFieldChecks(val, field.checks);
+      for (const field of fields) {
+        const err = evaluateFieldChecks(values[field.name], field.checks);
 
-          if (err !== undefined) {
-            errors[field.name] = err;
-          }
+        if (err !== undefined) {
+          errors[field.name] = err;
         }
       }
 
@@ -811,10 +452,10 @@ export function ComposedUITree({
         return;
       }
 
-      onSubmitForm?.(formValues, dataModel);
+      onSubmitForm?.(values, dataModel);
     }
 
-    onAction?.(action, { data: dataModel, formValues });
+    onAction?.(action, { data: dataModel, formValues: values });
   };
 
   const renderStack = layouts?.stack ?? ((props: UIStackProps) => <UIStack {...props} />);
@@ -831,6 +472,8 @@ export function ComposedUITree({
   const renderCheckbox =
     layouts?.checkbox ?? ((props: UICheckboxProps) => <UICheckbox {...props} />);
 
+  let renderedCount = 0;
+
   const renderNode = (
     nodeId: string,
     depth: number,
@@ -838,7 +481,7 @@ export function ComposedUITree({
     bindingContext: DataBindingContext,
     keyPrefix = "",
   ): ReactNode => {
-    if (depth > maxDepth || trail.has(nodeId)) {
+    if (depth > maxDepth || trail.has(nodeId) || renderedCount >= maxRenderedNodes) {
       return null;
     }
 
@@ -848,6 +491,7 @@ export function ComposedUITree({
       return null;
     }
 
+    renderedCount += 1;
     const nextTrail = new Set(trail);
     nextTrail.add(nodeId);
     const key = keyPrefix ? `${keyPrefix}:${node.id}` : node.id;
@@ -855,13 +499,16 @@ export function ComposedUITree({
     switch (node.kind) {
       case "stack": {
         const stackNode = node as Extract<ComposedRenderNode, { kind: "stack" }>;
+        const childIds = Array.isArray(stackNode.childIds) ? stackNode.childIds : [];
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderStack({
               direction: stackNode.direction,
               gap: stackNode.gap,
-              children: (stackNode.childIds ?? []).map((childId) =>
-                renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix),
+              children: childIds.map((childId) =>
+                typeof childId === "string"
+                  ? renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix)
+                  : null,
               ),
             })}
           </div>
@@ -869,13 +516,16 @@ export function ComposedUITree({
       }
       case "grid": {
         const gridNode = node as Extract<ComposedRenderNode, { kind: "grid" }>;
+        const childIds = Array.isArray(gridNode.childIds) ? gridNode.childIds : [];
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderGrid({
               columns: gridNode.columns,
               gap: gridNode.gap,
-              children: (gridNode.childIds ?? []).map((childId) =>
-                renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix),
+              children: childIds.map((childId) =>
+                typeof childId === "string"
+                  ? renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix)
+                  : null,
               ),
             })}
           </div>
@@ -883,13 +533,16 @@ export function ComposedUITree({
       }
       case "card": {
         const cardNode = node as Extract<ComposedRenderNode, { kind: "card" }>;
+        const childIds = Array.isArray(cardNode.childIds) ? cardNode.childIds : [];
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderCard({
               title: resolveOptionalText(cardNode.title, bindingContext),
               subtitle: resolveOptionalText(cardNode.subtitle, bindingContext),
-              children: (cardNode.childIds ?? []).map((childId) =>
-                renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix),
+              children: childIds.map((childId) =>
+                typeof childId === "string"
+                  ? renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix)
+                  : null,
               ),
             })}
           </div>
@@ -945,14 +598,18 @@ export function ComposedUITree({
       }
       case "tabs": {
         const tabsNode = node as Extract<ComposedRenderNode, { kind: "tabs" }>;
+        const tabs = Array.isArray(tabsNode.tabs) ? tabsNode.tabs : [];
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderTabs({
               defaultTabId: tabsNode.defaultTabId,
-              tabs: (tabsNode.tabs ?? []).map((tab) => ({
+              tabs: tabs.map((tab) => ({
                 id: tab.id,
                 label: tab.label,
-                content: renderNode(tab.childId, depth + 1, nextTrail, bindingContext, keyPrefix),
+                content:
+                  typeof tab.childId === "string"
+                    ? renderNode(tab.childId, depth + 1, nextTrail, bindingContext, keyPrefix)
+                    : null,
               })),
             })}
           </div>
@@ -960,7 +617,10 @@ export function ComposedUITree({
       }
       case "list": {
         const listNode = node as Extract<ComposedRenderNode, { kind: "list" }>;
-        const resolvedItems = resolveJsonPointer(bindingContext.data, listNode.itemsPath);
+        const resolvedItems =
+          typeof listNode.itemsPath === "string"
+            ? resolveBoundValue({ $path: listNode.itemsPath }, bindingContext)
+            : undefined;
         const items = Array.isArray(resolvedItems) ? resolvedItems : [];
 
         if (items.length === 0) {
@@ -977,13 +637,15 @@ export function ComposedUITree({
               direction: "vertical",
               gap: listNode.gap ?? "sm",
               children: items.map((item, idx) =>
-                renderNode(
-                  listNode.itemTemplateId,
-                  depth + 1,
-                  nextTrail,
-                  { ...bindingContext, item, index: idx },
-                  `${key}[${idx}]`,
-                ),
+                typeof listNode.itemTemplateId === "string"
+                  ? renderNode(
+                      listNode.itemTemplateId,
+                      depth + 1,
+                      nextTrail,
+                      { ...bindingContext, item, index: idx },
+                      `${key}[${idx}]`,
+                    )
+                  : null,
               ),
             })}
           </div>
@@ -1003,11 +665,7 @@ export function ComposedUITree({
       }
       case "input": {
         const inputNode = node as Extract<ComposedRenderNode, { kind: "input" }>;
-        const rawValue = inputNode.bindPath
-          ? resolveJsonPointer(dataModel, inputNode.bindPath)
-          : formValues[inputNode.name];
-        const value =
-          typeof rawValue === "string" || typeof rawValue === "number" ? String(rawValue) : "";
+        const value = String(resolveFieldValue(inputNode, dataModel, formValues));
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderInput({
@@ -1025,17 +683,14 @@ export function ComposedUITree({
       }
       case "select": {
         const selectNode = node as Extract<ComposedRenderNode, { kind: "select" }>;
-        const rawValue = selectNode.bindPath
-          ? resolveJsonPointer(dataModel, selectNode.bindPath)
-          : formValues[selectNode.name];
-        const value =
-          typeof rawValue === "string" ? rawValue : (selectNode.options[0]?.value ?? "");
+        const options = Array.isArray(selectNode.options) ? selectNode.options : [];
+        const value = String(resolveFieldValue(selectNode, dataModel, formValues));
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderSelect({
               name: selectNode.name,
               label: selectNode.label,
-              options: selectNode.options,
+              options,
               value,
               error: fieldErrors[selectNode.name],
               onChange: (next) =>
@@ -1046,10 +701,7 @@ export function ComposedUITree({
       }
       case "checkbox": {
         const checkboxNode = node as Extract<ComposedRenderNode, { kind: "checkbox" }>;
-        const rawValue = checkboxNode.bindPath
-          ? resolveJsonPointer(dataModel, checkboxNode.bindPath)
-          : formValues[checkboxNode.name];
-        const checked = Boolean(rawValue);
+        const checked = Boolean(resolveFieldValue(checkboxNode, dataModel, formValues));
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderCheckbox({
@@ -1079,14 +731,15 @@ export function ComposedUITree({
     }
 
     const rawProps = (node as { props?: unknown }).props;
-    const wasBound = isDynamicBinding(rawProps);
     const resolvedProps = resolveBoundProps(rawProps, bindingContext);
     const schema = componentSchemas?.get(node.kind);
 
-    if (wasBound && schema !== undefined) {
+    if (schema !== undefined) {
       const parsed = schema.safeParse(resolvedProps);
 
       if (!parsed.success) {
+        if (streaming) return null;
+
         return (
           <div data-ui-component="compose-invalid" key={key} role="alert">
             {formatValidationError(parsed.error, "input", node.kind).message}
@@ -1130,7 +783,9 @@ export type CreateComposedUIRendererOptions = {
   /** Isolates rendered trees behind `ToolUIErrorBoundary` (default: `true`). */
   errorBoundary?: boolean | undefined;
   errorFallback?: ((error: Error, reset: () => void) => ReactNode) | undefined;
+  onWidgetError?: ((error: Error) => void) | undefined;
   maxDepth?: number | undefined;
+  maxRenderedNodes?: number | undefined;
 };
 
 /**
@@ -1181,8 +836,10 @@ export function createComposedUIRenderer<const Components extends readonly UIToo
         components={componentMap}
         layouts={options.layouts}
         maxDepth={options.maxDepth ?? (streaming ? DEFAULT_MAX_DEPTH : Number.POSITIVE_INFINITY)}
+        maxRenderedNodes={options.maxRenderedNodes}
         onAction={options.onAction}
         onSubmitForm={options.onSubmitForm}
+        streaming={streaming}
         toolOutputs={options.toolOutputs}
         tree={tree}
       />
@@ -1190,10 +847,16 @@ export function createComposedUIRenderer<const Components extends readonly UIToo
 
     if (!useBoundary) return content;
 
+    const resetKey =
+      part.state === "input-streaming"
+        ? `${part.toolCallId}:${part.state}:${part.input.length}`
+        : `${part.toolCallId}:${part.state}`;
+
     return (
       <ToolUIErrorBoundary
         fallback={options.errorFallback}
-        resetKey={`${part.toolCallId}:${part.state}`}
+        onError={options.onWidgetError}
+        resetKey={resetKey}
       >
         {content}
       </ToolUIErrorBoundary>

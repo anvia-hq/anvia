@@ -27,6 +27,23 @@ export {
   parseUIMessages,
 } from "./protocol";
 export { applyClientStreamEvent, assistantText, messageText } from "./reducer";
+export type { A2UIMessage, UIClientCatalog, UISurfaceEvent, UISurfaceState } from "./surfaces";
+export {
+  A2UI_DATA_EVENT,
+  ANVIA_UI_CATALOG_METADATA_KEY,
+  ANVIA_UI_SURFACE_EVENT,
+  applyA2UIMessages,
+  applyClientStreamEventToSurfaces,
+  applyUISurfaceEvent,
+  applyUISurfaceEvents,
+  createUICatalogMetadata,
+  createUISurfaceDataEvent,
+  extractToolOutputsFromMessages,
+  extractUISurfacesFromMessages,
+  isA2UIMessage,
+  isUISurfaceEvent,
+  readUICatalogFromMetadata,
+} from "./surfaces";
 export type {
   ClientCompletionRequest,
   ClientDataMap,

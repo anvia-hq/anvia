@@ -17,6 +17,7 @@ export default defineConfig({
       "@anvia/core/guardrails": fileURLToPath(
         new URL("../core/src/guardrails/index.ts", import.meta.url),
       ),
+      "@anvia/core/ui": fileURLToPath(new URL("../core/src/ui/index.ts", import.meta.url)),
       "@anvia/core": fileURLToPath(new URL("../core/src/index.ts", import.meta.url)),
     },
   },

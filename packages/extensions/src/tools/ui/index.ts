@@ -1,19 +1,39 @@
-import { createToolkit, type Toolkit, type ToolkitOptions } from "@anvia/core/tool";
-import { createUITool, showChart, showTable } from "@anvia/core/ui";
+import { type AnyTool, createToolkit, type Toolkit, type ToolkitOptions } from "@anvia/core/tool";
+import {
+  createComposeUITool,
+  createUITool,
+  defineComposeUITool,
+  showChart,
+  showTable,
+} from "@anvia/core/ui";
 
-export type UIToolName = "show_chart" | "show_table";
+export type UIToolName = "show_chart" | "show_table" | "compose_ui";
 
-export type UIOptions = ToolkitOptions<UIToolName>;
+export type UIOptions = ToolkitOptions<UIToolName> & {
+  /** Include the Level 2 `compose_ui` layout tool alongside `show_chart` and `show_table`. */
+  compose?: boolean | undefined;
+};
 
 const DEFAULT_INSTRUCTIONS =
   "Use UI tools (`show_chart`, `show_table`) when visual charts or structured tables communicate data more clearly than prose. Do not repeat the full chart or table data in text after rendering it.";
 
+const COMPOSE_INSTRUCTIONS =
+  "Use UI tools (`show_chart`, `show_table`, `compose_ui`) when visual charts, tables, or multi-widget composed layouts communicate data more clearly than prose. Do not repeat the full widget data in text after rendering it.";
+
 export function ui(options: UIOptions = {}): Toolkit {
   const showChartTool = createUITool(showChart);
   const showTableTool = createUITool(showTable);
+  const tools: AnyTool[] = [showChartTool, showTableTool];
+
+  if (options.compose === true) {
+    const composeDefinition = defineComposeUITool({ components: [showChart, showTable] });
+    tools.push(createComposeUITool(composeDefinition));
+  }
 
   const toolkitOptions: ToolkitOptions<UIToolName> = {
-    instructions: options.instructions ?? DEFAULT_INSTRUCTIONS,
+    instructions:
+      options.instructions ??
+      (options.compose === true ? COMPOSE_INSTRUCTIONS : DEFAULT_INSTRUCTIONS),
   };
 
   if (options.include !== undefined) toolkitOptions.include = options.include;
@@ -33,7 +53,7 @@ export function ui(options: UIOptions = {}): Toolkit {
   return createToolkit(
     {
       name: "ui",
-      tools: [showChartTool, showTableTool],
+      tools,
     },
     toolkitOptions,
   );

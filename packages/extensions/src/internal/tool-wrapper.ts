@@ -28,6 +28,7 @@ export function wrapToolOrToolkit<T extends AnyTool | Toolkit>(
       definition: AnyTool["definition"];
       parseInput?: NonNullable<AnyTool["parseInput"]>;
       parseOutput?: NonNullable<AnyTool["parseOutput"]>;
+      formatModelOutput?: NonNullable<AnyTool["formatModelOutput"]>;
       call(args: unknown, context?: ToolCallContext): Promise<unknown>;
     } = {
       name: tool.name,
@@ -53,6 +54,11 @@ export function wrapToolOrToolkit<T extends AnyTool | Toolkit>(
     if (tool.parseOutput !== undefined) {
       const parseOutput = tool.parseOutput.bind(tool);
       wrapped.parseOutput = (output) => parseOutput(output);
+    }
+
+    if (tool.formatModelOutput !== undefined) {
+      const formatModelOutput = tool.formatModelOutput.bind(tool);
+      wrapped.formatModelOutput = (output, args) => formatModelOutput(output, args);
     }
 
     copyOwnSymbols(tool, wrapped);

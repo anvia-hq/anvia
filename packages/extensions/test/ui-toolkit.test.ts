@@ -41,4 +41,22 @@ describe("ui toolkit (@anvia/extensions/tools/ui)", () => {
     const tableOnly = ui({ exclude: ["show_chart"] });
     expect(tableOnly.tools.map((tool) => tool.name)).toEqual(["show_table"]);
   });
+
+  it("includes compose_ui when compose option is enabled", async () => {
+    const toolkit = ui({ compose: true });
+    expect(toolkit.tools.map((tool) => tool.name)).toEqual([
+      "show_chart",
+      "show_table",
+      "compose_ui",
+    ]);
+    expect(toolkit.instructions).toContain("compose_ui");
+
+    const composeTool = toolkit.tools.find((tool) => tool.name === "compose_ui");
+    expect(composeTool).toBeDefined();
+    const result = await composeTool?.call({
+      rootId: "n1",
+      nodes: [{ id: "n1", kind: "text", text: "Summary" }],
+    });
+    expect(result).toBe(DEFAULT_UI_TOOL_ACKNOWLEDGEMENT);
+  });
 });

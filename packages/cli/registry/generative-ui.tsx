@@ -1,5 +1,7 @@
 "use client";
 
+import type { JsonObject, JsonValue } from "@anvia/core/completion";
+import type { ComposedUIAction } from "@anvia/core/ui";
 import {
   type ComposedGap,
   type ComposedLayoutOverrides,
@@ -21,7 +23,7 @@ import {
   useChatUISurfaces,
   useToolOutputs,
 } from "@anvia/react";
-import { type ReactNode, useCallback, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useId, useRef, useState } from "react";
 
 const GAP_CLASSES: Record<ComposedGap, string> = {
   sm: "gap-2",
@@ -36,18 +38,40 @@ const GRID_COLUMNS: Record<1 | 2 | 3 | 4, string> = {
   4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
 };
 
+const FOCUS_RING_CLASS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+function resolveGapClass(gap: ComposedGap | undefined): string {
+  if (gap !== undefined && Object.hasOwn(GAP_CLASSES, gap)) {
+    return GAP_CLASSES[gap];
+  }
+
+  return GAP_CLASSES.md;
+}
+
+function resolveGridColumnsClass(columns: 1 | 2 | 3 | 4 | undefined): string {
+  if (columns !== undefined && Object.hasOwn(GRID_COLUMNS, columns)) {
+    return GRID_COLUMNS[columns];
+  }
+
+  return GRID_COLUMNS[2];
+}
+
 function StyledStack({ direction = "vertical", gap = "md", children }: UIStackProps) {
   const dirClass = direction === "horizontal" ? "flex-row flex-wrap items-center" : "flex-col";
-  return <div className={`flex ${dirClass} ${GAP_CLASSES[gap]}`}>{children}</div>;
+  return <div className={`flex ${dirClass} ${resolveGapClass(gap)}`}>{children}</div>;
 }
 
 function StyledGrid({ columns = 2, gap = "md", children }: UIGridProps) {
-  return <div className={`grid ${GRID_COLUMNS[columns]} ${GAP_CLASSES[gap]}`}>{children}</div>;
+  return (
+    <div className={`grid ${resolveGridColumnsClass(columns)} ${resolveGapClass(gap)}`}>
+      {children}
+    </div>
+  );
 }
 
 function StyledCard({ title, subtitle, children }: UICardProps) {
   return (
-    <section className="rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xs">
+    <section className="rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm">
       {title !== undefined || subtitle !== undefined ? (
         <header className="mb-3 space-y-0.5">
           {title !== undefined ? <h3 className="text-sm font-semibold">{title}</h3> : null}
@@ -117,9 +141,9 @@ function StyledDivider({ label }: UIDividerProps) {
   if (label !== undefined) {
     return (
       <div className="flex items-center gap-3 text-xs text-muted-foreground" role="separator">
-        <span className="h-px flex-1 bg-border" />
+        <span aria-hidden="true" className="h-px flex-1 bg-border" />
         <span>{label}</span>
-        <span className="h-px flex-1 bg-border" />
+        <span aria-hidden="true" className="h-px flex-1 bg-border" />
       </div>
     );
   }
@@ -129,13 +153,41 @@ function StyledDivider({ label }: UIDividerProps) {
 
 function StyledTabs({ tabs, defaultTabId }: UITabsProps) {
   const baseId = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const initialId = tabs.find((tab) => tab.id === defaultTabId)?.id ?? tabs[0]?.id ?? "";
   const [activeId, setActiveId] = useState(initialId);
+
+  if (tabs.length === 0) return null;
+
   const activeIndex = Math.max(
     0,
     tabs.findIndex((tab) => tab.id === activeId),
   );
   const activeTab = tabs[activeIndex];
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    let nextIndex: number | undefined;
+
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % tabs.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = tabs.length - 1;
+    }
+
+    if (nextIndex === undefined) return;
+
+    event.preventDefault();
+    const targetTab = tabs[nextIndex];
+
+    if (targetTab !== undefined) {
+      setActiveId(targetTab.id);
+      tabRefs.current[nextIndex]?.focus();
+    }
+  };
 
   return (
     <div className="grid gap-3">
@@ -143,18 +195,23 @@ function StyledTabs({ tabs, defaultTabId }: UITabsProps) {
         {tabs.map((tab, idx) => {
           const selected = idx === activeIndex;
           const activeClass = selected
-            ? "bg-background text-foreground shadow-xs"
+            ? "bg-background text-foreground shadow-sm"
             : "text-muted-foreground hover:text-foreground";
           return (
             <button
               aria-controls={`${baseId}-panel-${idx}`}
               aria-selected={selected}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${activeClass}`}
+              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${FOCUS_RING_CLASS} ${activeClass}`}
               id={`${baseId}-tab-${idx}`}
               key={`${tab.id}-${idx}`}
+              ref={(node) => {
+                tabRefs.current[idx] = node;
+              }}
               role="tab"
+              tabIndex={selected ? 0 : -1}
               type="button"
               onClick={() => setActiveId(tab.id)}
+              onKeyDown={(event) => handleKeyDown(event, idx)}
             >
               {tab.label}
             </button>
@@ -186,7 +243,7 @@ function StyledButton({ label, variant = "secondary", onClick }: UIButtonProps) 
 
   return (
     <button
-      className={`inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${variantClass}`}
+      className={`inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${FOCUS_RING_CLASS} ${variantClass}`}
       type="button"
       onClick={onClick}
     >
@@ -206,8 +263,9 @@ function StyledInput({
 }: UIInputProps) {
   const inputId = useId();
   const errorId = `${inputId}-error`;
-  const fieldClass =
-    "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const borderClass = error !== undefined ? "border-destructive" : "border-input";
+  const fieldClass = `w-full rounded-lg border ${borderClass} bg-background px-3 py-2 text-sm text-foreground ${FOCUS_RING_CLASS}`;
+  const safeInputType = inputType === "email" || inputType === "number" ? inputType : "text";
 
   return (
     <div className="grid gap-1.5">
@@ -236,7 +294,7 @@ function StyledInput({
           id={inputId}
           name={name}
           placeholder={placeholder}
-          type={inputType}
+          type={safeInputType}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
@@ -253,6 +311,7 @@ function StyledInput({
 function StyledSelect({ name, label, options, value, error, onChange }: UISelectProps) {
   const selectId = useId();
   const errorId = `${selectId}-error`;
+  const borderClass = error !== undefined ? "border-destructive" : "border-input";
 
   return (
     <div className="grid gap-1.5">
@@ -264,7 +323,7 @@ function StyledSelect({ name, label, options, value, error, onChange }: UISelect
       <select
         aria-describedby={error !== undefined ? errorId : undefined}
         aria-invalid={error !== undefined}
-        className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={`w-full rounded-lg border ${borderClass} bg-background px-3 py-2 text-sm text-foreground ${FOCUS_RING_CLASS}`}
         id={selectId}
         name={name}
         value={value}
@@ -299,7 +358,7 @@ function StyledCheckbox({ name, label, checked, error, onChange }: UICheckboxPro
           aria-describedby={error !== undefined ? errorId : undefined}
           aria-invalid={error !== undefined}
           checked={checked}
-          className="size-4 rounded border-input accent-primary"
+          className={`size-4 rounded border-input accent-primary ${FOCUS_RING_CLASS}`}
           id={checkboxId}
           name={name}
           type="checkbox"
@@ -334,34 +393,58 @@ export const generativeUILayouts: ComposedLayoutOverrides = {
 
 export type GenerativeUISurfacesProps = {
   components?: Record<string, (props: unknown) => ReactNode> | undefined;
+  layouts?: ComposedLayoutOverrides | undefined;
+  autoSendMessage?: boolean | undefined;
+  onAction?: ((action: ComposedUIAction, context: ComposedUIActionContext) => void) | undefined;
+  onSubmitForm?: ((values: Record<string, JsonValue>, data: JsonObject) => void) | undefined;
+  onActionError?: ((error: Error) => void) | undefined;
   className?: string | undefined;
 };
 
 /** Drop-in live surface host wired to the active `ChatProvider` and styled with `generativeUILayouts`. */
-export function GenerativeUISurfaces({ components, className }: GenerativeUISurfacesProps) {
+export function GenerativeUISurfaces({
+  components,
+  layouts,
+  autoSendMessage = true,
+  onAction,
+  onSubmitForm,
+  onActionError,
+  className,
+}: GenerativeUISurfacesProps) {
   const chat = useChatContext();
   const surfaces = useChatUISurfaces();
   const toolOutputs = useToolOutputs(chat.messages);
 
   const handleAction = useCallback(
-    (action: { type: string; prompt?: string }, _context: ComposedUIActionContext) => {
-      if (action.type === "send_message" && typeof action.prompt === "string") {
-        void chat.sendMessage({ text: action.prompt });
+    (action: ComposedUIAction, context: ComposedUIActionContext) => {
+      if (action.type === "send_message" && autoSendMessage) {
+        try {
+          void Promise.resolve(chat.sendMessage({ text: action.prompt })).catch((err: unknown) => {
+            onActionError?.(err instanceof Error ? err : new Error(String(err)));
+          });
+        } catch (err: unknown) {
+          onActionError?.(err instanceof Error ? err : new Error(String(err)));
+        }
       }
+
+      onAction?.(action, context);
     },
-    [chat],
+    [autoSendMessage, chat, onAction, onActionError],
   );
 
   if (surfaces.size === 0) return null;
 
+  const containerClass = ["grid gap-3", className].filter(Boolean).join(" ");
+
   return (
-    <div className={className ?? "grid gap-3"}>
+    <div className={containerClass}>
       {[...surfaces.values()].map((surface) => (
         <UISurfaceRenderer
           components={components}
           key={surface.surfaceId}
-          layouts={generativeUILayouts}
+          layouts={layouts ?? generativeUILayouts}
           onAction={handleAction}
+          onSubmitForm={onSubmitForm}
           surface={surface}
           toolOutputs={toolOutputs}
         />

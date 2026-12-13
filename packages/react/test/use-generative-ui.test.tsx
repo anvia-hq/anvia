@@ -250,4 +250,120 @@ describe("chat-wired generative UI hooks (@anvia/react)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(sendMessage).toHaveBeenCalledWith({ text: "Refresh status" });
   });
+
+  it("keeps useComposedUIRenderer memoized across renders, reports outputSchema/transport errors, and blocks duplicate submits", async () => {
+    const renderedFns: unknown[] = [];
+    const onSubmitForm = vi.fn();
+    const onSubmitError = vi.fn();
+    let rejectSubmit!: (err: Error) => void;
+    const respondToInteraction = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectSubmit = reject;
+        }),
+    );
+
+    const validatedCompose: UIToolDeclaration<
+      "compose_form",
+      typeof composeUI.inputSchema,
+      UIToolSchema<{ code: string }>
+    > = {
+      name: "compose_form",
+      inputSchema: composeUI.inputSchema,
+      outputSchema: {
+        safeParse: (value) =>
+          typeof value === "object" &&
+          value !== null &&
+          typeof (value as { code?: unknown }).code === "string" &&
+          (value as { code: string }).code.startsWith("OK-")
+            ? { success: true, data: value as { code: string } }
+            : { success: false, error: { issues: [{ message: "Code must start with OK-" }] } },
+      },
+    };
+
+    const pendingResponse = {
+      status: "pending" as const,
+      request: {
+        type: "tool-response" as const,
+        id: "int-form-1",
+        toolName: "compose_form",
+        toolCallId: "call-form-1",
+        internalCallId: "internal-form-1",
+        input: {},
+      },
+    };
+
+    const controller = {
+      messages: [],
+      events: [],
+      interactions: { all: [pendingResponse], pending: [pendingResponse] },
+      respondingInteractions: new Set<string>(),
+      sendMessage: vi.fn(async () => {}),
+      respondToInteraction,
+    } as unknown as ChatController;
+
+    const components = [showTable] as const;
+    const renderers = {
+      show_table: (props: Parameters<typeof UITable>[0]) => <UITable {...props} />,
+    };
+    const part: UIToolMessagePart = {
+      id: "part-form",
+      type: "tool",
+      toolName: "compose_form",
+      toolCallId: "call-form-1",
+      state: "input-available",
+      input: {
+        rootId: "root",
+        nodes: [
+          { id: "root", kind: "stack", childIds: ["code", "submit"] },
+          { id: "code", kind: "input", name: "code", label: "Code", defaultValue: "BAD" },
+          { id: "submit", kind: "button", label: "Send", action: { type: "submit_form" } },
+        ],
+      },
+    };
+
+    function FormHost({ tick }: { tick: number }) {
+      const renderFn = useComposedUIRenderer(validatedCompose, components, renderers, {
+        onSubmitForm,
+        onSubmitError,
+      });
+      renderedFns.push(renderFn);
+      return <div data-tick={tick}>{renderFn(part)}</div>;
+    }
+
+    const { rerender } = render(
+      <ChatProvider controller={controller}>
+        <FormHost tick={1} />
+      </ChatProvider>,
+    );
+    rerender(
+      <ChatProvider controller={controller}>
+        <FormHost tick={2} />
+      </ChatProvider>,
+    );
+
+    expect(renderedFns[0]).toBe(renderedFns[1]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSubmitError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Code must start with OK-" }),
+      part,
+    );
+    expect(onSubmitForm).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "OK-123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(respondToInteraction).toHaveBeenCalledTimes(1);
+    expect(onSubmitForm).toHaveBeenCalledTimes(1);
+
+    rejectSubmit(new Error("Transport failed"));
+    await vi.waitFor(() => {
+      expect(onSubmitError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Transport failed" }),
+        part,
+      );
+    });
+  });
 });

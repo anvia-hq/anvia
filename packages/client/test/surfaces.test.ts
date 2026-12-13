@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   A2UI_DATA_EVENT,
+  agentToClientStream,
   ANVIA_UI_SURFACE_EVENT,
   applyClientStreamEventToSurfaces,
   createUICatalogMetadata,
+  extractLiveUISurfaces,
   extractToolOutputsFromMessages,
   extractUISurfacesFromMessages,
   readUICatalogFromMetadata,
@@ -165,5 +167,39 @@ describe("UI surfaces and tool output bindings (@anvia/client)", () => {
   it("re-exports UI catalog metadata helpers", () => {
     const meta = createUICatalogMetadata({ tools: ["compose_ui"], surfaces: true });
     expect(readUICatalogFromMetadata(meta)).toEqual({ tools: ["compose_ui"], surfaces: true });
+  });
+
+  it("auto-forwards agent data events through agentToClientStream and merges live transient surfaces", async () => {
+    const agentEvents = (async function* () {
+      yield {
+        type: "data" as const,
+        turn: 1,
+        name: ANVIA_UI_SURFACE_EVENT,
+        transient: true,
+        data: {
+          op: "create",
+          surfaceId: "live-sync",
+          rootId: "t1",
+          nodes: [{ id: "t1", kind: "text", text: { $path: "/status" } }],
+          data: { status: "50%" },
+        },
+      };
+    })();
+
+    const clientEvents = [];
+    for await (const ev of agentToClientStream({ events: agentEvents })) {
+      clientEvents.push(ev);
+    }
+
+    const dataEvents = clientEvents.filter((ev) => ev.type === "data");
+    expect(dataEvents).toHaveLength(1);
+    expect(dataEvents[0]).toMatchObject({
+      type: "data",
+      name: ANVIA_UI_SURFACE_EVENT,
+      transient: true,
+    });
+
+    const liveSurfaces = extractLiveUISurfaces([], clientEvents);
+    expect(liveSurfaces.get("live-sync")?.data).toEqual({ status: "50%" });
   });
 });

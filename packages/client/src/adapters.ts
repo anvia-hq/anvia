@@ -490,6 +490,20 @@ async function* translateAgentEvent(
         decision: event.decision,
       });
       return;
+    case "data": {
+      const dataEvent: ClientEventOf<"data"> = {
+        type: "data",
+        name: event.name,
+        data: event.data,
+      };
+
+      if (event.transient !== undefined) {
+        dataEvent.transient = event.transient;
+      }
+
+      yield scopedEvent(runtime.runId, event.turn, scope, dataEvent);
+      return;
+    }
     case "response":
     case "interaction":
     case "blocked": {

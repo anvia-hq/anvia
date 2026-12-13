@@ -88,3 +88,17 @@ const transport = createHttpClientTransport<ClientStreamRequest, AppData>({
 Low-level generic JSONL/SSE readers and event transports are available from
 `@anvia/client/transport`. They do not imply the Anvia client protocol; use them only for endpoints
 that intentionally expose a different event contract.
+
+## Generative UI Surfaces & Catalog Negotiation
+
+Mutable UI surfaces ride on `anvia.client.v3` `data` events (`ANVIA_UI_SURFACE_EVENT = "anvia.ui.surface"`
+and `A2UI_DATA_EVENT = "a2ui"`):
+
+- `extractUISurfacesFromMessages(messages)` reduces persisted surface and A2UI data parts into live
+  `Map<string, UISurfaceState>`.
+- `applyClientStreamEventToSurfaces(surfaces, event)` applies transient or persisted `data` events
+  incrementally during streaming.
+- `extractToolOutputsFromMessages(messages)` indexes completed tool outputs by `toolCallId` for
+  `{ $refToolCallId, path? }` composed UI bindings.
+- `createUICatalogMetadata(catalog)` / `readUICatalogFromMetadata(metadata)` advertise and read
+  supported client UI capabilities in request metadata.

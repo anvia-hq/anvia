@@ -1442,6 +1442,12 @@ shared CI logs.
 - `redaction`: PII patterns and deep value redaction shared by observability adapters
 - `documents`: deterministic in-memory text chunking
 - `speech-generation`, `image-generation`, `transcription`: provider-neutral media interfaces
+- `ui`: typed generative UI declarations (`defineUITool`, `createUITool` with `formatModelOutput`
+  and `requiresResponse`), flat composed layouts (`defineComposeUITool`, `createComposeUITool`),
+  data bindings & declarative checks, progressive partial-JSON streaming (`parsePartialComposedUITree`),
+  mutable UI surfaces (`applyUISurfaceEvent`), catalog negotiation (`createUICatalogMetadata`,
+  `filterToolsForUICatalog`), and A2UI v1.0 interop (`a2uiToAnviaSurfaceEvents`,
+  `anviaSurfaceToA2UIMessages`)
 
 ## Development
 

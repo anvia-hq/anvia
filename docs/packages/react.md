@@ -388,3 +388,19 @@ sandbox may just be starting. Each reconnect gets a new noVNC client and a fresh
 
 Both viewers share one connection implementation: reconnect with backoff, a fresh ticket per
 attempt, and the same status line.
+
+## Generative UI (`@anvia/react/ui`)
+
+- **Tool UI renderers:** `createToolUIRenderer(declarations, renderers, { errorBoundary?, errorFallback? })`,
+  `composeToolUIRenderers`, and `ToolUIErrorBoundary` provide compile-time exhaustive, runtime-validated
+  rendering with crash isolation.
+- **Composed UI trees:** `createComposedUIRenderer` and `ComposedUITree` render flat ID-referenced
+  layouts (`stack`, `grid`, `card`, `text`, `metric`, `badge`, `divider`, `tabs`, `list`, `button`,
+  `input`, `select`, `checkbox`) with progressive partial-JSON streaming, design-system `layouts`
+  overrides, two-way JSON Pointer (`$path` / `$refToolCallId`) bindings, declarative field `checks`,
+  and `onAction` / `onSubmitForm` handlers.
+- **Interactive responses:** `useToolUIResponse(definition, toolCallId)` and
+  `HumanInputPrimitive.Responses` correlate `requiresResponse` tool calls with pending `tool-response`
+  interactions and validate output before resuming.
+- **Mutable surfaces & A2UI v1.0:** `useUISurfaces`, `useToolOutputs`, `UISurfaceRenderer`, and
+  `A2UISurfaceRenderer` render live Anvia surfaces and A2UI v1.0 wire messages natively.

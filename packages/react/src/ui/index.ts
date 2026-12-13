@@ -61,3 +61,10 @@ export type {
 export { composeToolUIRenderers, createToolUIRenderer } from "./tool-ui";
 export type { ToolResponseInteraction, UseToolUIResponseResult } from "./tool-ui-response";
 export { useToolUIResponse } from "./tool-ui-response";
+export type {
+  UseComposedUIRendererOptions,
+  UseGenerativeUIComposeConfig,
+  UseGenerativeUIOptions,
+  UseGenerativeUIResult,
+} from "./use-generative-ui";
+export { useChatUISurfaces, useComposedUIRenderer, useGenerativeUI } from "./use-generative-ui";

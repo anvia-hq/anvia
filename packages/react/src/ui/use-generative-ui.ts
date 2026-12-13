@@ -16,6 +16,7 @@ import {
   composeToolUIRenderers,
   type CreateToolUIRendererOptions,
   createToolUIRenderer,
+  formatValidationError,
   type ToolUIRendererMap,
   type ToolUIRenderFn,
   type UIToolDeclaration,
@@ -25,7 +26,7 @@ import {
 /**
  * Returns the live map of mutable UI surfaces for the active `ChatProvider`, combining persisted
  * `anvia.ui.surface` / `a2ui` data parts from `chat.messages` with transient live updates from
- * `chat.events`.
+ * `chat.events` in exact chronological order.
  */
 export function useChatUISurfaces(): ReadonlyMap<string, UISurfaceState> {
   const chat = useChatContext();
@@ -42,15 +43,40 @@ export type UseComposedUIRendererOptions = Omit<CreateComposedUIRendererOptions,
   autoSendMessage?: boolean | undefined;
   /** Automatically submit `{ type: "submit_form" }` actions to matching pending `tool-response` interactions (default: `true`). */
   autoSubmitToolResponse?: boolean | undefined;
+  /** Invoked when `outputSchema` validation or `respondToInteraction` fails during form submit. */
+  onSubmitError?: ((error: Error, part: UIToolMessagePart) => void) | undefined;
+  /** Invoked when an automatic `send_message` action rejects. */
+  onActionError?: ((error: Error) => void) | undefined;
 };
 
-/**
- * Chat-aware wrapper around `createComposedUIRenderer` that automatically wires:
- * - `toolOutputs` from `chat.messages` for `$refToolCallId` bindings
- * - `{ type: "send_message" }` button actions to `chat.sendMessage`
- * - `{ type: "submit_form" }` actions to matching pending `tool-response` interactions
- */
-export function useComposedUIRenderer<const Components extends readonly UIToolDeclaration[]>(
+const EMPTY_COMPOSED_OPTIONS: UseComposedUIRendererOptions = {};
+const EMPTY_GENERATIVE_OPTIONS: UseGenerativeUIOptions = {};
+const EMPTY_DECLARATIONS: readonly UIToolDeclaration[] = [];
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+function invokeAsyncSafely(
+  fn: () => unknown,
+  onError?: (error: Error) => void,
+  onFinally?: () => void,
+): void {
+  try {
+    void Promise.resolve(fn())
+      .catch((err: unknown) => {
+        onError?.(toError(err));
+      })
+      .finally(() => {
+        onFinally?.();
+      });
+  } catch (err: unknown) {
+    onError?.(toError(err));
+    onFinally?.();
+  }
+}
+
+function useComposedUIRendererInternal<const Components extends readonly UIToolDeclaration[]>(
   declaration: UIToolDeclaration<
     string,
     UIToolSchema<ComposedRenderTreeInput>,
@@ -58,41 +84,50 @@ export function useComposedUIRenderer<const Components extends readonly UIToolDe
   >,
   components: Components,
   renderers: ComposedComponentRendererMap<Components>,
-  options: UseComposedUIRendererOptions = {},
+  options: UseComposedUIRendererOptions,
+  baseToolOutputs: ReadonlyMap<string, JsonValue>,
 ): ToolUIRenderFn {
   const chat = useChatContext();
   const { responses } = useHumanInput();
-  const chatToolOutputs = useToolOutputs(chat.messages);
   const submittingIdsRef = useRef<Set<string>>(new Set());
 
+  const {
+    loading,
+    error,
+    layouts,
+    progressive,
+    errorBoundary,
+    errorFallback,
+    onWidgetError,
+    maxDepth,
+    maxRenderedNodes,
+    toolOutputs: extraToolOutputs,
+  } = options;
+
   const mergedToolOutputs = useMemo(() => {
-    if (options.toolOutputs === undefined || options.toolOutputs.size === 0) {
-      return chatToolOutputs;
+    if (extraToolOutputs === undefined || extraToolOutputs.size === 0) {
+      return baseToolOutputs;
     }
 
-    const merged = new Map(chatToolOutputs);
-    for (const [key, value] of options.toolOutputs) {
+    const merged = new Map(baseToolOutputs);
+    for (const [key, value] of extraToolOutputs) {
       merged.set(key, value);
     }
     return merged;
-  }, [chatToolOutputs, options.toolOutputs]);
+  }, [baseToolOutputs, extraToolOutputs]);
 
-  const latestRef = useRef({
-    chat,
-    responses,
-    options,
-    declaration,
-    renderers,
-    components,
-  });
-  latestRef.current = { chat, responses, options, declaration, renderers, components };
+  const latestRef = useRef({ chat, responses, options, declaration });
+  latestRef.current = { chat, responses, options, declaration };
 
   const handleAction = useCallback(
     (action: ComposedUIAction, context: ComposedUIActionContext, part: UIToolMessagePart) => {
       const current = latestRef.current;
 
       if (action.type === "send_message" && current.options.autoSendMessage !== false) {
-        void current.chat.sendMessage({ text: action.prompt });
+        invokeAsyncSafely(
+          () => current.chat.sendMessage({ text: action.prompt }),
+          (err) => current.options.onActionError?.(err),
+        );
       }
 
       current.options.onAction?.(action, context, part);
@@ -109,18 +144,26 @@ export function useComposedUIRenderer<const Components extends readonly UIToolDe
           (item) => item.request.toolCallId === part.toolCallId,
         );
 
-        if (
-          pending !== undefined &&
-          !submittingIdsRef.current.has(pending.request.id) &&
-          current.chat.respondingInteractions?.has(pending.request.id) !== true
-        ) {
+        if (pending !== undefined) {
+          if (
+            submittingIdsRef.current.has(pending.request.id) ||
+            current.chat.respondingInteractions?.has(pending.request.id) === true
+          ) {
+            return;
+          }
+
           let payload: JsonValue = values;
 
           if (current.declaration.outputSchema !== undefined) {
             const parsed = current.declaration.outputSchema.safeParse(values);
 
             if (!parsed.success) {
-              current.options.onSubmitForm?.(values, data, part);
+              const validationError = formatValidationError(
+                parsed.error,
+                "output",
+                current.declaration.name,
+              );
+              current.options.onSubmitError?.(new Error(validationError.message), part);
               return;
             }
 
@@ -128,14 +171,17 @@ export function useComposedUIRenderer<const Components extends readonly UIToolDe
           }
 
           submittingIdsRef.current.add(pending.request.id);
-          void current.chat
-            .respondToInteraction({
-              interactionId: pending.request.id,
-              response: { type: "tool-response", output: payload },
-            })
-            .finally(() => {
+          invokeAsyncSafely(
+            () =>
+              current.chat.respondToInteraction({
+                interactionId: pending.request.id,
+                response: { type: "tool-response", output: payload },
+              }),
+            (err) => current.options.onSubmitError?.(err, part),
+            () => {
               submittingIdsRef.current.delete(pending.request.id);
-            });
+            },
+          );
         }
       }
 
@@ -147,7 +193,15 @@ export function useComposedUIRenderer<const Components extends readonly UIToolDe
   return useMemo(
     () =>
       createComposedUIRenderer(declaration, components, renderers, {
-        ...options,
+        loading,
+        error,
+        layouts,
+        progressive,
+        errorBoundary,
+        errorFallback,
+        onWidgetError,
+        maxDepth,
+        maxRenderedNodes,
         toolOutputs: mergedToolOutputs,
         onAction: handleAction,
         onSubmitForm: handleSubmitForm,
@@ -156,11 +210,46 @@ export function useComposedUIRenderer<const Components extends readonly UIToolDe
       declaration,
       components,
       renderers,
-      options,
+      loading,
+      error,
+      layouts,
+      progressive,
+      errorBoundary,
+      errorFallback,
+      onWidgetError,
+      maxDepth,
+      maxRenderedNodes,
       mergedToolOutputs,
       handleAction,
       handleSubmitForm,
     ],
+  );
+}
+
+/**
+ * Chat-aware wrapper around `createComposedUIRenderer` that automatically wires:
+ * - `toolOutputs` from `chat.messages` for `$refToolCallId` bindings
+ * - `{ type: "send_message" }` button actions to `chat.sendMessage`
+ * - `{ type: "submit_form" }` actions to matching pending `tool-response` interactions
+ */
+export function useComposedUIRenderer<const Components extends readonly UIToolDeclaration[]>(
+  declaration: UIToolDeclaration<
+    string,
+    UIToolSchema<ComposedRenderTreeInput>,
+    UIToolSchema | undefined
+  >,
+  components: Components,
+  renderers: ComposedComponentRendererMap<Components>,
+  options: UseComposedUIRendererOptions = EMPTY_COMPOSED_OPTIONS,
+): ToolUIRenderFn {
+  const chat = useChatContext();
+  const chatToolOutputs = useToolOutputs(chat.messages);
+  return useComposedUIRendererInternal(
+    declaration,
+    components,
+    renderers,
+    options,
+    chatToolOutputs,
   );
 }
 
@@ -186,9 +275,12 @@ export type UseGenerativeUIOptions<
   toolOptions?: CreateToolUIRendererOptions | undefined;
   compose?: UseGenerativeUIComposeConfig<ComposedComponents> | undefined;
   layouts?: ComposedLayoutOverrides | undefined;
+  /** Automatically dispatch surface `{ type: "send_message" }` actions via `chat.sendMessage` (default: `true`). */
+  autoSendMessage?: boolean | undefined;
   onSurfaceAction?:
     | ((action: ComposedUIAction, context: ComposedUIActionContext) => void)
     | undefined;
+  onActionError?: ((error: Error) => void) | undefined;
 };
 
 export type UseGenerativeUIResult = {
@@ -198,8 +290,6 @@ export type UseGenerativeUIResult = {
   handleSurfaceAction: (action: ComposedUIAction, context: ComposedUIActionContext) => void;
 };
 
-const EMPTY_DECLARATIONS: readonly UIToolDeclaration[] = [];
-
 /**
  * All-in-one chat-wired hook for Level 1 tool UI, Level 2 `compose_ui`, live mutable surfaces,
  * `$refToolCallId` tool outputs, and `send_message` / `submit_form` interaction wiring.
@@ -207,10 +297,19 @@ const EMPTY_DECLARATIONS: readonly UIToolDeclaration[] = [];
 export function useGenerativeUI<
   const Declarations extends readonly UIToolDeclaration[] = readonly [],
   const ComposedComponents extends readonly UIToolDeclaration[] = readonly [],
->(options: UseGenerativeUIOptions<Declarations, ComposedComponents> = {}): UseGenerativeUIResult {
+>(
+  options: UseGenerativeUIOptions<
+    Declarations,
+    ComposedComponents
+  > = EMPTY_GENERATIVE_OPTIONS as UseGenerativeUIOptions<Declarations, ComposedComponents>,
+): UseGenerativeUIResult {
   const chat = useChatContext();
   const surfaces = useChatUISurfaces();
   const toolOutputs = useToolOutputs(chat.messages);
+
+  const toolErrorBoundary = options.toolOptions?.errorBoundary;
+  const toolErrorFallback = options.toolOptions?.errorFallback;
+  const toolOnWidgetError = options.toolOptions?.onWidgetError;
 
   const toolRenderer = useMemo(() => {
     const declarations = options.tools ?? (EMPTY_DECLARATIONS as unknown as Declarations);
@@ -220,28 +319,65 @@ export function useGenerativeUI<
     }
 
     return createToolUIRenderer(declarations, options.renderers, {
-      errorBoundary: true,
-      ...options.toolOptions,
+      errorBoundary: toolErrorBoundary ?? true,
+      errorFallback: toolErrorFallback,
+      onWidgetError: toolOnWidgetError,
     });
-  }, [options.tools, options.renderers, options.toolOptions]);
+  }, [options.tools, options.renderers, toolErrorBoundary, toolErrorFallback, toolOnWidgetError]);
 
   const compose = options.compose;
   const composeDecl = compose?.declaration;
   const composeComponents = compose?.components;
   const composeRenderers = compose?.renderers;
-  const composeOptions = useMemo<UseComposedUIRendererOptions>(
+  const composeOpts = compose?.options;
+
+  const composedOptions = useMemo<UseComposedUIRendererOptions>(
     () => ({
-      ...compose?.options,
+      loading: composeOpts?.loading,
+      error: composeOpts?.error,
+      progressive: composeOpts?.progressive,
+      errorBoundary: composeOpts?.errorBoundary,
+      errorFallback: composeOpts?.errorFallback,
+      onWidgetError: composeOpts?.onWidgetError,
+      maxDepth: composeOpts?.maxDepth,
+      maxRenderedNodes: composeOpts?.maxRenderedNodes,
+      toolOutputs: composeOpts?.toolOutputs,
+      autoSendMessage: composeOpts?.autoSendMessage ?? options.autoSendMessage,
+      autoSubmitToolResponse: composeOpts?.autoSubmitToolResponse,
+      onAction: composeOpts?.onAction,
+      onSubmitForm: composeOpts?.onSubmitForm,
+      onSubmitError: composeOpts?.onSubmitError,
+      onActionError: composeOpts?.onActionError ?? options.onActionError,
       layouts: options.layouts,
     }),
-    [compose?.options, options.layouts],
+    [
+      composeOpts?.loading,
+      composeOpts?.error,
+      composeOpts?.progressive,
+      composeOpts?.errorBoundary,
+      composeOpts?.errorFallback,
+      composeOpts?.onWidgetError,
+      composeOpts?.maxDepth,
+      composeOpts?.maxRenderedNodes,
+      composeOpts?.toolOutputs,
+      composeOpts?.autoSendMessage,
+      composeOpts?.autoSubmitToolResponse,
+      composeOpts?.onAction,
+      composeOpts?.onSubmitForm,
+      composeOpts?.onSubmitError,
+      composeOpts?.onActionError,
+      options.autoSendMessage,
+      options.onActionError,
+      options.layouts,
+    ],
   );
 
   const composedRenderer = useOptionalComposedUIRenderer(
     composeDecl,
     composeComponents,
     composeRenderers,
-    composeOptions,
+    composedOptions,
+    toolOutputs,
   );
 
   const renderToolUI = useMemo<ToolUIRenderFn>(() => {
@@ -258,16 +394,31 @@ export function useGenerativeUI<
     return composeToolUIRenderers(...active);
   }, [toolRenderer, composedRenderer]);
 
-  const surfaceCallbackRef = useRef({ chat, onSurfaceAction: options.onSurfaceAction });
-  surfaceCallbackRef.current = { chat, onSurfaceAction: options.onSurfaceAction };
+  const surfaceCallbackRef = useRef({
+    chat,
+    autoSendMessage: options.autoSendMessage,
+    onSurfaceAction: options.onSurfaceAction,
+    onActionError: options.onActionError,
+  });
+  surfaceCallbackRef.current = {
+    chat,
+    autoSendMessage: options.autoSendMessage,
+    onSurfaceAction: options.onSurfaceAction,
+    onActionError: options.onActionError,
+  };
 
   const handleSurfaceAction = useCallback(
     (action: ComposedUIAction, context: ComposedUIActionContext) => {
-      if (action.type === "send_message") {
-        void surfaceCallbackRef.current.chat.sendMessage({ text: action.prompt });
+      const current = surfaceCallbackRef.current;
+
+      if (action.type === "send_message" && current.autoSendMessage !== false) {
+        invokeAsyncSafely(
+          () => current.chat.sendMessage({ text: action.prompt }),
+          (err) => current.onActionError?.(err),
+        );
       }
 
-      surfaceCallbackRef.current.onSurfaceAction?.(action, context);
+      current.onSurfaceAction?.(action, context);
     },
     [],
   );
@@ -287,6 +438,7 @@ function useOptionalComposedUIRenderer<const Components extends readonly UIToolD
   components: Components | undefined,
   renderers: ComposedComponentRendererMap<Components> | undefined,
   options: UseComposedUIRendererOptions,
+  baseToolOutputs: ReadonlyMap<string, JsonValue>,
 ): ToolUIRenderFn | undefined {
   const placeholderDecl = useMemo<
     UIToolDeclaration<string, UIToolSchema<ComposedRenderTreeInput>, undefined>
@@ -302,11 +454,12 @@ function useOptionalComposedUIRenderer<const Components extends readonly UIToolD
   const emptyComponents = useMemo(() => [] as unknown as Components, []);
   const emptyRenderers = useMemo(() => ({}) as ComposedComponentRendererMap<Components>, []);
 
-  const renderer = useComposedUIRenderer(
+  const renderer = useComposedUIRendererInternal(
     declaration ?? placeholderDecl,
     components ?? emptyComponents,
     renderers ?? emptyRenderers,
     options,
+    baseToolOutputs,
   );
 
   return declaration !== undefined ? renderer : undefined;

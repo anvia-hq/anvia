@@ -10,7 +10,7 @@ import type {
   ToolResultOutput,
   ToolResultPart,
 } from "../../completion";
-import { Usage } from "../../completion";
+import { isJsonValue, Usage } from "../../completion";
 import { assertCompletionResponseIntegrity } from "../../completion/provider-output-error";
 import type { AgentHook, ToolApprovalRequestOptions, ToolHookArgs } from "../hooks";
 import { runControl, toolCallControl } from "../hooks";
@@ -78,7 +78,16 @@ export type ToolResultEventPayload = {
   structuredResult?: readonly ToolResultContentPart[] | undefined;
 };
 
-export type ToolExecutionEventPayload = ToolResultEventPayload | AgentToolEventPayload;
+export type ToolDataEventPayload = {
+  type: "data";
+  name: string;
+  data: JsonValue;
+  transient?: boolean | undefined;
+};
+
+export type ToolStreamEventPayload = AgentToolEventPayload | ToolDataEventPayload;
+
+export type ToolExecutionEventPayload = ToolResultEventPayload | ToolStreamEventPayload;
 
 export type ToolExecutionObservation = {
   turn: number;
@@ -117,7 +126,7 @@ export class ToolCallExecutor {
   async execute(
     toolCalls: readonly ToolCallPart[],
     onResult?: (result: ToolResultEventPayload) => void,
-    onStreamEvent?: (event: AgentToolEventPayload) => void,
+    onStreamEvent?: (event: ToolStreamEventPayload) => void,
     observation?: ToolExecutionObservation,
   ): Promise<ToolResultPart[]> {
     assertCompletionResponseIntegrity({
@@ -348,7 +357,7 @@ export class ToolCallExecutor {
   async executeResumed(
     pending: PendingToolExecution,
     onResult?: (result: ToolResultEventPayload) => void,
-    onStreamEvent?: (event: AgentToolEventPayload) => void,
+    onStreamEvent?: (event: ToolStreamEventPayload) => void,
     observation?: ToolExecutionObservation,
   ): Promise<ToolResultPart> {
     throwIfAborted(this.abortSignal);
@@ -496,7 +505,7 @@ export class ToolCallExecutor {
     effectiveArgs: string,
     toolObservation: ToolObserverScope,
     observation: ToolExecutionObservation | undefined,
-    onStreamEvent?: (event: AgentToolEventPayload) => void,
+    onStreamEvent?: (event: ToolStreamEventPayload) => void,
   ): Promise<AgentToolExecutionResult> {
     throwIfAborted(this.abortSignal);
     const step = observation?.turn ?? 0;
@@ -678,7 +687,7 @@ export class ToolCallExecutor {
     effectiveArgs: string,
     toolObservation: ToolObserverScope,
     observation: ToolExecutionObservation | undefined,
-    onStreamEvent?: (event: AgentToolEventPayload) => void,
+    onStreamEvent?: (event: ToolStreamEventPayload) => void,
   ): Promise<AgentToolExecutionResult> {
     const execute = (context?: Pick<ToolCallContext, "operationId">) =>
       this.runUncachedToolCall(
@@ -706,7 +715,7 @@ export class ToolCallExecutor {
     effectiveArgs: string,
     toolObservation: ToolObserverScope,
     observation: ToolExecutionObservation | undefined,
-    onStreamEvent: ((event: AgentToolEventPayload) => void) | undefined,
+    onStreamEvent: ((event: ToolStreamEventPayload) => void) | undefined,
     context: Pick<ToolCallContext, "operationId"> | undefined,
   ): Promise<AgentToolExecutionResult> {
     try {
@@ -714,6 +723,31 @@ export class ToolCallExecutor {
       const toolContext: ToolCallContext = {
         ...context,
         abortSignal: this.abortSignal,
+        emitData: (event) => {
+          if (this.abortSignal.aborted) return;
+
+          if (typeof event.name !== "string" || event.name.trim().length === 0) {
+            throw new TypeError("Tool data event name must be a non-empty string.");
+          }
+
+          if (!isJsonValue(event.data)) {
+            throw new TypeError(
+              `Tool data event "${event.name}" payload must be a strict JSON value.`,
+            );
+          }
+
+          const payload: ToolDataEventPayload = {
+            type: "data",
+            name: event.name,
+            data: event.data,
+          };
+
+          if (event.transient !== undefined) {
+            payload.transient = event.transient;
+          }
+
+          onStreamEvent?.(payload);
+        },
         emitStreamEvent: async (event) => {
           if (this.abortSignal.aborted) return;
 

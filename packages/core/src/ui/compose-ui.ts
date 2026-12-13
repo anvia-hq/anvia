@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { JsonObject, JsonValue } from "../completion/types";
 import type { ZodSchema } from "../schema/zod-schema";
+import type { ToolExample } from "../tool/create-tool";
 import type { Tool } from "../tool/tool";
 import {
   createUITool,
@@ -221,6 +222,8 @@ export type DefineComposeUIToolOptions<
   description?: string | undefined;
   components?: Components | undefined;
   outputSchema?: OutputSchema;
+  /** Worked examples shown with the tool definition. Set `false` to omit the built-in example. */
+  examples?: readonly ToolExample<z.ZodType<ComposedUIInput<Components>>>[] | false | undefined;
   maxDepth?: number | undefined;
   maxNodes?: number | undefined;
 };
@@ -576,13 +579,50 @@ export function defineComposeUITool<
 
   const description =
     options.description ??
-    `Compose a multi-widget UI layout from flat ID-referenced nodes (maxDepth=${maxDepth}, maxNodes=${maxNodes}).`;
+    `Compose a multi-widget UI layout from flat ID-referenced nodes (maxDepth=${maxDepth}, maxNodes=${maxNodes}). Use { "$path": "/key" } to bind fields from data and { "$refToolCallId": "<id>", "path": "/..." } to reference prior tool outputs without repeating rows.`;
+
+  let examples: readonly ToolExample<z.ZodType<ComposedUIInput<Components>>>[] | undefined;
+
+  if (options.examples === false) {
+    examples = undefined;
+  } else if (options.examples !== undefined) {
+    examples = options.examples;
+  } else if (maxDepth >= 2 && maxNodes >= 4) {
+    examples = [
+      {
+        input: {
+          rootId: "root",
+          data: { revenue: "$1.2M" },
+          nodes: [
+            { id: "root", kind: "card", title: "Summary", childIds: ["m1", "b1", "btn1"] },
+            {
+              id: "m1",
+              kind: "metric",
+              label: "Revenue",
+              value: { $path: "/revenue" },
+              trend: "up",
+            },
+            { id: "b1", kind: "badge", text: "On track", tone: "success" },
+            {
+              id: "btn1",
+              kind: "button",
+              label: "Compare Q2",
+              variant: "secondary",
+              action: { type: "send_message", prompt: "Compare with Q2" },
+            },
+          ],
+        },
+        note: "Flat ID-referenced layout with data binding and follow-up action.",
+      },
+    ];
+  }
 
   if (options.outputSchema === undefined) {
     return defineUITool({
       name,
       description,
       inputSchema,
+      examples,
     }) as UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, OutputSchema>;
   }
 
@@ -591,6 +631,7 @@ export function defineComposeUITool<
     description,
     inputSchema,
     outputSchema: options.outputSchema,
+    examples,
   }) as UIToolDefinition<Name, z.ZodType<ComposedUIInput<Components>>, OutputSchema>;
 }
 

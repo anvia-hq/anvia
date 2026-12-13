@@ -141,11 +141,11 @@ import {
 } from "./run-outcomes";
 import { assertNonnegativeSafeInteger, assertPositiveSafeInteger } from "./run-validation";
 import {
-  type AgentToolEventPayload,
   ToolCallExecutor,
   type ToolExecutionEventPayload,
   type ToolExecutionObservation,
   type ToolResultEventPayload,
+  type ToolStreamEventPayload,
 } from "./tool-execution";
 
 type AgentRunCreateOptions<
@@ -1397,7 +1397,7 @@ export class AgentRun<Output = string, M extends CompletionModel = CompletionMod
     toolCalls: ToolCallPart[],
     newMessages: MessageType[],
     onResult?: (result: ToolResultEventPayload) => void,
-    onStreamEvent?: (event: AgentToolEventPayload) => void,
+    onStreamEvent?: (event: ToolStreamEventPayload) => void,
     observation?: ToolExecutionObservation,
   ): Promise<ToolResultPart[]> {
     const executor = this.createToolExecutor(runId, newMessages);
@@ -1426,7 +1426,7 @@ export class AgentRun<Output = string, M extends CompletionModel = CompletionMod
     runId: string,
     newMessages: MessageType[],
     onResult: ((result: ToolResultEventPayload) => void) | undefined,
-    onStreamEvent: ((event: AgentToolEventPayload) => void) | undefined,
+    onStreamEvent: ((event: ToolStreamEventPayload) => void) | undefined,
     observation: ToolExecutionObservation,
   ): Promise<ToolResultPart[]> {
     const state = this.continuationState;

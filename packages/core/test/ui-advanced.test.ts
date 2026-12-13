@@ -25,6 +25,7 @@ import {
   createUITool,
   defineComposeUITool,
   defineUITool,
+  emitUISurface,
   evaluateFieldChecks,
   filterToolsForUICatalog,
   isA2UIMessage,
@@ -632,5 +633,99 @@ describe("mutable UI surfaces, catalog negotiation, and A2UI v1.0 interop", () =
     ];
     const roundTripped = a2uiComponentsToComposedNodes(composedNodesToA2UIComponents(nodes));
     expect(roundTripped).toEqual(nodes);
+  });
+
+  it("streams live UI surface updates directly from tool handlers via emitUISurface and attaches default compose_ui examples", async () => {
+    const syncJob = defineUITool({
+      name: "sync_job",
+      description: "Run sync.",
+      inputSchema: z.object({ id: z.string() }),
+      outputSchema: z.object({ ok: z.boolean() }),
+    });
+
+    const syncTool = createUITool(syncJob, {
+      handler: async ({ id }, context) => {
+        await emitUISurface(
+          context,
+          {
+            op: "create",
+            surfaceId: id,
+            rootId: "m1",
+            nodes: [{ id: "m1", kind: "metric", label: "Progress", value: { $path: "/pct" } }],
+            data: { pct: "50%" },
+          },
+          { transient: true },
+        );
+        return { ok: true };
+      },
+    });
+
+    let calls = 0;
+    const model: CompletionModel & StreamingCompletionModel = {
+      provider: "test",
+      modelId: "mock-surface",
+      capabilities: {
+        streaming: true,
+        tools: true,
+        toolChoice: true,
+        imageInput: false,
+        documentInput: false,
+        outputSchema: false,
+        reasoning: false,
+      },
+      async completion(): Promise<CompletionResponse> {
+        calls += 1;
+
+        if (calls === 1) {
+          return {
+            choice: [
+              {
+                type: "tool-call",
+                toolCallId: "call_sync",
+                toolName: "sync_job",
+                input: { id: "job-1" },
+              },
+            ],
+            usage: Usage.empty(),
+            rawResponse: {},
+          };
+        }
+
+        return {
+          choice: [{ type: "text", text: "Done." }],
+          usage: Usage.empty(),
+          rawResponse: {},
+        };
+      },
+      async *streamCompletion(
+        request: CompletionRequest,
+      ): AsyncIterable<CompletionModelStreamEvent> {
+        yield { type: "final", response: await this.completion(request) };
+      },
+    };
+
+    const agent = new Agent({ id: "surface-agent", model, tools: [syncTool] });
+    const events: unknown[] = [];
+    for await (const event of agent.stream({ prompt: "Sync" })) {
+      events.push(event);
+    }
+
+    const dataEvent = events.find(
+      (event): event is { type: "data"; name: string; transient?: boolean; data: unknown } =>
+        typeof event === "object" &&
+        event !== null &&
+        (event as { type?: unknown }).type === "data",
+    );
+    expect(dataEvent?.name).toBe(ANVIA_UI_SURFACE_EVENT);
+    expect(dataEvent?.transient).toBe(true);
+
+    const withExamples = defineComposeUITool();
+    expect(withExamples.examples?.length).toBe(1);
+    const toolDef = await createComposeUITool(withExamples).definition("");
+    expect(toolDef.description).toContain("Examples:");
+    expect(toolDef.description).toContain("$path");
+
+    const withoutExamples = defineComposeUITool({ examples: false });
+    expect(withoutExamples.examples).toBeUndefined();
   });
 });

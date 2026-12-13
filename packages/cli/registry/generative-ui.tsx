@@ -149,17 +149,23 @@ function StyledDivider({ label }: UIDividerProps) {
   return <hr className="my-1 border-0 border-t border-border" />;
 }
 
-function StyledTabs({ tabs, defaultTabId }: UITabsProps) {
+function StyledTabs({ tabs, defaultTabId, activeTabId, onTabChange }: UITabsProps) {
   const baseId = useId();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const initialId = tabs.find((tab) => tab.id === defaultTabId)?.id ?? tabs[0]?.id ?? "";
-  const [activeId, setActiveId] = useState(initialId);
+  const [uncontrolledId, setUncontrolledId] = useState(initialId);
+  const currentId = activeTabId ?? uncontrolledId;
+
+  const selectTab = (tabId: string) => {
+    setUncontrolledId(tabId);
+    onTabChange?.(tabId);
+  };
 
   if (tabs.length === 0) return null;
 
   const activeIndex = Math.max(
     0,
-    tabs.findIndex((tab) => tab.id === activeId),
+    tabs.findIndex((tab) => tab.id === currentId),
   );
   const activeTab = tabs[activeIndex];
 
@@ -182,7 +188,7 @@ function StyledTabs({ tabs, defaultTabId }: UITabsProps) {
     const targetTab = tabs[nextIndex];
 
     if (targetTab !== undefined) {
-      setActiveId(targetTab.id);
+      selectTab(targetTab.id);
       tabRefs.current[nextIndex]?.focus();
     }
   };
@@ -208,7 +214,7 @@ function StyledTabs({ tabs, defaultTabId }: UITabsProps) {
               role="tab"
               tabIndex={selected ? 0 : -1}
               type="button"
-              onClick={() => setActiveId(tab.id)}
+              onClick={() => selectTab(tab.id)}
               onKeyDown={(event) => handleKeyDown(event, idx)}
             >
               {tab.label}
@@ -264,7 +270,10 @@ function StyledInput({
   const errorId = `${inputId}-error`;
   const borderClass = error !== undefined ? "border-destructive" : "border-input";
   const fieldClass = `w-full rounded-lg border ${borderClass} bg-background px-3 py-2 text-sm text-foreground ${FOCUS_RING_CLASS}`;
-  const safeInputType = inputType === "email" || inputType === "number" ? inputType : "text";
+  const safeInputType =
+    inputType === "email" || inputType === "number" || inputType === "password"
+      ? inputType
+      : "text";
 
   return (
     <div className="grid gap-1.5">

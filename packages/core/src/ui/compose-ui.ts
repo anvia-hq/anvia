@@ -125,7 +125,7 @@ export type ComposedInputNode = {
   kind: "input";
   name: string;
   label?: string | undefined;
-  inputType?: "text" | "email" | "number" | "textarea" | undefined;
+  inputType?: "text" | "email" | "number" | "textarea" | "password" | undefined;
   placeholder?: string | undefined;
   defaultValue?: string | undefined;
   bindPath?: string | undefined;
@@ -467,7 +467,7 @@ function createBuiltInNodeSchemas() {
     kind: z.literal("input"),
     name: z.string().min(1),
     label: z.string().optional(),
-    inputType: z.enum(["text", "email", "number", "textarea"]).optional(),
+    inputType: z.enum(["text", "email", "number", "textarea", "password"]).optional(),
     placeholder: z.string().optional(),
     defaultValue: z.string().optional(),
     bindPath: z.string().optional(),

@@ -241,13 +241,66 @@ function resolveOptionalText(value: unknown, context: DataBindingContext): strin
   return String(resolved);
 }
 
+function resolveScopedBindPath(
+  bindPath: string | undefined,
+  itemBasePath: string | undefined,
+): string | undefined {
+  if (bindPath === undefined) return undefined;
+
+  if (bindPath.startsWith("/")) return bindPath;
+
+  if (itemBasePath !== undefined) {
+    return `${itemBasePath}/${bindPath.replace(/^\/+/, "")}`;
+  }
+
+  return bindPath;
+}
+
+function resolveListItemBasePath(
+  itemsPath: string,
+  parentItemBasePath: string | undefined,
+  index: number,
+): string | undefined {
+  if (itemsPath.startsWith("/")) {
+    const trimmed = itemsPath === "/" ? "" : itemsPath.replace(/\/+$/, "");
+    return `${trimmed}/${index}`;
+  }
+
+  if (parentItemBasePath !== undefined) {
+    const trimmed = itemsPath.replace(/^\/+/, "").replace(/\/+$/, "");
+    return trimmed.length > 0 ? `${parentItemBasePath}/${trimmed}/${index}` : undefined;
+  }
+
+  return undefined;
+}
+
+function resolveFieldKey(fieldName: string, keyPrefix: string): string {
+  return keyPrefix === "" ? fieldName : `${keyPrefix}.${fieldName}`;
+}
+
 function resolveFieldValue(
   field: FormFieldNode,
   dataModel: JsonObject,
   formValues: Readonly<Record<string, JsonValue>>,
+  fieldKey: string,
+  effectiveBindPath: string | undefined,
+  bindingContext: DataBindingContext,
 ): JsonValue {
-  if (field.bindPath !== undefined) {
-    const bound = resolveJsonPointer(dataModel, field.bindPath);
+  if (Object.hasOwn(formValues, fieldKey)) {
+    const stored = formValues[fieldKey];
+
+    if (
+      stored !== undefined &&
+      (effectiveBindPath === undefined || !effectiveBindPath.startsWith("/"))
+    ) {
+      return stored;
+    }
+  }
+
+  if (effectiveBindPath !== undefined) {
+    const bound = effectiveBindPath.startsWith("/")
+      ? resolveJsonPointer(dataModel, effectiveBindPath)
+      : resolveBoundValue({ $path: effectiveBindPath }, bindingContext);
 
     if (field.kind === "checkbox") {
       if (typeof bound === "boolean") return bound;
@@ -256,8 +309,8 @@ function resolveFieldValue(
     }
   }
 
-  if (Object.hasOwn(formValues, field.name)) {
-    const stored = formValues[field.name];
+  if (Object.hasOwn(formValues, fieldKey)) {
+    const stored = formValues[fieldKey];
 
     if (stored !== undefined) return stored;
   }
@@ -274,16 +327,38 @@ function resolveFieldValue(
   return field.defaultValue ?? "";
 }
 
+type TabSelectionStep = Readonly<{
+  tabsId: string;
+  tabId: string;
+}>;
+
+type CollectedFormField = Readonly<{
+  field: FormFieldNode;
+  fieldKey: string;
+  effectiveBindPath: string | undefined;
+  bindingContext: DataBindingContext;
+  tabPath: readonly TabSelectionStep[];
+}>;
+
 function collectReachableFormFields(
   byId: ReadonlyMap<string, ComposedRenderNode>,
   rootId: string,
+  rootBindingContext: DataBindingContext,
   maxDepth: number,
   maxNodes: number,
-): FormFieldNode[] {
-  const fields: FormFieldNode[] = [];
+): CollectedFormField[] {
+  const fields: CollectedFormField[] = [];
   let visitedCount = 0;
 
-  const walk = (nodeId: string, depth: number, trail: Set<string>): void => {
+  const walk = (
+    nodeId: string,
+    depth: number,
+    trail: Set<string>,
+    bindingContext: DataBindingContext,
+    keyPrefix: string,
+    itemBasePath: string | undefined,
+    tabPath: readonly TabSelectionStep[],
+  ): void => {
     if (depth > maxDepth || trail.has(nodeId) || visitedCount >= maxNodes) return;
 
     const node = byId.get(nodeId);
@@ -293,9 +368,17 @@ function collectReachableFormFields(
     visitedCount += 1;
     const nextTrail = new Set(trail);
     nextTrail.add(nodeId);
+    const key = keyPrefix ? `${keyPrefix}:${node.id}` : node.id;
 
     if (node.kind === "input" || node.kind === "select" || node.kind === "checkbox") {
-      fields.push(node as FormFieldNode);
+      const formField = node as FormFieldNode;
+      fields.push({
+        field: formField,
+        fieldKey: resolveFieldKey(formField.name, keyPrefix),
+        effectiveBindPath: resolveScopedBindPath(formField.bindPath, itemBasePath),
+        bindingContext,
+        tabPath,
+      });
       return;
     }
 
@@ -304,7 +387,9 @@ function collectReachableFormFields(
 
       if (Array.isArray(childIds)) {
         for (const childId of childIds) {
-          if (typeof childId === "string") walk(childId, depth + 1, nextTrail);
+          if (typeof childId === "string") {
+            walk(childId, depth + 1, nextTrail, bindingContext, keyPrefix, itemBasePath, tabPath);
+          }
         }
       }
 
@@ -319,16 +404,47 @@ function collectReachableFormFields(
           if (
             typeof tab === "object" &&
             tab !== null &&
+            typeof (tab as { id?: unknown }).id === "string" &&
             typeof (tab as { childId?: unknown }).childId === "string"
           ) {
-            walk((tab as { childId: string }).childId, depth + 1, nextTrail);
+            const tabEntry = tab as { id: string; childId: string };
+            walk(tabEntry.childId, depth + 1, nextTrail, bindingContext, keyPrefix, itemBasePath, [
+              ...tabPath,
+              { tabsId: key, tabId: tabEntry.id },
+            ]);
           }
+        }
+      }
+
+      return;
+    }
+
+    if (node.kind === "list") {
+      const listNode = node as Extract<ComposedRenderNode, { kind: "list" }>;
+      const resolvedItems =
+        typeof listNode.itemsPath === "string"
+          ? resolveBoundValue({ $path: listNode.itemsPath }, bindingContext)
+          : undefined;
+      const items = Array.isArray(resolvedItems) ? resolvedItems : [];
+
+      if (typeof listNode.itemTemplateId === "string") {
+        for (let idx = 0; idx < items.length; idx += 1) {
+          const nextItemBasePath = resolveListItemBasePath(listNode.itemsPath, itemBasePath, idx);
+          walk(
+            listNode.itemTemplateId,
+            depth + 1,
+            nextTrail,
+            { ...bindingContext, item: items[idx], index: idx },
+            `${key}[${idx}]`,
+            nextItemBasePath,
+            tabPath,
+          );
         }
       }
     }
   };
 
-  walk(rootId, 1, new Set());
+  walk(rootId, 1, new Set(), rootBindingContext, "", undefined, []);
   return fields;
 }
 
@@ -369,6 +485,7 @@ export function ComposedUITree({
   const [dataModel, setDataModel] = useState<JsonObject>(() => (tree.data ? { ...tree.data } : {}));
   const [formValues, setFormValues] = useState<Record<string, JsonValue>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [activeTabIds, setActiveTabIds] = useState<Record<string, string>>({});
   const dirtyPathsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -380,19 +497,21 @@ export function ComposedUITree({
     byId.set(node.id, node);
   }
 
+  const rootBindingContext: DataBindingContext = { data: dataModel, toolOutputs };
+
   const updateFieldValue = (
-    name: string,
-    bindPath: string | undefined,
+    fieldKey: string,
+    effectiveBindPath: string | undefined,
     value: JsonValue,
     checks?: readonly ComposedUIFieldCheck[],
   ): void => {
-    setFormValues((prev) => ({ ...prev, [name]: value }));
+    setFormValues((prev) => ({ ...prev, [fieldKey]: value }));
 
-    if (bindPath !== undefined) {
-      dirtyPathsRef.current.add(bindPath);
+    if (effectiveBindPath !== undefined && effectiveBindPath.startsWith("/")) {
+      dirtyPathsRef.current.add(effectiveBindPath);
       setDataModel((prev) => {
         try {
-          return setJsonPointer(prev, bindPath, value);
+          return setJsonPointer(prev, effectiveBindPath, value);
         } catch {
           return prev;
         }
@@ -405,9 +524,9 @@ export function ComposedUITree({
         const next = { ...prev };
 
         if (err === undefined) {
-          delete next[name];
+          delete next[fieldKey];
         } else {
-          next[name] = err;
+          next[fieldKey] = err;
         }
 
         return next;
@@ -415,15 +534,32 @@ export function ComposedUITree({
     }
   };
 
-  const buildCurrentFormSnapshot = (): {
-    fields: FormFieldNode[];
+  const buildCurrentFormSnapshot = (
+    scopeNodeId?: string,
+  ): {
+    fields: CollectedFormField[];
     values: Record<string, JsonValue>;
   } => {
-    const fields = collectReachableFormFields(byId, tree.rootId, maxDepth, maxRenderedNodes);
-    const values: Record<string, JsonValue> = { ...formValues };
+    const startNodeId =
+      scopeNodeId !== undefined && byId.has(scopeNodeId) ? scopeNodeId : tree.rootId;
+    const fields = collectReachableFormFields(
+      byId,
+      startNodeId,
+      rootBindingContext,
+      maxDepth,
+      maxRenderedNodes,
+    );
+    const values: Record<string, JsonValue> = scopeNodeId !== undefined ? {} : { ...formValues };
 
-    for (const field of fields) {
-      values[field.name] = resolveFieldValue(field, dataModel, formValues);
+    for (const collected of fields) {
+      values[collected.fieldKey] = resolveFieldValue(
+        collected.field,
+        dataModel,
+        formValues,
+        collected.fieldKey,
+        collected.effectiveBindPath,
+        collected.bindingContext,
+      );
     }
 
     return { fields, values };
@@ -434,21 +570,38 @@ export function ComposedUITree({
       return;
     }
 
-    const { fields, values } = buildCurrentFormSnapshot();
+    const scopeNodeId = action.type === "submit_form" ? action.formId : undefined;
+    const { fields, values } = buildCurrentFormSnapshot(scopeNodeId);
 
     if (action.type === "submit_form") {
       const errors: Record<string, string> = {};
-      for (const field of fields) {
-        const err = evaluateFieldChecks(values[field.name], field.checks);
+      let firstFailingTabPath: readonly TabSelectionStep[] | undefined;
+
+      for (const collected of fields) {
+        const err = evaluateFieldChecks(values[collected.fieldKey], collected.field.checks);
 
         if (err !== undefined) {
-          errors[field.name] = err;
+          errors[collected.fieldKey] = err;
+
+          if (firstFailingTabPath === undefined && collected.tabPath.length > 0) {
+            firstFailingTabPath = collected.tabPath;
+          }
         }
       }
 
       setFieldErrors(errors);
 
       if (Object.keys(errors).length > 0) {
+        if (firstFailingTabPath !== undefined) {
+          setActiveTabIds((prev) => {
+            const next = { ...prev };
+            for (const step of firstFailingTabPath) {
+              next[step.tabsId] = step.tabId;
+            }
+            return next;
+          });
+        }
+
         return;
       }
 
@@ -480,6 +633,7 @@ export function ComposedUITree({
     trail: Set<string>,
     bindingContext: DataBindingContext,
     keyPrefix = "",
+    itemBasePath?: string,
   ): ReactNode => {
     if (depth > maxDepth || trail.has(nodeId) || renderedCount >= maxRenderedNodes) {
       return null;
@@ -507,7 +661,14 @@ export function ComposedUITree({
               gap: stackNode.gap,
               children: childIds.map((childId) =>
                 typeof childId === "string"
-                  ? renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix)
+                  ? renderNode(
+                      childId,
+                      depth + 1,
+                      nextTrail,
+                      bindingContext,
+                      keyPrefix,
+                      itemBasePath,
+                    )
                   : null,
               ),
             })}
@@ -524,7 +685,14 @@ export function ComposedUITree({
               gap: gridNode.gap,
               children: childIds.map((childId) =>
                 typeof childId === "string"
-                  ? renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix)
+                  ? renderNode(
+                      childId,
+                      depth + 1,
+                      nextTrail,
+                      bindingContext,
+                      keyPrefix,
+                      itemBasePath,
+                    )
                   : null,
               ),
             })}
@@ -541,7 +709,14 @@ export function ComposedUITree({
               subtitle: resolveOptionalText(cardNode.subtitle, bindingContext),
               children: childIds.map((childId) =>
                 typeof childId === "string"
-                  ? renderNode(childId, depth + 1, nextTrail, bindingContext, keyPrefix)
+                  ? renderNode(
+                      childId,
+                      depth + 1,
+                      nextTrail,
+                      bindingContext,
+                      keyPrefix,
+                      itemBasePath,
+                    )
                   : null,
               ),
             })}
@@ -603,12 +778,21 @@ export function ComposedUITree({
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderTabs({
               defaultTabId: tabsNode.defaultTabId,
+              activeTabId: activeTabIds[key],
+              onTabChange: (tabId) => setActiveTabIds((prev) => ({ ...prev, [key]: tabId })),
               tabs: tabs.map((tab) => ({
                 id: tab.id,
                 label: tab.label,
                 content:
                   typeof tab.childId === "string"
-                    ? renderNode(tab.childId, depth + 1, nextTrail, bindingContext, keyPrefix)
+                    ? renderNode(
+                        tab.childId,
+                        depth + 1,
+                        nextTrail,
+                        bindingContext,
+                        keyPrefix,
+                        itemBasePath,
+                      )
                     : null,
               })),
             })}
@@ -644,6 +828,7 @@ export function ComposedUITree({
                       nextTrail,
                       { ...bindingContext, item, index: idx },
                       `${key}[${idx}]`,
+                      resolveListItemBasePath(listNode.itemsPath, itemBasePath, idx),
                     )
                   : null,
               ),
@@ -665,18 +850,29 @@ export function ComposedUITree({
       }
       case "input": {
         const inputNode = node as Extract<ComposedRenderNode, { kind: "input" }>;
-        const value = String(resolveFieldValue(inputNode, dataModel, formValues));
+        const fieldKey = resolveFieldKey(inputNode.name, keyPrefix);
+        const effectiveBindPath = resolveScopedBindPath(inputNode.bindPath, itemBasePath);
+        const value = String(
+          resolveFieldValue(
+            inputNode,
+            dataModel,
+            formValues,
+            fieldKey,
+            effectiveBindPath,
+            bindingContext,
+          ),
+        );
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderInput({
-              name: inputNode.name,
+              name: fieldKey,
               label: inputNode.label,
               inputType: inputNode.inputType,
               placeholder: inputNode.placeholder,
               value,
-              error: fieldErrors[inputNode.name],
+              error: fieldErrors[fieldKey],
               onChange: (next) =>
-                updateFieldValue(inputNode.name, inputNode.bindPath, next, inputNode.checks),
+                updateFieldValue(fieldKey, effectiveBindPath, next, inputNode.checks),
             })}
           </div>
         );
@@ -684,38 +880,55 @@ export function ComposedUITree({
       case "select": {
         const selectNode = node as Extract<ComposedRenderNode, { kind: "select" }>;
         const options = Array.isArray(selectNode.options) ? selectNode.options : [];
-        const value = String(resolveFieldValue(selectNode, dataModel, formValues));
+        const fieldKey = resolveFieldKey(selectNode.name, keyPrefix);
+        const effectiveBindPath = resolveScopedBindPath(selectNode.bindPath, itemBasePath);
+        const value = String(
+          resolveFieldValue(
+            selectNode,
+            dataModel,
+            formValues,
+            fieldKey,
+            effectiveBindPath,
+            bindingContext,
+          ),
+        );
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderSelect({
-              name: selectNode.name,
+              name: fieldKey,
               label: selectNode.label,
               options,
               value,
-              error: fieldErrors[selectNode.name],
+              error: fieldErrors[fieldKey],
               onChange: (next) =>
-                updateFieldValue(selectNode.name, selectNode.bindPath, next, selectNode.checks),
+                updateFieldValue(fieldKey, effectiveBindPath, next, selectNode.checks),
             })}
           </div>
         );
       }
       case "checkbox": {
         const checkboxNode = node as Extract<ComposedRenderNode, { kind: "checkbox" }>;
-        const checked = Boolean(resolveFieldValue(checkboxNode, dataModel, formValues));
+        const fieldKey = resolveFieldKey(checkboxNode.name, keyPrefix);
+        const effectiveBindPath = resolveScopedBindPath(checkboxNode.bindPath, itemBasePath);
+        const checked = Boolean(
+          resolveFieldValue(
+            checkboxNode,
+            dataModel,
+            formValues,
+            fieldKey,
+            effectiveBindPath,
+            bindingContext,
+          ),
+        );
         return (
           <div data-ui-node={key} key={key} style={{ display: "contents" }}>
             {renderCheckbox({
-              name: checkboxNode.name,
+              name: fieldKey,
               label: checkboxNode.label,
               checked,
-              error: fieldErrors[checkboxNode.name],
+              error: fieldErrors[fieldKey],
               onChange: (next) =>
-                updateFieldValue(
-                  checkboxNode.name,
-                  checkboxNode.bindPath,
-                  next,
-                  checkboxNode.checks,
-                ),
+                updateFieldValue(fieldKey, effectiveBindPath, next, checkboxNode.checks),
             })}
           </div>
         );

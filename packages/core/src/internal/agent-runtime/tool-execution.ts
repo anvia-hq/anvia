@@ -145,6 +145,7 @@ export class ToolCallExecutor {
       let skipped = false;
       let toolExecutionFailed = false;
       let effectiveArgs = args;
+      let parsedInput: unknown;
 
       try {
         const callAction = await this.activeHook?.onToolCall?.({
@@ -238,6 +239,7 @@ export class ToolCallExecutor {
             }
 
             if (prepared !== undefined) {
+              parsedInput = prepared.input;
               const approvalContext = createApprovalContext(
                 prepared.input,
                 hookArgs,
@@ -289,6 +291,8 @@ export class ToolCallExecutor {
           internalCallId,
           hookArgs,
           effectiveArgs,
+          parsedInput,
+          allowFormatModelOutput: !skipped && !toolExecutionFailed,
           output,
           skipped,
           failed: toolExecutionFailed,
@@ -390,6 +394,8 @@ export class ToolCallExecutor {
         internalCallId,
         hookArgs,
         effectiveArgs,
+        parsedInput: prepared.input,
+        allowFormatModelOutput: !outcome.failed,
         output: outcome.output,
         skipped: false,
         failed: outcome.failed,
@@ -436,6 +442,10 @@ export class ToolCallExecutor {
         internalCallId,
         hookArgs,
         effectiveArgs,
+        parsedInput: pending.input,
+        allowFormatModelOutput:
+          tool.requiresResponse === true &&
+          (initialOutput.type === "json" || initialOutput.type === "text"),
         output: initialOutput,
         skipped: true,
         failed: false,
@@ -537,6 +547,8 @@ export class ToolCallExecutor {
     internalCallId: string;
     hookArgs: ToolHookArgs;
     effectiveArgs: string;
+    parsedInput?: unknown;
+    allowFormatModelOutput: boolean;
     output: NormalizedToolOutput;
     skipped: boolean;
     failed: boolean;
@@ -549,6 +561,7 @@ export class ToolCallExecutor {
     let output = args.output;
     let result = toolOutputToText(output);
     let structuredResult = toolOutputToStructuredResult(output);
+    let middlewareReplaced = false;
 
     if (!isSkillTool(args.tool)) {
       const middlewareReplacement = await runToolResultMiddlewares(this.activeMiddlewares(), {
@@ -565,6 +578,7 @@ export class ToolCallExecutor {
         output = middlewareReplacement;
         result = toolOutputToText(middlewareReplacement);
         structuredResult = toolOutputToStructuredResult(middlewareReplacement);
+        middlewareReplaced = true;
       }
     }
 
@@ -579,6 +593,20 @@ export class ToolCallExecutor {
     });
 
     throwIfAborted(this.abortSignal);
+
+    let modelOutput: ToolResultOutput = output;
+
+    if (
+      args.allowFormatModelOutput &&
+      !args.failed &&
+      !middlewareReplaced &&
+      args.tool?.formatModelOutput !== undefined &&
+      (output.type === "json" || output.type === "text")
+    ) {
+      modelOutput = normalizeToolResultOutput(
+        args.tool.formatModelOutput(output.value, args.parsedInput),
+      );
+    }
 
     if (!args.failed) {
       await args.toolObservation.end({
@@ -612,20 +640,6 @@ export class ToolCallExecutor {
     if (args.toolCall.callId !== undefined) resultPayload.callId = args.toolCall.callId;
 
     args.onResult?.(resultPayload);
-
-    let modelOutput: ToolResultOutput = output;
-
-    if (!args.failed && args.tool?.formatModelOutput !== undefined) {
-      const rawValue = output.type === "json" || output.type === "text" ? output.value : output;
-      let parsedArgs: unknown;
-      try {
-        const jsonArgs = parseToolArgs(args.effectiveArgs);
-        parsedArgs = args.tool.parseInput ? args.tool.parseInput(jsonArgs) : jsonArgs;
-      } catch {
-        parsedArgs = undefined;
-      }
-      modelOutput = normalizeToolResultOutput(args.tool.formatModelOutput(rawValue, parsedArgs));
-    }
 
     let resultPart: ToolResultPart = {
       type: "tool-result",

@@ -61,7 +61,7 @@ function applyDataPayloadToSurfaces(
   surfaces: ReadonlyMap<string, UISurfaceState>,
   name: string,
   data: unknown,
-): Map<string, UISurfaceState> {
+): ReadonlyMap<string, UISurfaceState> {
   if (name === ANVIA_UI_SURFACE_EVENT) {
     if (isUISurfaceEvent(data)) {
       return applyUISurfaceEvent(surfaces, data);
@@ -69,7 +69,7 @@ function applyDataPayloadToSurfaces(
 
     if (Array.isArray(data)) {
       const valid = data.filter(isUISurfaceEvent);
-      return valid.length > 0 ? applyUISurfaceEvents(surfaces, valid) : new Map(surfaces);
+      return valid.length > 0 ? applyUISurfaceEvents(surfaces, valid) : surfaces;
     }
   }
 
@@ -80,11 +80,11 @@ function applyDataPayloadToSurfaces(
 
     if (Array.isArray(data)) {
       const valid = data.filter(isA2UIMessage);
-      return valid.length > 0 ? applyA2UIMessages(surfaces, valid) : new Map(surfaces);
+      return valid.length > 0 ? applyA2UIMessages(surfaces, valid) : surfaces;
     }
   }
 
-  return new Map(surfaces);
+  return surfaces;
 }
 
 /**
@@ -95,7 +95,7 @@ export function extractUISurfacesFromMessages<
   Metadata extends ClientMetadata = ClientMetadata,
   Data extends ClientDataMap = ClientDataMap,
 >(messages: readonly UIMessage<Metadata, Data>[]): Map<string, UISurfaceState> {
-  let surfaces = new Map<string, UISurfaceState>();
+  let surfaces: ReadonlyMap<string, UISurfaceState> = new Map<string, UISurfaceState>();
 
   for (const message of messages) {
     for (const part of message.parts) {
@@ -105,12 +105,13 @@ export function extractUISurfacesFromMessages<
     }
   }
 
-  return surfaces;
+  return surfaces instanceof Map ? surfaces : new Map(surfaces);
 }
 
 /**
  * Applies a live `ClientStreamEvent` (`type === "data"`) to a surface map, including transient
- * surface updates that are not persisted into message parts.
+ * surface updates that are not persisted into message parts. Returns the original `surfaces`
+ * reference unchanged when the event does not modify any surface.
  */
 export function applyClientStreamEventToSurfaces<
   Metadata extends ClientMetadata = ClientMetadata,
@@ -118,9 +119,9 @@ export function applyClientStreamEventToSurfaces<
 >(
   surfaces: ReadonlyMap<string, UISurfaceState>,
   event: ClientStreamEvent<Metadata, Data>,
-): Map<string, UISurfaceState> {
+): ReadonlyMap<string, UISurfaceState> {
   if (event.type !== "data") {
-    return new Map(surfaces);
+    return surfaces;
   }
 
   return applyDataPayloadToSurfaces(surfaces, event.name, event.data);

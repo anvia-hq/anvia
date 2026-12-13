@@ -126,6 +126,40 @@ describe("UI surfaces and tool output bindings (@anvia/client)", () => {
     });
 
     expect(surfaces.get("progress")?.data).toEqual({ step: "3/3" });
+
+    const unchanged = applyClientStreamEventToSurfaces(surfaces, {
+      type: "text_delta",
+      runId: "run-1",
+      messageId: "m1",
+      partId: "p1",
+      delta: "hi",
+    });
+    expect(unchanged).toBe(surfaces);
+  });
+
+  it("ignores malformed or forbidden-pointer persisted surface payloads without crashing", () => {
+    const messages: UIMessage[] = [
+      {
+        id: "m1",
+        role: "assistant",
+        parts: [
+          {
+            id: "d1",
+            type: "data",
+            name: ANVIA_UI_SURFACE_EVENT,
+            data: { op: "update_data", surfaceId: "s1", path: "/__proto__/x", value: true },
+          },
+          {
+            id: "d2",
+            type: "data",
+            name: A2UI_DATA_EVENT,
+            data: { updateComponents: {} },
+          },
+        ],
+      },
+    ];
+
+    expect(extractUISurfacesFromMessages(messages).size).toBe(0);
   });
 
   it("re-exports UI catalog metadata helpers", () => {

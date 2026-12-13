@@ -10,12 +10,12 @@ import {
 } from "@anvia/client";
 import type { JsonObject, JsonValue } from "@anvia/core/completion";
 import type { ComposedUIAction } from "@anvia/core/ui";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
 import {
   type ComposedLayoutOverrides,
   type ComposedRenderNode,
-  ComposedUITree,
   type ComposedUIActionContext,
+  ComposedUITree,
 } from "./composed-ui";
 import { ToolUIErrorBoundary } from "./error-boundary";
 import type { UIToolSchema } from "./tool-ui";
@@ -45,6 +45,7 @@ export type UISurfaceRendererProps = {
   onAction?: ((action: ComposedUIAction, context: ComposedUIActionContext) => void) | undefined;
   onSubmitForm?: ((values: Record<string, JsonValue>, data: JsonObject) => void) | undefined;
   errorFallback?: ((error: Error, reset: () => void) => ReactNode) | undefined;
+  onWidgetError?: ((error: Error) => void) | undefined;
   maxDepth?: number | undefined;
 };
 
@@ -58,14 +59,26 @@ export function UISurfaceRenderer({
   onAction,
   onSubmitForm,
   errorFallback,
+  onWidgetError,
   maxDepth,
 }: UISurfaceRendererProps) {
+  const revisionRef = useRef<{ surface: UISurfaceState; rev: number }>({ surface, rev: 0 });
+
+  if (revisionRef.current.surface !== surface) {
+    revisionRef.current = { surface, rev: revisionRef.current.rev + 1 };
+  }
+
   return (
     <div data-surface-id={surface.surfaceId} data-ui-component="surface">
-      <ToolUIErrorBoundary fallback={errorFallback} resetKey={surface.surfaceId}>
+      <ToolUIErrorBoundary
+        fallback={errorFallback}
+        onError={onWidgetError}
+        resetKey={`${surface.surfaceId}:${revisionRef.current.rev}`}
+      >
         <ComposedUITree
           componentSchemas={componentSchemas}
           components={components}
+          key={surface.surfaceId}
           layouts={layouts}
           maxDepth={maxDepth}
           onAction={onAction}
@@ -91,6 +104,7 @@ export type A2UISurfaceRendererProps = {
   onAction?: ((action: ComposedUIAction, context: ComposedUIActionContext) => void) | undefined;
   onSubmitForm?: ((values: Record<string, JsonValue>, data: JsonObject) => void) | undefined;
   errorFallback?: ((error: Error, reset: () => void) => ReactNode) | undefined;
+  onWidgetError?: ((error: Error) => void) | undefined;
   maxDepth?: number | undefined;
 };
 
@@ -107,6 +121,7 @@ export function A2UISurfaceRenderer({
   onAction,
   onSubmitForm,
   errorFallback,
+  onWidgetError,
   maxDepth,
 }: A2UISurfaceRendererProps) {
   const surfaces = useMemo(() => applyA2UIMessages(new Map(), messages), [messages]);
@@ -121,10 +136,12 @@ export function A2UISurfaceRenderer({
         componentSchemas={componentSchemas}
         components={components}
         errorFallback={errorFallback}
+        key={target.surfaceId}
         layouts={layouts}
         maxDepth={maxDepth}
         onAction={onAction}
         onSubmitForm={onSubmitForm}
+        onWidgetError={onWidgetError}
         surface={target}
       />
     );
@@ -142,6 +159,7 @@ export function A2UISurfaceRenderer({
           maxDepth={maxDepth}
           onAction={onAction}
           onSubmitForm={onSubmitForm}
+          onWidgetError={onWidgetError}
           surface={surface}
         />
       ))}

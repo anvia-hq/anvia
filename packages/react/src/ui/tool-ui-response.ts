@@ -1,7 +1,7 @@
 import type { ClientInteraction } from "@anvia/client";
 import type { AgentToolResponseRequest } from "@anvia/core/agent/interactions";
 import type { JsonValue } from "@anvia/core/completion";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChatContext, useHumanInput } from "../contexts";
 import {
   formatValidationError,
@@ -41,16 +41,31 @@ export function useToolUIResponse<
   type Output = OutputSchema extends UIToolSchema ? UIToolSchemaOutput<OutputSchema> : JsonValue;
   const chat = useChatContext();
   const { responses } = useHumanInput();
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [localSubmitting, setLocalSubmitting] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const submittingRef = useRef(false);
 
   const interaction = useMemo(() => {
     const matching = responses.all.filter((item) => item.request.toolCallId === toolCallId);
     return matching.find((item) => item.status === "pending") ?? matching.at(-1);
   }, [responses.all, toolCallId]);
 
+  const interactionId = interaction?.request.id;
+
+  useEffect(() => {
+    setError(undefined);
+  }, [toolCallId, interactionId]);
+
+  const isChatResponding =
+    interactionId !== undefined && chat.respondingInteractions?.has(interactionId) === true;
+  const isSubmitting = localSubmitting || isChatResponding;
+
   const submit = useCallback(
     async (output: Output): Promise<boolean> => {
+      if (submittingRef.current || isChatResponding) {
+        return false;
+      }
+
       if (interaction === undefined || interaction.status !== "pending") {
         setError(`No pending response interaction for "${definition.name}".`);
         return false;
@@ -70,7 +85,8 @@ export function useToolUIResponse<
       }
 
       setError(undefined);
-      setIsSubmitting(true);
+      submittingRef.current = true;
+      setLocalSubmitting(true);
       try {
         await chat.respondToInteraction({
           interactionId: interaction.request.id,
@@ -84,10 +100,11 @@ export function useToolUIResponse<
         setError(err instanceof Error ? err.message : String(err));
         return false;
       } finally {
-        setIsSubmitting(false);
+        submittingRef.current = false;
+        setLocalSubmitting(false);
       }
     },
-    [chat, definition.name, definition.outputSchema, interaction],
+    [chat, definition.name, definition.outputSchema, interaction, isChatResponding],
   );
 
   return {

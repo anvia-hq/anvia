@@ -2,11 +2,12 @@ import {
   type A2UIMessage,
   ANVIA_UI_SURFACE_EVENT,
   type UIMessage,
+  type UISurfaceState,
   type UIToolMessagePart,
 } from "@anvia/client";
 import { defineComposeUITool, showTable } from "@anvia/core/ui";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   A2UISurfaceRenderer,
   type ChatController,
@@ -24,6 +25,10 @@ import {
   useToolUIResponse,
   useUISurfaces,
 } from "../src/index";
+
+afterEach(() => {
+  cleanup();
+});
 
 function makeSchema<T>(
   validate: (value: unknown) => T | undefined,
@@ -53,79 +58,111 @@ function makeToolPart(
 }
 
 describe("ToolUIErrorBoundary and createToolUIRenderer isolation", () => {
-  it("catches crashing widgets inside createToolUIRenderer when errorBoundary is enabled", () => {
+  it("catches crashing widgets and synchronous render throws inside createToolUIRenderer", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const boom: UIToolDeclaration<"boom", UIToolSchema<{ label: string }>> = {
-      name: "boom",
-      inputSchema: makeSchema<{ label: string }>(
-        (value) =>
-          typeof value === "object" &&
-          value !== null &&
-          typeof (value as { label?: unknown }).label === "string"
-            ? (value as { label: string })
-            : undefined,
-        "Expected label",
-      ),
-    };
+    const onWidgetError = vi.fn();
+    try {
+      const boom: UIToolDeclaration<"boom", UIToolSchema<{ label: string }>> = {
+        name: "boom",
+        inputSchema: makeSchema<{ label: string }>(
+          (value) =>
+            typeof value === "object" &&
+            value !== null &&
+            typeof (value as { label?: unknown }).label === "string"
+              ? (value as { label: string })
+              : undefined,
+          "Expected label",
+        ),
+      };
 
-    function CrashingWidget(): null {
-      throw new Error("Widget exploded");
+      const renderToolUI = createToolUIRenderer(
+        [boom],
+        {
+          boom: (state) => {
+            if (state.status === "ready" && state.input.label === "sync") {
+              throw new Error("Sync throw in renderer");
+            }
+
+            function CrashingWidget(): null {
+              throw new Error("Widget exploded");
+            }
+
+            return <CrashingWidget />;
+          },
+        },
+        {
+          errorFallback: (err) => <div data-testid="custom-boundary">Caught: {err.message}</div>,
+          onWidgetError,
+        },
+      );
+
+      const { rerender } = render(
+        <>
+          {renderToolUI(
+            makeToolPart({ toolName: "boom", state: "input-available", input: { label: "x" } }),
+          )}
+        </>,
+      );
+
+      expect(screen.getByTestId("custom-boundary").textContent).toBe("Caught: Widget exploded");
+      expect(onWidgetError).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <>
+          {renderToolUI(
+            makeToolPart({
+              toolCallId: "call-sync",
+              toolName: "boom",
+              state: "input-available",
+              input: { label: "sync" },
+            }),
+          )}
+        </>,
+      );
+
+      expect(screen.getByTestId("custom-boundary").textContent).toBe(
+        "Caught: Sync throw in renderer",
+      );
+      expect(onWidgetError).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
     }
-
-    const renderToolUI = createToolUIRenderer(
-      [boom],
-      {
-        boom: () => <CrashingWidget />,
-      },
-      {
-        errorBoundary: true,
-        errorFallback: (err) => <div data-testid="custom-boundary">Caught: {err.message}</div>,
-      },
-    );
-
-    render(
-      <>
-        {renderToolUI(
-          makeToolPart({ toolName: "boom", state: "input-available", input: { label: "x" } }),
-        )}
-      </>,
-    );
-
-    expect(screen.getByTestId("custom-boundary").textContent).toBe("Caught: Widget exploded");
-    spy.mockRestore();
   });
 
   it("renders default error boundary alert and supports reset", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    let shouldCrash = true;
+    try {
+      let shouldCrash = true;
 
-    function MaybeCrash() {
-      if (shouldCrash) throw new Error("Temporary crash");
+      function MaybeCrash() {
+        if (shouldCrash) throw new Error("Temporary crash");
 
-      return <div>Recovered</div>;
+        return <div>Recovered</div>;
+      }
+
+      render(
+        <ToolUIErrorBoundary
+          fallback={(err, reset) => (
+            <button
+              type="button"
+              onClick={() => {
+                shouldCrash = false;
+                reset();
+              }}
+            >
+              Retry: {err.message}
+            </button>
+          )}
+        >
+          <MaybeCrash />
+        </ToolUIErrorBoundary>,
+      );
+
+      fireEvent.click(screen.getByText("Retry: Temporary crash"));
+      expect(screen.getByText("Recovered")).toBeTruthy();
+    } finally {
+      spy.mockRestore();
     }
-
-    render(
-      <ToolUIErrorBoundary
-        fallback={(err, reset) => (
-          <button
-            type="button"
-            onClick={() => {
-              shouldCrash = false;
-              reset();
-            }}
-          >
-            Retry: {err.message}
-          </button>
-        )}
-      >
-        <MaybeCrash />
-      </ToolUIErrorBoundary>,
-    );
-
-    fireEvent.click(screen.getByText("Retry: Temporary crash"));
-    expect(screen.getByText("Recovered")).toBeTruthy();
-    spy.mockRestore();
   });
 });
 
@@ -239,81 +276,99 @@ describe("ComposedUITree progressive streaming, layouts, bindings, and interacti
     );
   });
 
-  it("validates form fields with declarative checks and syncs bindPath into data model", () => {
-    const onSubmitForm = vi.fn();
+  it("enforces componentSchemas validation even for nested bindings and unvalidated surface nodes", () => {
+    const strictWidget = makeSchema<{ count: number }>(
+      (value) =>
+        typeof value === "object" &&
+        value !== null &&
+        typeof (value as { count?: unknown }).count === "number"
+          ? (value as { count: number })
+          : undefined,
+      "Expected numeric count",
+    );
 
     render(
+      <ComposedUITree
+        componentSchemas={new Map([["counter", strictWidget]])}
+        components={{
+          counter: (props) => <div>Count: {(props as { count: number }).count}</div>,
+        }}
+        tree={{
+          rootId: "c1",
+          data: { badCount: "not-a-number" },
+          nodes: [{ id: "c1", kind: "counter", props: { count: { $path: "/badCount" } } }],
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain("Expected numeric count");
+  });
+
+  it("keeps form validation and submission in sync across surface data patches, dirty edits, and detached nodes", () => {
+    const onSubmitForm = vi.fn();
+
+    const baseNodes = [
+      { id: "form", kind: "stack" as const, childIds: ["email", "note", "submit"] },
+      {
+        id: "email",
+        kind: "input" as const,
+        name: "email",
+        label: "Email",
+        bindPath: "/guest/email",
+        checks: [{ rule: "required" as const, message: "Email is required" }],
+      },
+      {
+        id: "note",
+        kind: "input" as const,
+        name: "note",
+        label: "Note",
+        bindPath: "/guest/note",
+      },
+      {
+        id: "detached",
+        kind: "input" as const,
+        name: "orphan",
+        label: "Orphan",
+        checks: [{ rule: "required" as const, message: "Should never block" }],
+      },
+      {
+        id: "submit",
+        kind: "button" as const,
+        label: "Save",
+        action: { type: "submit_form" as const },
+      },
+    ];
+
+    const { rerender } = render(
       <ComposedUITree
         components={{}}
         onSubmitForm={onSubmitForm}
         tree={{
           rootId: "form",
-          data: { guest: { email: "", plan: "pro", agree: false } },
-          nodes: [
-            {
-              id: "form",
-              kind: "stack",
-              childIds: ["email", "plan", "agree", "preview", "submit"],
-            },
-            {
-              id: "email",
-              kind: "input",
-              name: "email",
-              label: "Email",
-              inputType: "email",
-              bindPath: "/guest/email",
-              checks: [
-                { rule: "required", message: "Email is required" },
-                { rule: "email", message: "Invalid email" },
-              ],
-            },
-            {
-              id: "plan",
-              kind: "select",
-              name: "plan",
-              label: "Plan",
-              bindPath: "/guest/plan",
-              options: [
-                { label: "Pro", value: "pro" },
-                { label: "Enterprise", value: "ent" },
-              ],
-            },
-            {
-              id: "agree",
-              kind: "checkbox",
-              name: "agree",
-              label: "Accept terms",
-              bindPath: "/guest/agree",
-              checks: [{ rule: "required", message: "Must accept" }],
-            },
-            { id: "preview", kind: "text", text: { $path: "/guest/email" } },
-            {
-              id: "submit",
-              kind: "button",
-              label: "Save",
-              variant: "primary",
-              action: { type: "submit_form" },
-            },
-          ],
+          data: { guest: { email: "", note: "" } },
+          nodes: baseNodes,
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Local draft" } });
+
+    rerender(
+      <ComposedUITree
+        components={{}}
+        onSubmitForm={onSubmitForm}
+        tree={{
+          rootId: "form",
+          data: { guest: { email: "patched@example.com", note: "" } },
+          nodes: baseNodes,
         }}
       />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByText("Email is required")).toBeTruthy();
-    expect(screen.getByText("Must accept")).toBeTruthy();
-    expect(onSubmitForm).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ada@example.com" } });
-    fireEvent.change(screen.getByLabelText("Plan"), { target: { value: "ent" } });
-    fireEvent.click(screen.getByLabelText("Accept terms"));
-
-    expect(screen.getByText("ada@example.com")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmitForm).toHaveBeenCalledWith(
-      { email: "ada@example.com", plan: "ent", agree: true },
-      { guest: { email: "ada@example.com", plan: "ent", agree: true } },
+      { email: "patched@example.com", note: "Local draft" },
+      { guest: { email: "patched@example.com", note: "Local draft" } },
     );
   });
 });
@@ -346,25 +401,33 @@ describe("useToolUIResponse and HumanInputPrimitive.Responses", () => {
     ),
   };
 
-  it("correlates pending tool-response interaction, validates output, and renders in HumanInputPanel", async () => {
-    const respondToInteraction = vi.fn(async () => {});
+  it("correlates pending tool-response interaction, prevents double-submit, and updates HumanInputStatus", async () => {
+    let resolveResponse!: () => void;
+    const respondToInteraction = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveResponse = resolve;
+        }),
+    );
+
+    const interaction = {
+      status: "pending" as const,
+      request: {
+        type: "tool-response" as const,
+        id: "int-1",
+        toolName: "confirm_schedule",
+        toolCallId: "call-sched-1",
+        internalCallId: "internal-1",
+        input: { slots: ["10:00", "14:00"] },
+      },
+    };
+
     const controller = {
       interactions: {
-        all: [
-          {
-            status: "pending" as const,
-            request: {
-              type: "tool-response" as const,
-              id: "int-1",
-              toolName: "confirm_schedule",
-              toolCallId: "call-sched-1",
-              internalCallId: "internal-1",
-              input: { slots: ["10:00", "14:00"] },
-            },
-          },
-        ],
-        pending: [],
+        all: [interaction],
+        pending: [interaction],
       },
+      respondingInteractions: new Set<string>(),
       respondToInteraction,
     } as unknown as ChatController;
 
@@ -386,29 +449,68 @@ describe("useToolUIResponse and HumanInputPrimitive.Responses", () => {
 
     render(
       <ChatProvider controller={controller}>
+        <HumanInputPrimitive.Status data-testid="hi-status" />
         <HumanInputPrimitive.Panel />
         <SlotForm />
       </ChatProvider>,
     );
 
+    expect(screen.getByTestId("hi-status").textContent).toBe("1 pending");
     expect(screen.getByText("Waiting for response to confirm_schedule")).toBeTruthy();
-    expect(screen.getByTestId("resp-status").textContent).toBe("pending");
 
     fireEvent.click(screen.getByText("Submit Invalid"));
     expect(await screen.findByTestId("resp-error")).toBeTruthy();
     expect(respondToInteraction).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText("Submit Valid"));
-    await vi.waitFor(() => {
-      expect(respondToInteraction).toHaveBeenCalledWith({
-        interactionId: "int-1",
-        response: { type: "tool-response", output: { selectedSlot: "14:00" } },
-      });
+    fireEvent.click(screen.getByText("Submit Valid"));
+    expect(respondToInteraction).toHaveBeenCalledTimes(1);
+    expect(respondToInteraction).toHaveBeenCalledWith({
+      interactionId: "int-1",
+      response: { type: "tool-response", output: { selectedSlot: "14:00" } },
     });
+
+    resolveResponse();
   });
 });
 
 describe("UISurfaceRenderer, useUISurfaces, useToolOutputs, and A2UISurfaceRenderer", () => {
+  it("recovers error boundary on surface patch and resets state across A2UI surfaceId switches", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const brokenSurface: UISurfaceState = {
+        surfaceId: "live",
+        rootId: "w1",
+        nodes: [{ id: "w1", kind: "boom", props: { ok: false } }],
+        data: {},
+      };
+      const fixedSurface: UISurfaceState = {
+        surfaceId: "live",
+        rootId: "w1",
+        nodes: [{ id: "w1", kind: "boom", props: { ok: true } }],
+        data: {},
+      };
+
+      const components = {
+        boom: (props: unknown) => {
+          if ((props as { ok?: boolean }).ok !== true) throw new Error("Not ready");
+
+          return <div>Surface recovered</div>;
+        },
+      };
+
+      const { rerender } = render(
+        <UISurfaceRenderer components={components} surface={brokenSurface} />,
+      );
+      expect(screen.getByRole("alert").textContent).toBe("Not ready");
+
+      rerender(<UISurfaceRenderer components={components} surface={fixedSurface} />);
+      expect(screen.getByText("Surface recovered")).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("renders mutable Anvia surfaces from chat messages and A2UI v1.0 wire messages", () => {
     const messages: UIMessage[] = [
       {

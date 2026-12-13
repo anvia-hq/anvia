@@ -24,16 +24,18 @@ export function ui(options: UIOptions = {}): Toolkit {
   const showChartTool = createUITool(showChart);
   const showTableTool = createUITool(showTable);
   const tools: AnyTool[] = [showChartTool, showTableTool];
+  const includeCompose =
+    options.compose === true ||
+    (options.compose !== false && options.include?.includes("compose_ui") === true);
 
-  if (options.compose === true) {
+  if (includeCompose) {
     const composeDefinition = defineComposeUITool({ components: [showChart, showTable] });
     tools.push(createComposeUITool(composeDefinition));
   }
 
   const toolkitOptions: ToolkitOptions<UIToolName> = {
     instructions:
-      options.instructions ??
-      (options.compose === true ? COMPOSE_INSTRUCTIONS : DEFAULT_INSTRUCTIONS),
+      options.instructions ?? (includeCompose ? COMPOSE_INSTRUCTIONS : DEFAULT_INSTRUCTIONS),
   };
 
   if (options.include !== undefined) toolkitOptions.include = options.include;

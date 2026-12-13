@@ -1,6 +1,6 @@
 import type { ClientInteraction } from "@anvia/client";
 import type { AgentToolResponseRequest } from "@anvia/core/agent/interactions";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef, Fragment, type ReactNode } from "react";
 import { useHumanInput } from "../contexts";
 import { type PrimitiveProps, renderPrimitive } from "../primitives";
 import type { HumanInputFilter } from "./approvals";
@@ -35,9 +35,11 @@ const HumanInputResponses = forwardRef<HTMLDivElement, HumanInputResponsesProps>
       {
         ...props,
         children: responses.map((interaction) => (
-          <HumanInputResponse interaction={interaction} key={interaction.request.id}>
-            {typeof children === "function" ? children(interaction) : children}
-          </HumanInputResponse>
+          <Fragment key={interaction.request.id}>
+            {typeof children === "function"
+              ? children(interaction)
+              : (children ?? <HumanInputResponse interaction={interaction} />)}
+          </Fragment>
         )),
         "data-state": empty ? "empty" : "populated",
       } as PrimitiveProps<"div">,

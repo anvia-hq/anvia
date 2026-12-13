@@ -144,3 +144,62 @@ it("shows custom answers and disables controls for cancelled interactions", () =
   expect(html).toContain("textarea");
   expect(html).toContain('disabled=""');
 });
+
+it("validates and submits JSON payloads for tool-response interactions", async () => {
+  const respond = vi.fn(async () => true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      <TeamInteractionCard
+        name="Scheduler"
+        busy={false}
+        respond={respond}
+        item={{
+          instanceId: "scheduler-instance",
+          status: "pending",
+          request: {
+            id: "response-id",
+            type: "tool-response",
+            toolName: "confirm_schedule",
+            toolCallId: "tool-call-1",
+            internalCallId: "internal-1",
+            input: { slots: ["10:00", "14:00"] },
+          },
+        }}
+      />,
+    ),
+  );
+
+  try {
+    const textarea = container.querySelector("textarea")!;
+    const form = container.querySelector("form")!;
+
+    const setTextareaValue = (value: string) => {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        "value",
+      );
+      descriptor?.set?.call(textarea, value);
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
+    act(() => setTextareaValue("{invalid"));
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(container.textContent).toContain("Enter valid JSON");
+    expect(respond).not.toHaveBeenCalled();
+
+    act(() => setTextareaValue('{"selectedSlot":"14:00"}'));
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(respond).toHaveBeenCalledWith("response-id", {
+      type: "tool-response",
+      output: { selectedSlot: "14:00" },
+    });
+  } finally {
+    act(() => root.unmount());
+  }
+});

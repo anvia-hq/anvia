@@ -720,14 +720,25 @@ export class ToolCallExecutor {
   ): Promise<AgentToolExecutionResult> {
     try {
       throwIfAborted(this.abortSignal);
+      let settled = false;
       const toolContext: ToolCallContext = {
         ...context,
         abortSignal: this.abortSignal,
         emitData: (event) => {
-          if (this.abortSignal.aborted) return;
+          if (settled || this.abortSignal.aborted) return;
+
+          if (typeof event !== "object" || event === null) {
+            throw new TypeError("Tool data event must be an object.");
+          }
 
           if (typeof event.name !== "string" || event.name.trim().length === 0) {
             throw new TypeError("Tool data event name must be a non-empty string.");
+          }
+
+          if (event.transient !== undefined && typeof event.transient !== "boolean") {
+            throw new TypeError(
+              `Tool data event "${event.name}" transient flag must be a boolean.`,
+            );
           }
 
           if (!isJsonValue(event.data)) {
@@ -739,7 +750,7 @@ export class ToolCallExecutor {
           const payload: ToolDataEventPayload = {
             type: "data",
             name: event.name,
-            data: event.data,
+            data: globalThis.structuredClone(event.data),
           };
 
           if (event.transient !== undefined) {
@@ -749,7 +760,7 @@ export class ToolCallExecutor {
           onStreamEvent?.(payload);
         },
         emitStreamEvent: async (event) => {
-          if (this.abortSignal.aborted) return;
+          if (settled || this.abortSignal.aborted) return;
 
           let streamEventArgs: AgentToolStreamEventArgs = {
             turn: observation?.turn ?? 0,
@@ -766,7 +777,7 @@ export class ToolCallExecutor {
 
           await toolObservation.streamEvent(streamEventArgs);
 
-          if (this.abortSignal.aborted) return;
+          if (settled || this.abortSignal.aborted) return;
 
           const payload = agentToolEventPayload(toolCall, hookArgs.internalCallId, event);
 
@@ -775,7 +786,12 @@ export class ToolCallExecutor {
           }
         },
       };
-      const output = await raceWithAbort(prepared.call(toolContext), this.abortSignal);
+      let output: NormalizedToolOutput;
+      try {
+        output = await raceWithAbort(prepared.call(toolContext), this.abortSignal);
+      } finally {
+        settled = true;
+      }
       throwIfAborted(this.abortSignal);
       return {
         output,

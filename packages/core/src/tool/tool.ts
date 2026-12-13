@@ -68,7 +68,10 @@ export type ToolCallContext = {
   operationId?: string | undefined;
   /** Emits a child-agent event into the parent run's stream. */
   emitStreamEvent?(event: ToolCallStreamEvent): void | Promise<void>;
-  /** Emits a structured `data` event (e.g. live UI surface updates) into the parent run's stream. */
+  /**
+   * Emits a structured `data` event (e.g. live UI surface updates) into the active `agent.stream()`
+   * run. Events are no-ops during `agent.generate()` and are not replayed from checkpoints.
+   */
   emitData?(event: ToolCallDataEvent): void | Promise<void>;
   /** Aborted when the run is cancelled or the stream consumer leaves. */
   abortSignal?: AbortSignal | undefined;

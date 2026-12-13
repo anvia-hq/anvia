@@ -728,4 +728,38 @@ describe("mutable UI surfaces, catalog negotiation, and A2UI v1.0 interop", () =
     const withoutExamples = defineComposeUITool({ examples: false });
     expect(withoutExamples.examples).toBeUndefined();
   });
+
+  it("strips explicit undefined fields in emitUISurface, rejects non-JSON payloads, and clones emitted data", async () => {
+    const emitted: unknown[] = [];
+    const mutable = { pct: "10%" };
+
+    await emitUISurface(
+      {
+        emitData(event) {
+          emitted.push(structuredClone(event));
+        },
+      },
+      {
+        op: "create",
+        surfaceId: "s1",
+        rootId: "t1",
+        nodes: [{ id: "t1", kind: "text", text: "Hi", variant: undefined }],
+        data: mutable,
+        catalogId: undefined,
+      },
+    );
+
+    mutable.pct = "mutated";
+    expect(emitted).toHaveLength(1);
+    expect((emitted[0] as { data: { data: { pct: string } } }).data.data.pct).toBe("10%");
+
+    await expect(
+      emitUISurface(undefined, {
+        op: "update_data",
+        surfaceId: "s1",
+        path: "/bad",
+        value: Number.NaN as unknown as number,
+      }),
+    ).rejects.toThrow("strict JSON");
+  });
 });

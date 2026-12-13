@@ -128,8 +128,9 @@ export function applyClientStreamEventToSurfaces<
 }
 
 /**
- * Combines persisted surface data parts from `messages` with live transient `data` events from
- * the active run's `events` stream without double-applying persisted events.
+ * Combines persisted surface data parts from `messages` with live `data` events from the active
+ * run's `events` stream in exact chronological order, filtering out child-agent events and
+ * avoiding duplicate application of non-transient events already appended to `messages`.
  */
 export function extractLiveUISurfaces<
   Metadata extends ClientMetadata = ClientMetadata,
@@ -138,12 +139,55 @@ export function extractLiveUISurfaces<
   messages: readonly UIMessage<Metadata, Data>[],
   events: readonly ClientStreamEvent<Metadata, Data>[],
 ): Map<string, UISurfaceState> {
-  let surfaces: ReadonlyMap<string, UISurfaceState> = extractUISurfacesFromMessages(messages);
+  const rootDataEvents: Extract<ClientStreamEvent<Metadata, Data>, { type: "data" }>[] = [];
 
   for (const event of events) {
-    if (event.type === "data" && event.transient === true) {
-      surfaces = applyDataPayloadToSurfaces(surfaces, event.name, event.data);
+    if (event.type !== "data") continue;
+
+    if (event.scope?.parentToolCallId !== undefined) continue;
+
+    rootDataEvents.push(event);
+  }
+
+  const persistedParts: { name: string; data: unknown }[] = [];
+
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (part.type !== "data") continue;
+
+      persistedParts.push({ name: part.name, data: part.data });
     }
+  }
+
+  const nonTransientEvents = rootDataEvents.filter((event) => event.transient !== true);
+  let partCursor = persistedParts.length - 1;
+  const matchedPartIndices = new Set<number>();
+
+  for (let i = nonTransientEvents.length - 1; i >= 0 && partCursor >= 0; i -= 1) {
+    const event = nonTransientEvents[i]!;
+
+    for (let j = partCursor; j >= 0; j -= 1) {
+      const candidate = persistedParts[j]!;
+
+      if (candidate.name === event.name && candidate.data === event.data) {
+        matchedPartIndices.add(j);
+        partCursor = j - 1;
+        break;
+      }
+    }
+  }
+
+  let surfaces: ReadonlyMap<string, UISurfaceState> = new Map<string, UISurfaceState>();
+
+  for (let i = 0; i < persistedParts.length; i += 1) {
+    if (matchedPartIndices.has(i)) continue;
+
+    const part = persistedParts[i]!;
+    surfaces = applyDataPayloadToSurfaces(surfaces, part.name, part.data);
+  }
+
+  for (const event of rootDataEvents) {
+    surfaces = applyDataPayloadToSurfaces(surfaces, event.name, event.data);
   }
 
   return surfaces instanceof Map ? surfaces : new Map(surfaces);

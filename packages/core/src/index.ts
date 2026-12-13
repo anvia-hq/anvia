@@ -233,6 +233,7 @@ export type {
   ToolApprovalContext,
   ToolApprovalRequirement,
   ToolCallContext,
+  ToolCallDataEvent,
   ToolCallStreamEvent,
   Toolkit,
   ToolkitDefinition,

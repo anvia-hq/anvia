@@ -529,10 +529,7 @@ export class SqliteDurableStore implements DurableStore {
   }
 
   private eventData(row: Record<string, unknown>) {
-    if (row.history_encoding !== null && row.history_encoding !== undefined) {
-      if (row.history_encoding !== "linked-v1" || row.type !== "model_started")
-        throw new Error("Unsupported durable event history encoding.");
-
+    if (row.history_encoding === "linked-v1" && row.type === "model_started") {
       return json(
         hydrateValue(this.blobs, this.histories.unpackEvent(json(readStored(String(row.data))))),
       );

@@ -29,6 +29,14 @@ describe("filterToMilvusExpr", () => {
       }),
     ).toBe("(a == 1) || (b == 2) || (c != 3)");
   });
+  it("rejects empty and/or filters", () => {
+    expect(() =>
+      filterToMilvusExpr({ type: "and", filters: [] }),
+    ).toThrow(/Milvus "and" filter requires at least one child/);
+    expect(() =>
+      filterToMilvusExpr({ type: "or", filters: [] }),
+    ).toThrow(/Milvus "or" filter requires at least one child/);
+  });
 
   it("validates keys and rejects in filters Milvus cannot express", () => {
     expect(() => filterToMilvusExpr({ type: "in", key: "a or b", values: [1] })).toThrow(

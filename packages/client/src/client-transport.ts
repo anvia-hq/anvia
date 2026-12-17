@@ -105,6 +105,7 @@ export function createDirectClientTransport<
         resumable: false,
       };
       let status: "completed" | "error" = "completed";
+      let aborted = false;
       try {
         let closePromise: Promise<unknown> | undefined;
         const close = () => {
@@ -112,6 +113,7 @@ export function createDirectClientTransport<
           return closePromise;
         };
         const onAbort = () => {
+          aborted = true;
           void close();
         };
         sendOptions.abortSignal?.addEventListener("abort", onAbort, { once: true });
@@ -128,6 +130,7 @@ export function createDirectClientTransport<
             eventId += 1;
             yield { type: "stream_event", streamId, eventId, event };
           }
+          if (sendOptions.abortSignal?.aborted) status = "error";
         } finally {
           sendOptions.abortSignal?.removeEventListener("abort", onAbort);
           await close();

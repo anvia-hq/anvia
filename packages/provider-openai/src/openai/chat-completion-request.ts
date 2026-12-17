@@ -34,9 +34,29 @@ export function toOpenAIChatCompletionParams(
     throw new TypeError("OpenAI Chat Completions providerOptions must be a JSON object.");
   }
 
+const sensitiveProviderOptionKeys: Record<string, true> = {
+  apikey: true,
+  authorization: true,
+  bearer: true,
+  token: true,
+  secret: true,
+  password: true,
+  private_key: true,
+};
+
+export function stripCredentialKeys(options: JsonObject): JsonObject {
+  const result: JsonObject = {};
+  for (const [key, value] of Object.entries(options)) {
+    if (!sensitiveProviderOptionKeys[key.toLowerCase()]) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
   const providerOptions = request.providerOptions ?? {};
   const params: ChatCompletionParams = {
-    ...providerOptions,
+    ...stripCredentialKeys(providerOptions),
     model: modelId,
     messages: orderedRequestMessages(request, { includeInstructionsAsSystem: true }).flatMap(
       messageToChatMessages,

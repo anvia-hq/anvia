@@ -217,7 +217,7 @@ describe("Anthropic client", () => {
       data: [
         {
           id: "claude-compatible",
-          name: "Preferred Name",
+          name: "Display Name",
           contextLength: 200_000,
         },
       ],

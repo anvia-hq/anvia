@@ -162,8 +162,7 @@ function toListedModel(model: unknown): ModelList["data"][number] | undefined {
   };
   if (typeof model.display_name === "string") {
     listedModel.name = model.display_name;
-  }
-  if (typeof model.name === "string") {
+  } else if (typeof model.name === "string") {
     listedModel.name = model.name;
   }
   if (typeof model.description === "string") {

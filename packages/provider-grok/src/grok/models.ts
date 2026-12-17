@@ -36,6 +36,9 @@ export const GROK_COMPLETION_MODEL_CONTEXT_LIMITS = {
   "grok-build-0.1": { contextWindow: 256_000, maxOutputTokens: 256_000 },
 } satisfies Readonly<Record<KnownGrokCompletionModelId, ModelContextLimits>>;
 
-export type KnownGrokImageGenerationModelId = "grok-imagine-image" | "grok-imagine-image-quality";
+export type KnownGrokImageGenerationModelId =
+  | "grok-imagine-image"
+  | "grok-imagine-image-2.0"
+  | "grok-imagine-image-quality";
 
 export type GrokImageGenerationModelId = ModelId<KnownGrokImageGenerationModelId>;

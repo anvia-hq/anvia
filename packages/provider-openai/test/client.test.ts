@@ -61,6 +61,10 @@ describe("OpenAIClient", () => {
     expectTypeOf(astra62Model.controls!.reasoningEffort.options).items.toEqualTypeOf<
       "low" | "medium" | "high" | "xhigh" | "max"
     >();
+    const astra63Model = client.completionModel({ modelId: "gpt-6.3-astra", api: "responses" });
+    expectTypeOf(astra63Model.controls!.reasoningEffort.options).items.toEqualTypeOf<
+      "low" | "medium" | "high" | "xhigh" | "max"
+    >();
     const sol62Model = client.completionModel({ modelId: "gpt-6.2-sol", api: "responses" });
     expectTypeOf(sol62Model.controls!.reasoningEffort.options).items.toEqualTypeOf<
       "low" | "medium" | "high" | "xhigh" | "max"

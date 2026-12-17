@@ -33,8 +33,9 @@ export function parseDocument<T>(document: unknown): T {
 }
 
 export function assertNoReservedMetadata(metadata: VectorMetadata | undefined): void {
+  const dangerousKeys = ["__proto__", "constructor", "prototype"];
   for (const key of Object.keys(metadata ?? {})) {
-    if (key.startsWith(reservedMetadataPrefix)) {
+    if (key.startsWith(reservedMetadataPrefix) || dangerousKeys.includes(key)) {
       throw new Error(`Metadata key ${key} is reserved for Anvia Pinecone payloads`);
     }
   }

@@ -37,13 +37,57 @@ import {
 import { readSseStream } from "./transport/streams";
 
 export type DurableRequestOptions = { abortSignal?: AbortSignal };
-export type DurableClientOptions = {
-  /** Absolute HTTP(S) URL matching the server handler's basePath. */
-  endpoint: string;
-  fetch?: typeof fetch;
-  headers?: HeadersInit | (() => HeadersInit | Promise<HeadersInit>);
-  credentials?: RequestCredentials;
-};
+// Hostnames and IP prefixes that resolve to private or link-local addresses.
+// Mirrors packages/mcp/src/url-safety.ts blocklist for consistency.
+const BLOCKED_HOSTNAME_LITERALS = new Set([
+  "localhost",
+  "localhost.localdomain",
+  "127.0.0.1",
+  "0.0.0.0",
+  "::1",
+  "::",
+  "broadcasthost",
+]);
+
+const BLOCKED_IPV4_PREFIXES = [
+  "10.",
+  "172.16.",
+  "172.17.",
+  "172.18.",
+  "172.19.",
+  "172.20.",
+  "172.21.",
+  "172.22.",
+  "172.23.",
+  "172.24.",
+  "172.25.",
+  "172.26.",
+  "172.27.",
+  "172.28.",
+  "172.29.",
+  "172.30.",
+  "172.31.",
+  "192.168.",
+  "169.254.",
+  "224.",
+  "240.",
+];
+
+const BLOCKED_IPV6_PREFIXES = ["fc", "fd", "fe8", "ff"];
+
+function isBlockedHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  if (BLOCKED_HOSTNAME_LITERALS.has(normalized)) return true;
+  for (const prefix of BLOCKED_IPV4_PREFIXES) {
+    if (normalized.startsWith(prefix)) return true;
+  }
+  for (const prefix of BLOCKED_IPV6_PREFIXES) {
+    if (normalized.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+export type DurableRequestOptions = { abortSignal?: AbortSignal };
 export class DurableHttpError extends Error {
   constructor(
     readonly status: number,
@@ -120,8 +164,13 @@ export class DurableClient {
         "endpoint must be an HTTP(S) base URL without credentials, query, or fragment.",
       );
 
+    if (isBlockedHostname(endpoint.hostname)) {
+      throw new TypeError(
+        `endpoint must not point to a private or link-local address: ${endpoint.hostname}`,
+      );
+    }
+
     this.endpoint = endpoint.href.replace(/\/$/, "");
-  }
 
   async submitTask(
     /** Trace context is set by the server's `trace` hook. */

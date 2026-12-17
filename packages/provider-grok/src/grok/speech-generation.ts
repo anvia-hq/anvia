@@ -31,7 +31,9 @@ export class GrokSpeechGenerationModel implements SpeechGenerationModel<unknown>
       );
     }
 
-    const providerOptions = jsonObject(request.providerOptions, "speech generation");
+    const providerOptions = stripSpeechGenerationProviderOptions(
+      jsonObject(request.providerOptions, "speech generation"),
+    );
     const body = {
       ...providerOptions,
       text: request.text,
@@ -109,4 +111,14 @@ function jsonObject(value: unknown, operation: string): JsonObject {
   }
 
   return value as JsonObject;
+}
+
+function stripSpeechGenerationProviderOptions(options: JsonObject): JsonObject {
+  const result: JsonObject = {};
+  for (const [key, value] of Object.entries(options)) {
+    if (key.toLowerCase() !== "speed") {
+      result[key] = value;
+    }
+  }
+  return result;
 }

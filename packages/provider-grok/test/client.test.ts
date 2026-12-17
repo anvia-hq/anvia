@@ -210,7 +210,7 @@ describe("GrokClient", () => {
 
     await expect(client.listModels()).rejects.toMatchObject({
       name: "ModelListingError",
-      provider: "grok",
+      provider: "Grok",
       statusCode: 401,
     } satisfies Partial<ModelListingError>);
   });

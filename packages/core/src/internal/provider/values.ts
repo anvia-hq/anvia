@@ -65,7 +65,13 @@ export function toolChoiceSummary(toolChoice: ToolChoice | undefined): JsonValue
 }
 
 export function parseToolArguments(toolCallId: string, text: string, usage?: Usage): JsonValue {
-  if (text.trim() === "") return {};
+  if (text.trim() === "") {
+    throw new CompletionProviderOutputError({
+      kind: "malformed-tool-arguments",
+      toolCallId,
+      usage,
+    });
+  }
 
   let value: unknown;
   try {

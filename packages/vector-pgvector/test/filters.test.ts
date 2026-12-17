@@ -68,6 +68,14 @@ describe("filterToPgVectorWhere", () => {
       values: ["a", "x", "b", 3],
     });
   });
+  it("rejects empty and/or filter groups", () => {
+    expect(() =>
+      filterToPgVectorWhere({ type: "and", filters: [] }, 1),
+    ).toThrow(/PgVector "and" filter requires at least one child/);
+    expect(() =>
+      filterToPgVectorWhere({ type: "or", filters: [] }, 1),
+    ).toThrow(/PgVector "or" filter requires at least one child/);
+  });
 
   it("rejects filters PgVector cannot express", () => {
     expect(() => filterToPgVectorWhere({ type: "gte", key: "tenant", value: "a" })).toThrow(

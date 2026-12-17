@@ -1,13 +1,13 @@
 import type { VectorFilter } from "@anvia/core/vector-store";
 
-const comparisonOperators = {
-  eq: "Equal",
-  ne: "NotEqual",
-  gt: "GreaterThan",
-  gte: "GreaterThanEqual",
-  lt: "LessThan",
-  lte: "LessThanEqual",
-} as const;
+const dangerousFilterKeys = new Set(["__proto__", "constructor", "prototype"]);
+
+function sanitizeFilterKey(key: string): string {
+  if (dangerousFilterKeys.has(key)) {
+    throw new Error(`Invalid metadata filter key: "${key}". Filter key "${key}" is reserved.`);
+  }
+  return key;
+}
 
 export function filterToWeaviateWhere(filter: VectorFilter | undefined): unknown {
   if (filter === undefined) {
@@ -23,7 +23,7 @@ export function filterToWeaviateWhere(filter: VectorFilter | undefined): unknown
     case "lte":
       return {
         operator: comparisonOperators[filter.type],
-        target: { property: filter.key },
+        target: { property: sanitizeFilterKey(filter.key) },
         value: filter.value,
       };
     case "in":
@@ -38,21 +38,20 @@ export function filterToWeaviateWhere(filter: VectorFilter | undefined): unknown
       }
 
       return {
-        operator: "ContainsAny",
-        target: { property: filter.key },
-        value: filter.values,
+        operator: comparisonOperators[filter.type],
+        target: { path: [sanitizeFilterKey(filter.key)] },
+        value: { any: filter.values },
       };
     case "and":
-      return {
-        operator: "And",
-        filters: filter.filters.map(filterToWeaviateWhere),
-        value: null,
-      };
+      return { operator: "And", operands: filter.filters.map(filterToWeaviateWhere) };
     case "or":
-      return {
-        operator: "Or",
-        filters: filter.filters.map(filterToWeaviateWhere),
-        value: null,
-      };
+      return { operator: "Or", operands: filter.filters.map(filterToWeaviateWhere) };
   }
 }
+  switch (filter.type) {
+    case "eq":
+    case "ne":
+    case "gt":
+    case "gte":
+    case "lt":
+    case "lte":

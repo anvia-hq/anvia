@@ -17,6 +17,12 @@ import {
   VectorAlgorithms,
   vectorField,
 } from "./types.js";
+function assertNonEmptyString(value: string, name: string): void {
+  if (value === "" || value.trim() === "") {
+    throw new TypeError(`${name} must be a non-empty string.`);
+  }
+}
+
 export class RedisVectorStore<
   T,
   Metadata extends VectorMetadata = VectorMetadata,
@@ -27,8 +33,10 @@ export class RedisVectorStore<
     readonly options: RedisVectorStoreOptions,
   ) {
     assertDimensions(options.dimensions);
+    assertNonEmptyString(options.indexName, "indexName");
     validateMetadataSchema(options.metadataSchema ?? {});
     this.keyPrefix = options.keyPrefix ?? `anvia:${options.indexName}:`;
+    assertNonEmptyString(this.keyPrefix, "keyPrefix");
   }
   async ensure(): Promise<void> {
     const client = await this.owner.nativeClient();

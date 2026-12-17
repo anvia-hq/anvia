@@ -4,8 +4,9 @@ import type { VectorSearchResult } from "@anvia/core/vector-store";
 import { documentIdPropertyKey, documentPropertyKey, reservedPropertyPrefix } from "./types.js";
 
 export function assertNoReservedMetadata(metadata: VectorMetadata | undefined): void {
+  const dangerousKeys = ["__proto__", "constructor", "prototype"];
   for (const key of Object.keys(metadata ?? {})) {
-    if (key.startsWith(reservedPropertyPrefix)) {
+    if (key.startsWith(reservedPropertyPrefix) || dangerousKeys.includes(key)) {
       throw new Error(`Metadata key ${key} is reserved for Anvia Weaviate properties`);
     }
   }

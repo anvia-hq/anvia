@@ -19,8 +19,9 @@ import {
 } from "./types.js";
 
 export function assertNoReservedMetadata(metadata: VectorMetadata | undefined): void {
+  const dangerousKeys = ["__proto__", "constructor", "prototype"];
   for (const key of Object.keys(metadata ?? {})) {
-    if (key.startsWith(reservedPayloadPrefix)) {
+    if (key.startsWith(reservedPayloadPrefix) || dangerousKeys.includes(key)) {
       throw new Error(`Metadata key ${key} is reserved for Anvia Qdrant payloads`);
     }
   }

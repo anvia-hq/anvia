@@ -331,6 +331,8 @@ export async function retryRun(
     delete run.error;
     delete run.blockedOperation;
     delete run.exhaustion;
+    run.modelTurns = 0;
+
     run.retries = (run.retries ?? 0) + 1;
     await setStatus(tx, run, next);
   });

@@ -36,10 +36,21 @@ export class McpClientGroup {
     const firstFailure = settled.find(
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
-
     if (firstFailure !== undefined) {
-      await rollbackSuccessfulClients(clients, settled);
-      throw connectionFailed ? firstConnectionFailure : firstFailure.reason;
+      let rollbackError: unknown;
+      try {
+        await rollbackSuccessfulClients(clients, settled);
+      } catch (error) {
+        rollbackError = error;
+      }
+      const connectionError = connectionFailed ? firstConnectionFailure : firstFailure.reason;
+      if (rollbackError !== undefined) {
+        throw new AggregateError(
+          [connectionError, rollbackError],
+          "MCP client group connect failed and rollback of already-connected clients also failed",
+        );
+      }
+      throw connectionError;
     }
 
     const servers = settled.map((result) => (result as PromiseFulfilledResult<McpServer>).value);
@@ -101,9 +112,7 @@ async function rollbackSuccessfulClients(
   settled: readonly PromiseSettledResult<McpServer>[],
 ): Promise<void> {
   const successful = clients.filter((_, index) => settled[index]?.status === "fulfilled");
-  try {
-    await closeAll(successful);
-  } catch {}
+  await closeAll(successful);
 }
 
 async function closeAll(clients: readonly McpClient[]): Promise<void> {

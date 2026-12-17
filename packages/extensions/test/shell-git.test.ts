@@ -134,26 +134,34 @@ describe("shell toolkit", () => {
     ).rejects.toThrow(/denied/);
   });
 
-  it("terminates timed-out commands and truncates oversized output", async () => {
-    const root = await makeTempDir("anvia-shell-bounds-");
+  it("truncates oversized output", async () => {
+    const root = await makeTempDir("anvia-shell-output-bounds-");
     const kit = shell({
       rootDir: root,
-      timeoutMs: 150,
+      timeoutMs: 30_000,
       maxOutputChars: 30,
       requiresApproval: false,
     });
-    const runTool = kit.tools[0]!;
 
-    const noisy = (await runTool.call({
+    const noisy = (await kit.tools[0]!.call({
       command: process.execPath,
       args: ["-e", "process.stdout.write('a'.repeat(200))"],
     })) as ShellCommandResult;
     expect(noisy.truncated).toBe(true);
     expect(noisy.stdout.length).toBeLessThanOrEqual(30);
+  });
 
-    const slow = (await runTool.call({
+  it("terminates timed-out commands", async () => {
+    const root = await makeTempDir("anvia-shell-timeout-");
+    const kit = shell({
+      rootDir: root,
+      timeoutMs: 150,
+      requiresApproval: false,
+    });
+
+    const slow = (await kit.tools[0]!.call({
       command: process.execPath,
-      args: ["-e", "setTimeout(() => {}, 5000)"],
+      args: ["-e", "setTimeout(() => {}, 30000)"],
     })) as ShellCommandResult;
     expect(slow.timedOut).toBe(true);
   });

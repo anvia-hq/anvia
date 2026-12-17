@@ -48,7 +48,7 @@
     "@anvia/core": "workspace:^",
     "@prisma/client": ">=7.10.1 <8.0.0",
     "@prisma/orm-postgres": "8.0.0-rc.28",
-    "temporal-polyfill": "^1.0.8"
+    "temporal-polyfill": "^1.0.9"
   },
   "peerDependenciesMeta": {
     "@prisma/client": {

@@ -52,6 +52,7 @@ export type KnownOpenAICompletionModelId =
   | "gpt-6.2-astra"
   | "gpt-6.2-astra-law"
   | "gpt-6.2-sol"
+  | "gpt-6.3-astra"
   | "gpt-daybreak-blue-latest"
   | "gpt-daybreak-red-latest"
   | "gpt-rosalind-research"
@@ -153,6 +154,7 @@ const KNOWN_OPENAI_COMPLETION_MODEL_CONTEXT_LIMITS = {
   "gpt-6.2-astra": CONTEXT_1M_128K,
   "gpt-6.2-astra-law": CONTEXT_1M_128K,
   "gpt-6.2-sol": CONTEXT_1M_128K,
+  "gpt-6.3-astra": CONTEXT_1M_128K,
   "gpt-daybreak-blue-latest": CONTEXT_1M_128K,
   "gpt-daybreak-red-latest": CONTEXT_1M_128K,
   "gpt-rosalind-research": CONTEXT_1M_128K,

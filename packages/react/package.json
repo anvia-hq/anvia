@@ -99,7 +99,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/suggestion": "^3.35.2",
-    "marked": "^18.4.1",
+    "marked": "^18.4.2",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1"
   },

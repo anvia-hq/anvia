@@ -1,5 +1,11 @@
 # @anvia/openai
 
+## 1.6.1
+
+### Patch Changes
+
+- c1227cc: Mark retiring OpenAI speech (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`) and transcription (`whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, `gpt-4o-transcribe-diarize`) model constants as `@deprecated` with OpenAI shutdown dates and replacements.
+
 ## 1.6.0
 
 ### Minor Changes

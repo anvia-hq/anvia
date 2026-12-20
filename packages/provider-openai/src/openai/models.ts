@@ -76,14 +76,42 @@ export const DALL_E_3 = "dall-e-3";
 export const GPT_IMAGE_1 = "gpt-image-1";
 export const GPT_IMAGE_2 = "gpt-image-2";
 
+/**
+ * @deprecated OpenAI shuts down `tts-1` on January 6, 2027. The replacement
+ * (`gpt-realtime-2.1-mini`) uses the Realtime API rather than `/v1/audio/speech`.
+ */
 export const TTS_1 = "tts-1";
+/**
+ * @deprecated OpenAI shuts down `tts-1-hd` on January 6, 2027. The replacement
+ * (`gpt-realtime-2.1-mini`) uses the Realtime API rather than `/v1/audio/speech`.
+ */
 export const TTS_1_HD = "tts-1-hd";
+/**
+ * @deprecated OpenAI shuts down `gpt-4o-mini-tts` on January 6, 2027. The replacement
+ * (`gpt-realtime-2.1-mini`) uses the Realtime API rather than `/v1/audio/speech`.
+ */
 export const GPT_4O_MINI_TTS = "gpt-4o-mini-tts";
 
+/**
+ * @deprecated OpenAI shuts down `whisper-1` on February 26, 2027.
+ * Use `GPT_TRANSCRIBE` (`gpt-transcribe`) for file transcription.
+ */
 export const WHISPER_1 = "whisper-1";
 export const GPT_TRANSCRIBE = "gpt-transcribe";
+/**
+ * @deprecated OpenAI shuts down `gpt-4o-transcribe` on February 26, 2027.
+ * Use `GPT_TRANSCRIBE` (`gpt-transcribe`) for file transcription.
+ */
 export const GPT_4O_TRANSCRIBE = "gpt-4o-transcribe";
+/**
+ * @deprecated OpenAI shuts down `gpt-4o-mini-transcribe` on February 26, 2027.
+ * Use `GPT_TRANSCRIBE` (`gpt-transcribe`) for file transcription.
+ */
 export const GPT_4O_MINI_TRANSCRIBE = "gpt-4o-mini-transcribe";
+/**
+ * @deprecated OpenAI shuts down `gpt-4o-transcribe-diarize` on February 26, 2027.
+ * Use `GPT_TRANSCRIBE` (`gpt-transcribe`) for file transcription.
+ */
 export const GPT_4O_TRANSCRIBE_DIARIZE = "gpt-4o-transcribe-diarize";
 
 const CONTEXT_128K_16K = { contextWindow: 128_000, maxOutputTokens: 16_384 };

@@ -1192,7 +1192,7 @@ const speech = await generateSpeech({
 });
 
 const transcript = await transcribe({
-  model: client.transcriptionModel({ modelId: "gpt-4o-mini-transcribe" }),
+  model: client.transcriptionModel({ modelId: "gpt-transcribe" }),
   audio: {
     data: speech.audio.data,
     filename: "speech.mp3",
@@ -1201,6 +1201,10 @@ const transcript = await transcribe({
 });
 console.log(transcript.text);
 ```
+
+Note: OpenAI shuts down `/v1/audio/speech` models (`gpt-4o-mini-tts`, `tts-1`, `tts-1-hd`) on
+January 6, 2027 (`gpt-realtime-2.1-mini` requires the Realtime API) and legacy transcription
+models (`gpt-4o-mini-transcribe`, `whisper-1`) on February 26, 2027 (use `gpt-transcribe`).
 
 ## MCP
 

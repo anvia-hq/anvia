@@ -220,8 +220,13 @@ enabled. Let the model choose tools naturally when using Kimi thinking mode.
 const embeddingModel = client.embeddingModel({ modelId: "text-embedding-3-small" });
 const imageModel = client.imageGenerationModel({ modelId: "gpt-image-2" });
 const speechModel = client.speechGenerationModel({ modelId: "gpt-4o-mini-tts" });
-const transcriptionModel = client.transcriptionModel({ modelId: "gpt-4o-mini-transcribe" });
+const transcriptionModel = client.transcriptionModel({ modelId: "gpt-transcribe" });
 ```
+
+Deprecation note: OpenAI shuts down `/v1/audio/speech` models (`gpt-4o-mini-tts`, `tts-1`,
+`tts-1-hd`) on January 6, 2027 (its replacement, `gpt-realtime-2.1-mini`, requires the Realtime
+API), and shuts down `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`, `gpt-4o-transcribe-diarize`,
+and `whisper-1` on February 26, 2027 (use `gpt-transcribe` for file transcription).
 
 Use the provider-neutral helpers from `@anvia/core` to call media models:
 

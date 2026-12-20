@@ -1,5 +1,12 @@
 # @anvia/azure
 
+## 1.1.2
+
+### Patch Changes
+
+- Updated dependencies [c1227cc]
+  - @anvia/openai@1.6.1
+
 ## 1.1.1
 
 ### Patch Changes

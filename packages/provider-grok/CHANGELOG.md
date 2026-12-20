@@ -1,5 +1,12 @@
 # @anvia/grok
 
+## 1.4.1
+
+### Patch Changes
+
+- Updated dependencies [c1227cc]
+  - @anvia/openai@1.6.1
+
 ## 1.4.0
 
 ### Minor Changes

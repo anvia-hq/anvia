@@ -55,7 +55,7 @@ import { openai } from "@anvia/openai";
 
 const supportAgent = new Agent({
   id: "support",
-  model: openai("gpt-5.5"),
+  model: openai("gpt-6.3-astra"),
   instructions: "Answer support questions clearly. Ask for missing details.",
 });
 

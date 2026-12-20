@@ -47,18 +47,15 @@ Install the core runtime and a provider adapter:
 bun add @anvia/core@latest @anvia/openai@latest
 ```
 
-Create a provider client, construct an agent, and run it from your app:
+Construct an agent and run it from your app:
 
 ```ts
 import { Agent } from "@anvia/core";
-import { OpenAIClient } from "@anvia/openai";
-
-const client = new OpenAIClient({ apiKey });
-const model = client.completionModel({ modelId: "gpt-5.5", api: "responses" });
+import { openai } from "@anvia/openai";
 
 const supportAgent = new Agent({
   id: "support",
-  model: model,
+  model: openai("gpt-5.5"),
   instructions: "Answer support questions clearly. Ask for missing details.",
 });
 
@@ -78,7 +75,7 @@ Use the same runtime shape with other providers:
 bun add @anvia/anthropic@latest @anvia/gemini@latest @anvia/mistral@latest
 ```
 
-Anvia clients take explicit constructor values and do not read environment variables on their own, so credentials stay in your existing configuration layer.
+`openai(...)` reads `OPENAI_API_KEY` and defaults to the Responses API. Use `createOpenAI({ apiKey })` or `OpenAIClient({ apiKey })` for explicit credentials and custom proxies so credentials stay in your existing configuration layer.
 
 ## Studio
 

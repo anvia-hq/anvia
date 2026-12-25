@@ -54,7 +54,8 @@ export function runCommand(
 
     if (options.env !== undefined) spawnOptions.env = options.env;
 
-    if (options.killProcessGroup === true) spawnOptions.detached = true;
+    if (process.platform === "win32") spawnOptions.windowsHide = true;
+    else if (options.killProcessGroup === true) spawnOptions.detached = true;
 
     const child = spawn(command, [...args], spawnOptions) as ChildProcessWithoutNullStreams;
 
@@ -63,7 +64,7 @@ export function runCommand(
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
 
     const kill = () => {
-      if (options.killProcessGroup === true && child.pid !== undefined) {
+      if (spawnOptions.detached && child.pid !== undefined) {
         try {
           process.kill(-child.pid, "SIGKILL");
           return;

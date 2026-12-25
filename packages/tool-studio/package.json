@@ -26,7 +26,7 @@
   },
   "scripts": {
     "build": "bun run build:deps && tsdown && vite build --config vite.config.ts",
-    "build:deps": "(test -f ../core/dist/index.d.ts || bun --filter @anvia/core build) && bun --filter @anvia/graph build && bun --filter @anvia/client build && bun --filter @anvia/server --filter @anvia/react build",
+    "build:deps": "(node ../../scripts/check-file.mjs ../core/dist/index.d.ts || bun --filter @anvia/core build) && bun --filter @anvia/graph build && bun --filter @anvia/client build && bun --filter @anvia/server --filter @anvia/react build",
     "coverage": "bun run build:deps && vitest run --coverage",
     "test": "bun run build:deps && vitest run",
     "typecheck": "bun run build:deps && tsrs --noEmit"

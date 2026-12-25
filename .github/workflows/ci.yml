@@ -17,6 +17,27 @@ env:
   TZ: Asia/Jakarta
 
 jobs:
+  # Ubuntu already builds and tests the workspace in the jobs below.
+  portability:
+    name: Build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Keep Bun's hardlink cache on the checkout drive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cache = Join-Path $env:RUNNER_WORKSPACE ".bun-cache"
+          "BUN_INSTALL_CACHE_DIR=$cache" >> $env:GITHUB_ENV
+      - uses: ./.github/actions/setup
+      - run: bun run build
+      - run: bun run test
+
   # Fast, whole-repo checks. These need no build output, so they gate nothing and wait on nothing.
   static:
     name: Static checks

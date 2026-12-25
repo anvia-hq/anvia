@@ -80,11 +80,33 @@ describe("filesystem toolkit", () => {
     expect(delRes.deleted).toBe(true);
   });
 
-  it("blocks path traversal, symlink escapes, dangling symlink writes, and deleting symlinks", async () => {
+  it("blocks traversal and writes through directory links outside the root", async () => {
+    await symlink(
+      outsideDir,
+      path.join(rootDir, "escape-dir"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const byName = new Map(filesystem({ rootDir }).tools.map((t) => [t.name, t]));
+    await expect(byName.get("read_file")!.call({ path: "../secret.txt" })).rejects.toThrow(
+      /escapes the configured rootDir/,
+    );
+    await expect(
+      byName.get("write_file")!.call({ path: "escape-dir/pwn.txt", content: "nope" }),
+    ).rejects.toThrow(/resolves outside rootDir/);
+  });
+
+  it("blocks escaping, dangling and deleted file symlinks", async ({ skip }) => {
     await writeFile(path.join(rootDir, "important.txt"), "keep me", "utf8");
-    await symlink(path.join(rootDir, "important.txt"), path.join(rootDir, "internal-link.txt"));
+    try {
+      await symlink(path.join(rootDir, "important.txt"), path.join(rootDir, "internal-link.txt"));
+    } catch (error) {
+      if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+        skip("Windows file symlink privilege is unavailable");
+      }
+
+      throw error;
+    }
     await symlink(path.join(outsideDir, "secret.txt"), path.join(rootDir, "escape-link.txt"));
-    await symlink(outsideDir, path.join(rootDir, "escape-dir"));
     await symlink(
       path.join(outsideDir, "dangling-target.txt"),
       path.join(rootDir, "dangling-link.txt"),
@@ -93,15 +115,9 @@ describe("filesystem toolkit", () => {
     const kit = filesystem({ rootDir });
     const byName = new Map(kit.tools.map((t) => [t.name, t]));
 
-    await expect(byName.get("read_file")!.call({ path: "../secret.txt" })).rejects.toThrow(
-      /escapes the configured rootDir/,
-    );
     await expect(byName.get("read_file")!.call({ path: "escape-link.txt" })).rejects.toThrow(
       /resolves outside rootDir/,
     );
-    await expect(
-      byName.get("write_file")!.call({ path: "escape-dir/pwn.txt", content: "nope" }),
-    ).rejects.toThrow(/resolves outside rootDir/);
     await expect(
       byName.get("write_file")!.call({ path: "dangling-link.txt", content: "escaped" }),
     ).rejects.toThrow(/dangling symlink/);

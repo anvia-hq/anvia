@@ -22,7 +22,9 @@ describe("desktop-shell files", () => {
 
     for (const file of desktopShellFiles) {
       const source = new URL(`../images/desktop/${reference.get(file.name)}`, import.meta.url);
-      expect(file.content, file.name).toBe(readFileSync(fileURLToPath(source), "utf8"));
+      expect(file.content, file.name).toBe(
+        readFileSync(fileURLToPath(source), "utf8").replaceAll("\r\n", "\n"),
+      );
     }
   });
 });

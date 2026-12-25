@@ -71,7 +71,8 @@ export class LocalProcessManager {
     const child = spawn(options.command, [...(options.args ?? [])], {
       cwd,
       env: this.options.environment(options.env),
-      detached: true,
+      detached: process.platform !== "win32",
+      windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -208,6 +209,8 @@ export class LocalProcessManager {
   }
 
   private isGroupRunning(record: ProcessRecord): boolean {
+    if (process.platform === "win32") return record.info.status === "running";
+
     try {
       process.kill(-record.groupId, 0);
       return true;
@@ -218,7 +221,8 @@ export class LocalProcessManager {
 
   private signal(record: ProcessRecord, signal: "SIGTERM" | "SIGKILL"): void {
     try {
-      process.kill(-record.groupId, signal);
+      if (process.platform === "win32") record.child.kill(signal);
+      else process.kill(-record.groupId, signal);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
         throw new DockerSandboxError(

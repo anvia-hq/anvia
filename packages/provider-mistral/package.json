@@ -25,10 +25,10 @@
     }
   },
   "scripts": {
-    "prebuild": "test -f ../core/dist/index.d.ts || bun --filter @anvia/core build",
+    "prebuild": "node ../../scripts/check-file.mjs ../core/dist/index.d.ts || bun --filter @anvia/core build",
     "build": "tsdown src/index.ts --format esm --dts --sourcemap --clean --no-fixed-extension",
     "test": "vitest run",
-    "pretypecheck": "test -f ../core/dist/index.d.ts || bun --filter @anvia/core build",
+    "pretypecheck": "node ../../scripts/check-file.mjs ../core/dist/index.d.ts || bun --filter @anvia/core build",
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {

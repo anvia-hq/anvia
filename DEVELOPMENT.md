@@ -14,6 +14,20 @@ Install dependencies from the repository root:
 bun install
 ```
 
+### Windows
+
+Windows Developer Mode enables the file symlink test on machines without symlink privileges.
+
+If your checkout and Bun cache are on different drives, set a same-drive cache in
+PowerShell before installing. This lets Bun hardlink packages with long paths.
+
+```powershell
+$env:BUN_INSTALL_CACHE_DIR = Join-Path (Get-Location) "node_modules/.bun-cache"
+bun install
+bun run build
+bun run test
+```
+
 ## Repository Layout
 
 ```txt

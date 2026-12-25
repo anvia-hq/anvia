@@ -6,7 +6,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export type CliIo = {
@@ -128,7 +128,7 @@ function init(spec: GeneratorSpec, options: Options, cwd: string, io: CliIo): vo
   const target = options.appendToSchema
     ? requested
     : join(isDirectory ? requested : dirname(requested), spec.fileName);
-  const display = relative(cwd, target);
+  const display = relative(cwd, target).split(sep).join("/");
   const file = `${spec.header}\n\n${spec.body}`;
   const block = `${spec.startMarker}\n${spec.header}\n\n${spec.body.trimEnd()}\n${spec.endMarker}`;
 

@@ -3,7 +3,7 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from "nod
 import net from "node:net";
 import path from "node:path";
 import { DockerSandboxError } from "../errors";
-import { containerPath, isPathInside, normalizeSandboxPath, parentSandboxPath } from "../path";
+import { isPathInside, normalizeSandboxPath, parentSandboxPath } from "../path";
 import {
   type ResolvedRuntimeLimits,
   assertFileSize,
@@ -65,12 +65,12 @@ export class LocalSandbox {
   private readonly processes: LocalProcessManager;
 
   constructor(options: LocalSandboxOptions) {
-    if (!path.posix.isAbsolute(options.workdir)) {
+    if (!path.isAbsolute(options.workdir)) {
       throw new TypeError("workdir must be an absolute path.");
     }
 
     validateRuntimeLimits(options.limits);
-    this.workdir = path.posix.normalize(options.workdir);
+    this.workdir = path.normalize(options.workdir);
     this.limits = resolveRuntimeLimits(options.limits);
     this.env = copyStringRecord(options.env, "env");
     this.processes = new LocalProcessManager({
@@ -78,6 +78,11 @@ export class LocalSandbox {
       maxProcesses: this.limits.maxProcesses,
       environment: (extra) => this.environment(extra),
     });
+  }
+
+  private hostPath(input: string): string {
+    const relative = normalizeSandboxPath(input, { allowRoot: true, workdir: this.workdir });
+    return path.join(this.workdir, relative);
   }
 
   async exec(
@@ -89,7 +94,7 @@ export class LocalSandbox {
   ): Promise<SandboxExecResult> {
     validateExecOptions(options, this.workdir);
     options.abortSignal?.throwIfAborted();
-    const cwd = containerPath(this.workdir, options.cwd ?? ".");
+    const cwd = this.hostPath(options.cwd ?? ".");
 
     if (!(await isDirectory(cwd))) {
       return missingWorkingDirectory(options.cwd ?? ".");
@@ -126,8 +131,8 @@ export class LocalSandbox {
     assertReadOptions(options, this.workdir);
     options.abortSignal?.throwIfAborted();
     const normalized = normalizeSandboxPath(options.path, { workdir: this.workdir });
-    const target = containerPath(this.workdir, normalized);
-    await this.assertInsideWorkdir(path.posix.dirname(target), normalized);
+    const target = this.hostPath(normalized);
+    await this.assertInsideWorkdir(path.dirname(target), normalized);
     const metadata = await lstatOrNull(target);
 
     if (metadata === null) {
@@ -164,14 +169,11 @@ export class LocalSandbox {
     options.abortSignal?.throwIfAborted();
 
     await this.assertNoSymlinks(normalized);
-    await mkdir(containerPath(this.workdir, parentSandboxPath(normalized)), { recursive: true });
+    await mkdir(this.hostPath(parentSandboxPath(normalized)), { recursive: true });
     await this.assertNoSymlinks(normalized);
-    await this.assertInsideWorkdir(
-      path.posix.dirname(containerPath(this.workdir, normalized)),
-      normalized,
-    );
+    await this.assertInsideWorkdir(path.dirname(this.hostPath(normalized)), normalized);
 
-    const target = containerPath(this.workdir, normalized);
+    const target = this.hostPath(normalized);
     const temporary = `${target}.anvia-${randomUUID()}.tmp`;
     try {
       const handle = await open(temporary, "wx", 0o644);
@@ -196,7 +198,7 @@ export class LocalSandbox {
       allowRoot: true,
       workdir: this.workdir,
     });
-    const directory = containerPath(this.workdir, normalized);
+    const directory = this.hostPath(normalized);
     await this.assertInsideWorkdir(directory, normalized);
     let names: string[];
     try {
@@ -211,7 +213,7 @@ export class LocalSandbox {
     }
     const entries: SandboxFileEntry[] = [];
     for (const name of names) {
-      const metadata = await lstatOrNull(path.posix.join(directory, name));
+      const metadata = await lstatOrNull(path.join(directory, name));
 
       if (metadata === null) continue;
 
@@ -234,7 +236,7 @@ export class LocalSandbox {
 
   async startProcess(options: SandboxProcessStartOptions): Promise<SandboxProcessInfo> {
     validateProcessStartOptions(options, this.workdir);
-    const cwd = containerPath(this.workdir, options.cwd ?? ".");
+    const cwd = this.hostPath(options.cwd ?? ".");
 
     if (!(await isDirectory(cwd))) {
       throw new DockerSandboxError(
@@ -308,7 +310,7 @@ export class LocalSandbox {
     cwd?: string,
     env?: Readonly<Record<string, string>>,
   ): Promise<{ cwd: string; env: Record<string, string> }> {
-    const resolved = containerPath(this.workdir, cwd ?? ".");
+    const resolved = this.hostPath(cwd ?? ".");
 
     if (!(await isDirectory(resolved))) {
       throw new DockerSandboxError(
@@ -341,7 +343,7 @@ export class LocalSandbox {
   private async assertNoSymlinks(sandboxPath: string): Promise<void> {
     let current = this.workdir;
     for (const part of sandboxPath.split("/")) {
-      current = path.posix.join(current, part);
+      current = path.join(current, part);
       const metadata = await lstatOrNull(current);
 
       if (metadata === null) return;

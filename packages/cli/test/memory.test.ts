@@ -191,7 +191,11 @@ describe("memory detection, validation, delegation, and templates", () => {
 
       const hoistedScope = join(root, "node_modules", "@anvia");
       mkdirSync(hoistedScope, { recursive: true });
-      symlinkSync(join(root, ".store", "memory-drizzle"), join(hoistedScope, "memory-drizzle"));
+      symlinkSync(
+        join(root, ".store", "memory-drizzle"),
+        join(hoistedScope, "memory-drizzle"),
+        process.platform === "win32" ? "junction" : "dir",
+      );
 
       const nestedApp = join(root, "apps", "web");
       mkdirSync(nestedApp, { recursive: true });

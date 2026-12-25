@@ -5,7 +5,7 @@ import path from "node:path";
 const root = process.cwd();
 const packagesDir = path.join(root, "packages");
 const excluded = new Set();
-let concurrency = 4;
+let concurrency = process.platform === "win32" ? 2 : 4;
 
 for (let i = 2; i < process.argv.length; i += 1) {
   const arg = process.argv[i];

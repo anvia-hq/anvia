@@ -581,19 +581,24 @@ describe("quickJsExecutor integration", () => {
     expect(memoryBomb.timedOut).toBe(false);
     expect(memoryBomb.error).toMatch(/out of memory/i);
 
-    const stackOverflow = (await getTool(timeoutKit, "execute_code").call({
+    const validationKit = codeMode({
+      executor: quickJsExecutor({ memoryLimitBytes: 8 * 1024 * 1024 }),
+      tools: [ping],
+      timeoutMs: 2_000,
+    });
+    const stackOverflow = (await getTool(validationKit, "execute_code").call({
       code: "function recurse() { return recurse(); } return recurse();",
     })) as { ok: boolean; error: string };
     expect(stackOverflow.ok).toBe(false);
     expect(stackOverflow.error).toMatch(/stack/i);
 
-    const syntaxErr = (await getTool(timeoutKit, "execute_code").call({
+    const syntaxErr = (await getTool(validationKit, "execute_code").call({
       code: "const = ;",
     })) as { ok: boolean; error: string };
     expect(syntaxErr.ok).toBe(false);
     expect(syntaxErr.error).toMatch(/SyntaxError/i);
 
-    const dangling = (await getTool(timeoutKit, "execute_code").call({
+    const dangling = (await getTool(validationKit, "execute_code").call({
       code: "await new Promise(() => {}); return 1;",
     })) as { ok: boolean; error: string; timedOut: boolean };
     expect(dangling.ok).toBe(false);

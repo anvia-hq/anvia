@@ -243,7 +243,10 @@ for (const mode of ["shell", "tmux"] as const) {
       let slowest = 0;
       while (Date.now() - started < 2_000) {
         const before = Date.now();
-        const result = await h.runtime.exec({ command: "echo", args: ["alive"] });
+        const result = await h.runtime.exec({
+          command: process.execPath,
+          args: ["-e", "console.log('alive')"],
+        });
         slowest = Math.max(slowest, Date.now() - before);
         expect(result).toMatchObject({ status: "exited", exitCode: 0 });
       }
@@ -261,7 +264,9 @@ for (const mode of ["shell", "tmux"] as const) {
       void handle.exit.then(() => (exited = true));
       await sleep(200);
       expect(exited).toBe(false);
-      expect((await h.runtime.exec({ command: "true" })).status).toBe("exited");
+      expect(
+        (await h.runtime.exec({ command: process.execPath, args: ["--version"] })).status,
+      ).toBe("exited");
 
       const view = watch(handle);
       handle.write("\necho resumed$((1+1))\n");
@@ -362,7 +367,9 @@ describe("terminal capability negotiation", () => {
     await expect(
       h.hub.terminal(sandboxId).open({ sessionName: "a", cols: 80, rows: 24 }),
     ).rejects.toMatchObject({ code: "unsupported" });
-    expect((await h.runtime.exec({ command: "true" })).status).toBe("exited");
+    expect((await h.runtime.exec({ command: process.execPath, args: ["--version"] })).status).toBe(
+      "exited",
+    );
   });
 
   it("lets a new daemon talk to a hub that predates terminals", async () => {

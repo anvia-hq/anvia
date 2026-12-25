@@ -192,11 +192,12 @@ describe("observational lifecycle", () => {
 
   it("rejects an unknown lifecycle mode at registration", async () => {
     const agent = agentWith(async () => done(), { onStart: () => undefined });
+    const store = new SqliteDurableStore(database());
     await expect(
       DurableRuntime.open({
-        store: new SqliteDurableStore(database()),
+        store,
         agents: [{ agent, version: "1", lifecycle: { mode: "rewrite" } as never }],
-      }),
+      }).finally(() => store.close()),
     ).rejects.toThrow(/unknown lifecycle mode/);
   });
 });

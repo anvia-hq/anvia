@@ -17,6 +17,13 @@ export type TavilyProviderOptions = {
   fetch?: FetchLike | undefined;
 };
 
+export type KeenableProviderOptions = {
+  apiKey: string;
+  baseUrl?: string | undefined;
+  timeoutMs?: number | undefined;
+  fetch?: FetchLike | undefined;
+};
+
 export type ExaProviderOptions = {
   apiKey: string;
   baseUrl?: string | undefined;
@@ -198,6 +205,19 @@ const firecrawlResponseSchema = z.object({
     .transform((value) => value ?? []),
 });
 
+const keenableResponseSchema = z.object({
+  results: z
+    .array(
+      z.object({
+        title: nullableString,
+        url: z.string(),
+        snippet: nullableString,
+      }),
+    )
+    .nullish()
+    .transform((value) => value ?? []),
+});
+
 const jinaResponseSchema = z.object({
   data: z
     .array(
@@ -265,6 +285,47 @@ export function tavily(options: TavilyProviderOptions): WebSearchProvider {
       if (payload.answer) out.answer = payload.answer;
 
       return out;
+    },
+  };
+}
+
+export function keenable(options: KeenableProviderOptions): WebSearchProvider {
+  const apiKey = assertNonEmpty(options.apiKey, "Keenable apiKey");
+  const baseUrl = normalizeBaseUrl(options.baseUrl ?? "https://api.keenable.ai");
+  const endpoint = baseUrl + "/v1/search";
+  const timeoutMs = validateTimeoutMs(options.timeoutMs);
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+
+  return {
+    name: "keenable",
+    async search({ query, maxResults, abortSignal }) {
+      const payload = await fetchAndParseJson(
+        fetchImpl,
+        endpoint,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": apiKey,
+          },
+          body: JSON.stringify({
+            query,
+            max_results: maxResults,
+          }),
+        },
+        timeoutMs,
+        abortSignal,
+        "Keenable",
+        keenableResponseSchema,
+      );
+
+      const results: WebSearchResult[] = payload.results.slice(0, maxResults).map((item) => ({
+        title: item.title,
+        url: item.url,
+        snippet: item.snippet,
+      }));
+
+      return { results };
     },
   };
 }

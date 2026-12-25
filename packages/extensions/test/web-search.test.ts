@@ -4,6 +4,7 @@ import {
   exa,
   firecrawl,
   jina,
+  keenable,
   perplexity,
   searxng,
   serper,
@@ -57,6 +58,43 @@ describe("webSearch toolkit", () => {
         url: "https://docs.anvia.dev",
         snippet: "Build provider-agnostic agents.",
         score: 0.95,
+      },
+    ]);
+  });
+
+  it("supports the Keenable provider and reads snippet", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+      expect(String(url)).toBe("https://api.keenable.ai/v1/search");
+      expect(init?.method).toBe("POST");
+      const headers = init?.headers as Record<string, string>;
+      expect(headers["x-api-key"]).toBe("kn-test");
+      const parsed = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(parsed).toEqual({ query: "anvia ts", max_results: 3 });
+
+      return jsonResponse({
+        results: [
+          {
+            title: "Anvia Docs",
+            url: "https://docs.anvia.dev",
+            snippet: "Build provider-agnostic agents.",
+            description: "ignored",
+          },
+        ],
+      });
+    });
+
+    const kit = webSearch({
+      provider: keenable({ apiKey: "kn-test", fetch: fetchMock }),
+      maxResults: 3,
+    });
+
+    const result = (await kit.tools[0]!.call({ query: "anvia ts" })) as Record<string, unknown>;
+    expect(result.provider).toBe("keenable");
+    expect(result.results).toEqual([
+      {
+        title: "Anvia Docs",
+        url: "https://docs.anvia.dev",
+        snippet: "Build provider-agnostic agents.",
       },
     ]);
   });

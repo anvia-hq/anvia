@@ -29,7 +29,7 @@
     "node": ">=20.18.1"
   },
   "scripts": {
-    "build": "tsdown src/index.ts src/cli.ts --format esm --dts --sourcemap --clean --no-fixed-extension && node scripts/copy-registry.mjs && node scripts/copy-skills.mjs && chmod +x dist/cli.js",
+    "build": "tsdown src/index.ts src/cli.ts --format esm --dts --sourcemap --clean --no-fixed-extension && node scripts/copy-registry.mjs && node scripts/copy-skills.mjs && node ../../scripts/mark-executable.mjs dist/cli.js",
     "test": "vitest run",
     "typecheck": "tsrs --noEmit && tsrs --project registry/tsconfig.json --noEmit"
   },

@@ -22,10 +22,21 @@ describe("anvia-sandbox CLI", () => {
   it("recognizes execution through a package-manager bin symlink", async () => {
     const directory = await temporaryDirectory();
     const moduleUrl = new URL("../src/cli.ts", import.meta.url);
+    const source = fileURLToPath(moduleUrl);
     const binPath = path.join(directory, "anvia-sandbox");
-    await symlink(fileURLToPath(moduleUrl), binPath);
 
-    expect(isCliEntryPoint(moduleUrl.href, binPath)).toBe(true);
+    if (process.platform === "win32") {
+      await symlink(path.dirname(source), binPath, "junction");
+    } else {
+      await symlink(source, binPath);
+    }
+
+    expect(
+      isCliEntryPoint(
+        moduleUrl.href,
+        process.platform === "win32" ? path.join(binPath, path.basename(source)) : binPath,
+      ),
+    ).toBe(true);
     expect(isCliEntryPoint(moduleUrl.href, path.join(directory, "missing"))).toBe(false);
   });
 

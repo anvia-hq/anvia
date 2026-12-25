@@ -768,7 +768,7 @@ async function readPackageVersion(): Promise<string> {
 
 function relativeDisplayPath(cwd: string, target: string): string {
   const relative = path.relative(cwd, target);
-  return relative && !relative.startsWith("..") ? relative : target;
+  return relative && !relative.startsWith("..") ? relative.split(path.sep).join("/") : target;
 }
 
 function shellCommand(args: readonly string[]): string {

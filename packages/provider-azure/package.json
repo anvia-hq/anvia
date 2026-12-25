@@ -27,7 +27,7 @@
   "scripts": {
     "prebuild": "bun --filter @anvia/openai build",
     "build": "tsdown src/index.ts --format esm --dts --sourcemap --clean --no-fixed-extension",
-    "pretypecheck": "test -f ../provider-openai/dist/index.d.ts || bun --filter @anvia/openai build",
+    "pretypecheck": "node ../../scripts/check-file.mjs ../provider-openai/dist/index.d.ts || bun --filter @anvia/openai build",
     "test": "vitest run",
     "test:live": "ANVIA_AZURE_OPENAI_TESTS=1 node --env-file=../../.env ./node_modules/vitest/vitest.mjs run test/responses.integration.test.ts",
     "typecheck": "tsrs --noEmit"

@@ -393,11 +393,12 @@ describe("recorded guardrails", () => {
         ],
       },
     });
+    const store = new SqliteDurableStore(path);
     await expect(
       DurableRuntime.open({
-        store: new SqliteDurableStore(path),
+        store,
         agents: [{ agent: duplicate, version: "1", guardrails: recorded.guardrails }],
-      }),
+      }).finally(() => store.close()),
     ).rejects.toThrow(/two input guardrails named "scan"/);
   });
 

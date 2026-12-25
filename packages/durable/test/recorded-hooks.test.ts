@@ -53,10 +53,13 @@ async function open(
 
   if (hook !== undefined) registration.hooks = { mode: "record", hook };
 
-  const runtime = await DurableRuntime.open({
-    store: new SqliteDurableStore(options.path ?? join(directory(), "runs.sqlite")),
-    agents: [registration],
-  });
+  const store = new SqliteDurableStore(options.path ?? join(directory(), "runs.sqlite"));
+  const runtime = await DurableRuntime.open({ store, agents: [registration] }).catch(
+    async (error) => {
+      await store.close();
+      throw error;
+    },
+  );
   runtimes.push(runtime);
   return { runtime, tool, model };
 }

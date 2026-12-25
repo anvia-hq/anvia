@@ -271,7 +271,9 @@ describe("tunnel", () => {
       expect(exited).toBe(false);
       expect(accepted).toBeLessThan(24 * 1024 * 1024);
       expect(accepted - first).toBeLessThan(1024 * 1024);
-      expect((await h.runtime.exec({ command: "true" })).status).toBe("exited");
+      expect(
+        (await h.runtime.exec({ command: process.execPath, args: ["--version"] })).status,
+      ).toBe("exited");
       handle.close();
     }, 30_000);
 
@@ -372,7 +374,10 @@ describe("tunnel", () => {
       let slowest = 0;
       while (Date.now() - started < 2_000) {
         const before = Date.now();
-        const result = await h.runtime.exec({ command: "echo", args: ["alive"] });
+        const result = await h.runtime.exec({
+          command: process.execPath,
+          args: ["-e", "console.log('alive')"],
+        });
         slowest = Math.max(slowest, Date.now() - before);
         expect(result).toMatchObject({ status: "exited", exitCode: 0 });
       }
@@ -419,7 +424,10 @@ describe("tunnel", () => {
       let slowest = 0;
       while (Date.now() - started < 2_000) {
         const before = Date.now();
-        const result = await h.runtime.exec({ command: "echo", args: ["alive"] });
+        const result = await h.runtime.exec({
+          command: process.execPath,
+          args: ["-e", "console.log('alive')"],
+        });
         slowest = Math.max(slowest, Date.now() - before);
         expect(result).toMatchObject({ status: "exited", exitCode: 0 });
       }
@@ -629,7 +637,9 @@ describe("tunnel", () => {
       await expect(h.hub.tunnel(sandboxId).open(1234)).rejects.toMatchObject({
         code: "unsupported",
       });
-      expect((await h.runtime.exec({ command: "true" })).status).toBe("exited");
+      expect(
+        (await h.runtime.exec({ command: process.execPath, args: ["--version"] })).status,
+      ).toBe("exited");
     });
 
     it("fails with a typed error against a daemon that predates tunnels", async () => {

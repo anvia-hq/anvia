@@ -93,9 +93,9 @@ describe("durable observer", () => {
     await owner(path);
     const observer = await observe(path);
     await observer.close();
-    await expect(DurableRuntime.open({ store: new SqliteDurableStore(path) })).rejects.toThrow(
-      /live owner/,
-    );
+    const contender = new SqliteDurableStore(path);
+    closers.push(() => contender.close());
+    await expect(DurableRuntime.open({ store: contender })).rejects.toThrow(/live owner/);
   });
 
   it("cannot be used as an owner, and an owner cannot be observed through the same instance", async () => {
@@ -158,8 +158,8 @@ describe("durable observer", () => {
     const raw = new DatabaseSync(path);
     raw.prepare("UPDATE anvia_durable_owner SET version = 11 WHERE singleton = 1").run();
     raw.close();
-    await expect(
-      DurableObserver.connect({ store: new SqliteDurableStore(path, { readOnly: true }) }),
-    ).rejects.toThrow(/schema version/);
+    const reader = new SqliteDurableStore(path, { readOnly: true });
+    closers.push(() => reader.close());
+    await expect(DurableObserver.connect({ store: reader })).rejects.toThrow(/schema version/);
   });
 });

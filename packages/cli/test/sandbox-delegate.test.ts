@@ -16,7 +16,11 @@ describe.runIf(hasBuiltSandboxCli)(
 
       try {
         mkdirSync(join(cwd, "node_modules", "@anvia"), { recursive: true });
-        symlinkSync(sandboxPkgDir, join(cwd, "node_modules", "@anvia", "sandbox"));
+        symlinkSync(
+          sandboxPkgDir,
+          join(cwd, "node_modules", "@anvia", "sandbox"),
+          process.platform === "win32" ? "junction" : "dir",
+        );
 
         const outcome = runSandboxCreateImageCli({
           cwd,

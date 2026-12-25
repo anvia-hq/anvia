@@ -96,10 +96,12 @@ describe("store polling", () => {
     const directory = mkdtempSync(join(tmpdir(), "durable-polling-"));
     directories.push(directory);
     const path = join(directory, "runs.sqlite");
-    for (const pollIntervalMs of [0, -1, 1.5, Number.NaN])
+    for (const pollIntervalMs of [0, -1, 1.5, Number.NaN]) {
+      const store = new SqliteDurableStore(path);
       await expect(
-        DurableRuntime.open({ store: new SqliteDurableStore(path), pollIntervalMs }),
+        DurableRuntime.open({ store, pollIntervalMs }).finally(() => store.close()),
       ).rejects.toThrow(/pollIntervalMs/);
+    }
     const runtime = await DurableRuntime.open({ store: new SqliteDurableStore(path) });
     runtimes.push(runtime);
   });

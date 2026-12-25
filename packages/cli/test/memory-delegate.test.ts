@@ -28,7 +28,11 @@ describe.runIf(hasBuiltDelegatedClis)(
 
       try {
         mkdirSync(join(cwd, "node_modules", "@anvia"), { recursive: true });
-        symlinkSync(drizzlePkgDir, join(cwd, "node_modules", "@anvia", "memory-drizzle"));
+        symlinkSync(
+          drizzlePkgDir,
+          join(cwd, "node_modules", "@anvia", "memory-drizzle"),
+          process.platform === "win32" ? "junction" : "dir",
+        );
         mkdirSync(join(cwd, "src", "db"), { recursive: true });
         writeFileSync(join(cwd, "src", "db", "schema.ts"), "export const users = {};\n");
 
@@ -52,7 +56,11 @@ describe.runIf(hasBuiltDelegatedClis)(
 
       try {
         mkdirSync(join(cwd, "node_modules", "@anvia"), { recursive: true });
-        symlinkSync(prismaPkgDir, join(cwd, "node_modules", "@anvia", "memory-prisma"));
+        symlinkSync(
+          prismaPkgDir,
+          join(cwd, "node_modules", "@anvia", "memory-prisma"),
+          process.platform === "win32" ? "junction" : "dir",
+        );
         mkdirSync(join(cwd, "prisma"), { recursive: true });
         writeFileSync(
           join(cwd, "prisma", "schema.prisma"),

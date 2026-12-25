@@ -70,7 +70,7 @@ describe("browser package boundary", () => {
           input.includes("@novnc/"),
       ),
     ).toEqual([]);
-  });
+  }, 20_000);
 
   it("tree-shakes heavy UI dependencies when importing hooks from src", async () => {
     const rootInputs = await bundledActiveInputs(

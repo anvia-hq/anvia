@@ -13,6 +13,22 @@ export function normalizeSandboxPath(
     throw new DockerSandboxError("Sandbox path cannot contain null bytes.", "invalid_path");
   }
 
+  const root = options.workdir;
+
+  if (root && /^(?:[a-z]:[\\/]|\\\\)/i.test(root)) {
+    if (path.win32.isAbsolute(input)) {
+      if (!/^(?:[a-z]:[\\/]|\\\\)/i.test(input)) {
+        throw new DockerSandboxError("Expected a fully qualified Windows path.", "invalid_path");
+      }
+
+      input = path.win32.relative(root, input) || ".";
+    }
+
+    if (path.win32.isAbsolute(input) || input.includes(":")) {
+      throw new DockerSandboxError("Sandbox path cannot leave the workspace.", "invalid_path");
+    }
+  }
+
   let normalized = path.posix.normalize(input.replaceAll("\\", "/"));
 
   if (path.posix.isAbsolute(normalized)) {

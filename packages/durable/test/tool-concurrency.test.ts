@@ -112,6 +112,7 @@ itSqlite(
         stdio: ["ignore", "ignore", "pipe", "ipc"],
       },
     );
+    let recovered: DurableRuntime | undefined;
     try {
       let stderr = "";
       child.stderr!.on("data", (chunk) => {
@@ -143,7 +144,7 @@ itSqlite(
           },
         ],
       });
-      runtimes.push(runtime);
+      recovered = runtime;
       await runtime.resume();
       expect(await (await runtime.getRun(id)).result()).toMatchObject({ output: "done" });
       expect(readFileSync(effects, "utf8").split("\n").sort()).toEqual([
@@ -156,6 +157,7 @@ itSqlite(
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
 
+      await recovered?.close();
       rmSync(directory, { recursive: true, force: true });
     }
   },

@@ -25,6 +25,22 @@ describe("sandbox path handling", () => {
     ).toThrow("cannot leave the workspace");
   });
 
+  it("resolves Windows daemon paths on any client without crossing drives or shares", () => {
+    const workdir = "C:\\work";
+    expect(normalizeSandboxPath("C:\\work/src/file", { workdir })).toBe("src/file");
+    expect(normalizeSandboxPath("C:\\work", { workdir, allowRoot: true })).toBe(".");
+    for (const input of [
+      "D:/work/file",
+      "C:relative",
+      "C:/other",
+      "/outside",
+      "file:stream",
+      "\\\\host\\share\\file",
+    ]) {
+      expect(() => normalizeSandboxPath(input, { workdir })).toThrow(DockerSandboxError);
+    }
+  });
+
   it("rejects unsafe paths", () => {
     expect(() => normalizeSandboxPath("")).toThrow(DockerSandboxError);
     expect(() => normalizeSandboxPath("/etc/passwd")).toThrow(DockerSandboxError);

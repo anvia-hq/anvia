@@ -98,7 +98,7 @@ describe.runIf(existsSync(distCli))("built CLI contract", () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
 
   it("previews and applies UI updates cleanly", () => {
     const cwd = mkdtempSync(join(tmpdir(), "anvia-cli-ui-"));

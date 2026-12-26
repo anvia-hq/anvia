@@ -1,3 +1,4 @@
+import type { VectorFilter } from "@anvia/core/vector-store";
 import { describe, expect, it } from "vitest";
 import { filterToMilvusExpr } from "../src/index.js";
 
@@ -28,6 +29,16 @@ describe("filterToMilvusExpr", () => {
         ],
       }),
     ).toBe("(a == 1) || (b == 2) || (c != 3)");
+  });
+
+  it.each(["and", "or"] as const)("rejects empty %s groups at runtime", (type) => {
+    const invalid = { type, filters: [] } as unknown as VectorFilter;
+    expect(() => filterToMilvusExpr(invalid)).toThrow(
+      `Milvus "${type}" filter requires at least one child`,
+    );
+    expect(() => filterToMilvusExpr({ type: "and", filters: [invalid] })).toThrow(
+      /requires at least one child/,
+    );
   });
 
   it("validates keys and rejects in filters Milvus cannot express", () => {

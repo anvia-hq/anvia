@@ -14,6 +14,13 @@ const connectToCustom = vi.hoisted(() =>
 vi.mock("weaviate-client", () => ({ default: { connectToCustom } }));
 
 describe("WeaviateVectorClient", () => {
+  it.each(["", "  "])("rejects invalid store identifiers %j", (name) => {
+    const owner = new WeaviateVectorClient();
+    expect(() => owner.vectorStore({ collectionName: name, dimensions: 2 })).toThrow(
+      "collectionName",
+    );
+  });
+
   it("uses explicit lifecycle, replacement, and raw-vector search", async () => {
     const deleteMany = vi.fn(async () => undefined);
     const insertMany = vi.fn(async () => undefined);

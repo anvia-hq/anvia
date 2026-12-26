@@ -36,31 +36,17 @@ export class McpClientGroup {
     const firstFailure = settled.find(
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
+
     if (firstFailure !== undefined) {
-      let rollbackError: unknown;
-      try {
-        await rollbackSuccessfulClients(clients, settled);
-      } catch (error) {
-        rollbackError = error;
-      }
-      const connectionError = connectionFailed ? firstConnectionFailure : firstFailure.reason;
-      if (rollbackError !== undefined) {
-        throw new AggregateError(
-          [connectionError, rollbackError],
-          "MCP client group connect failed and rollback of already-connected clients also failed",
-        );
-      }
-      throw connectionError;
+      const connected = clients.filter((_, index) => settled[index]?.status === "fulfilled");
+      return rollback(connected, connectionFailed ? firstConnectionFailure : firstFailure.reason);
     }
 
     const servers = settled.map((result) => (result as PromiseFulfilledResult<McpServer>).value);
     try {
       assertUniqueServerAndToolNames(servers);
     } catch (error) {
-      try {
-        await closeAll(clients);
-      } catch {}
-      throw error;
+      return rollback(clients, error);
     }
 
     return new McpClientGroup(clients, servers);
@@ -107,12 +93,15 @@ function assertUniqueServerAndToolNames(servers: readonly McpServer[]): void {
   }
 }
 
-async function rollbackSuccessfulClients(
-  clients: readonly McpClient[],
-  settled: readonly PromiseSettledResult<McpServer>[],
-): Promise<void> {
-  const successful = clients.filter((_, index) => settled[index]?.status === "fulfilled");
-  await closeAll(successful);
+async function rollback(clients: readonly McpClient[], cause: unknown): Promise<never> {
+  try {
+    await closeAll(clients);
+  } catch (error) {
+    throw new AggregateError([cause, error], "MCP client group setup and rollback both failed", {
+      cause,
+    });
+  }
+  throw cause;
 }
 
 async function closeAll(clients: readonly McpClient[]): Promise<void> {

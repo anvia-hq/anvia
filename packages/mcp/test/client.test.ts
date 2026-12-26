@@ -799,6 +799,24 @@ describe("McpClientGroup", () => {
     expect(sdk.clients.map((client) => client.closeCalls)).toEqual([1, 1]);
   });
 
+  it("preserves the connection error and rollback failure together", async () => {
+    const closeError = new Error("first close failed");
+    const connectError = new Error("second connection failed");
+    sdk.behaviors.push({ closeError });
+    const first = stdioClient("one");
+    const second = stdioClient("two");
+    const server = await first.connect();
+    vi.spyOn(first, "connect").mockResolvedValue(server);
+    vi.spyOn(second, "connect").mockRejectedValue(connectError);
+
+    await expect(McpClientGroup.connect({ clients: [first, second] })).rejects.toMatchObject({
+      name: "AggregateError",
+      cause: connectError,
+      errors: [connectError, expect.objectContaining({ errors: [closeError] })],
+    });
+    expect(sdk.clients[0]?.closeCalls).toBe(1);
+  });
+
   it("attempts every close and reports combined shutdown failures", async () => {
     sdk.behaviors.push(
       { closeError: new Error("one close failed") },

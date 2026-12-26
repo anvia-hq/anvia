@@ -3,7 +3,7 @@ import { GrokSpeechGenerationModel } from "../src/grok/speech-generation";
 import { GrokTranscriptionModel } from "../src/grok/transcription";
 
 describe("Grok batch media models", () => {
-  it("maps speech generation to xAI TTS and returns binary audio", async () => {
+  it("omits speed overrides while preserving other xAI TTS options and binary audio", async () => {
     const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
     const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
       calls.push({ url: String(url), init });
@@ -23,6 +23,8 @@ describe("Grok batch media models", () => {
       voice: "eve",
       speed: 1,
       providerOptions: {
+        speed: 1.5,
+        Speed: 2,
         language: "id",
         output_format: { codec: "mp3", sample_rate: 24_000 },
       },

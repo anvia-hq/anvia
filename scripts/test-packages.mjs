@@ -88,7 +88,7 @@ if (failures.length > 0) {
   for (const failure of failures) {
     process.stderr.write(`\n===== ${failure.name} =====\n${failure.output}`);
   }
-  process.exit(1);
+  process.exitCode = 1;
 }
 
 function runTest(pkg) {

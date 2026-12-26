@@ -173,6 +173,15 @@ export class DrizzleMemoryStore implements MemoryStore {
     }
   }
 
+  async ensure(): Promise<void> {
+    // Drizzle-orm provisions schema through explicit migrations rather than
+    // auto-generated DDL, so ensure() cannot create tables itself. It
+    // validates that the expected tables exist, mirroring sqlite/postgres
+    // parity. Callers must run the drizzle migrations before constructing
+    // the store.
+    await this.validate();
+  }
+
   async load({ scope }: { scope: MemoryScope }): Promise<Message[]> {
     const db = runtimeDatabase(this.db);
     const { agentMemorySessions: sessions, agentMemoryMessages: messages } = this.schema;

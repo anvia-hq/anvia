@@ -38,18 +38,15 @@ export class McpClientGroup {
     );
 
     if (firstFailure !== undefined) {
-      await rollbackSuccessfulClients(clients, settled);
-      throw connectionFailed ? firstConnectionFailure : firstFailure.reason;
+      const connected = clients.filter((_, index) => settled[index]?.status === "fulfilled");
+      return rollback(connected, connectionFailed ? firstConnectionFailure : firstFailure.reason);
     }
 
     const servers = settled.map((result) => (result as PromiseFulfilledResult<McpServer>).value);
     try {
       assertUniqueServerAndToolNames(servers);
     } catch (error) {
-      try {
-        await closeAll(clients);
-      } catch {}
-      throw error;
+      return rollback(clients, error);
     }
 
     return new McpClientGroup(clients, servers);
@@ -96,14 +93,15 @@ function assertUniqueServerAndToolNames(servers: readonly McpServer[]): void {
   }
 }
 
-async function rollbackSuccessfulClients(
-  clients: readonly McpClient[],
-  settled: readonly PromiseSettledResult<McpServer>[],
-): Promise<void> {
-  const successful = clients.filter((_, index) => settled[index]?.status === "fulfilled");
+async function rollback(clients: readonly McpClient[], cause: unknown): Promise<never> {
   try {
-    await closeAll(successful);
-  } catch {}
+    await closeAll(clients);
+  } catch (error) {
+    throw new AggregateError([cause, error], "MCP client group setup and rollback both failed", {
+      cause,
+    });
+  }
+  throw cause;
 }
 
 async function closeAll(clients: readonly McpClient[]): Promise<void> {

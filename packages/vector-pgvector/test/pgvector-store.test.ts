@@ -2,6 +2,39 @@ import { describe, expect, it, vi } from "vitest";
 import { filterToPgVectorWhere, type PgClientLike, PgVectorClient } from "../src/index.js";
 
 describe("PgVectorClient", () => {
+  const columns = ["id", "document_id", "document", "metadata", "embedding"];
+
+  function schemaStore(names: string[], dimensions = 2) {
+    const query = vi.fn(async () => ({
+      rows: names.map((attname) => ({
+        attname,
+        atttypmod: attname === "embedding" ? dimensions : -1,
+      })),
+    }));
+    const store = new PgVectorClient({ client: { query } }).vectorStore({
+      tableName: "docs",
+      dimensions: 2,
+    });
+    return { store, query };
+  }
+
+  it.each(columns)("rejects tables missing %s", async (missing) => {
+    const { store } = schemaStore(columns.filter((column) => column !== missing));
+    await expect(store.validate()).rejects.toThrow("missing column " + missing);
+  });
+
+  it("validates all required columns and reads dimensions from the embedding row", async () => {
+    const { store, query } = schemaStore(columns);
+    await store.validate();
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("pg_attribute"), [
+      expect.any(String),
+      expect.arrayContaining(columns),
+    ]);
+    await expect(schemaStore(columns, 3).store.validate()).rejects.toThrow(
+      "vector size 3; expected 2",
+    );
+  });
+
   it("creates lazy handles, replaces rows, and performs raw searches", async () => {
     const query = vi.fn(async (input: string | { text: string }) => {
       const sql = typeof input === "string" ? input : input.text;

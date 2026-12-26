@@ -126,15 +126,23 @@ export async function validateTable(
   tableName: string,
   vectorSize: number,
 ): Promise<void> {
+  const requiredColumns = ["id", "embedding", "document_id", "document", "metadata"];
   const result = await client.query(
-    `SELECT a.atttypmod AS vector_size
+    `SELECT a.attname, a.atttypmod
 FROM pg_attribute a
 WHERE a.attrelid = $1::regclass
-  AND a.attname = 'embedding'
+  AND a.attname = ANY($2::text[])
   AND NOT a.attisdropped`,
-    [tableName],
+    [tableName, requiredColumns],
   );
-  const rawSize = result.rows[0]?.vector_size;
+  const found = new Set(result.rows.map((row) => row.attname));
+  for (const column of requiredColumns) {
+    if (!found.has(column)) {
+      throw new Error(`PgVector table ${tableName} is missing column ${column}`);
+    }
+  }
+
+  const rawSize = result.rows.find((row) => row.attname === "embedding")?.atttypmod;
 
   if (rawSize === undefined) {
     throw new Error(`PgVector table ${tableName} is missing an embedding vector column`);

@@ -1,3 +1,4 @@
+import { assertNoReservedMetadata } from "../src/helpers.js";
 import { describe, expect, it, vi } from "vitest";
 import { type WeaviateClientLike, WeaviateVectorClient } from "../src/index.js";
 
@@ -14,6 +15,11 @@ const connectToCustom = vi.hoisted(() =>
 vi.mock("weaviate-client", () => ({ default: { connectToCustom } }));
 
 describe("WeaviateVectorClient", () => {
+  it.each(["__proto__", "constructor", "prototype"])("rejects reserved metadata key %s", (key) => {
+    expect(() => assertNoReservedMetadata({ [key]: "value" })).toThrow("is reserved");
+    expect(() => assertNoReservedMetadata({ [key + "Label"]: "value" })).not.toThrow();
+  });
+
   it("uses explicit lifecycle, replacement, and raw-vector search", async () => {
     const deleteMany = vi.fn(async () => undefined);
     const insertMany = vi.fn(async () => undefined);

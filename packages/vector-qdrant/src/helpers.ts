@@ -18,10 +18,11 @@ import {
   reservedPayloadPrefix,
 } from "./types.js";
 
+const reservedMetadataKeys = new Set(["__proto__", "constructor", "prototype"]);
+
 export function assertNoReservedMetadata(metadata: VectorMetadata | undefined): void {
-  const dangerousKeys = ["__proto__", "constructor", "prototype"];
   for (const key of Object.keys(metadata ?? {})) {
-    if (key.startsWith(reservedPayloadPrefix) || dangerousKeys.includes(key)) {
+    if (key.startsWith(reservedPayloadPrefix) || reservedMetadataKeys.has(key)) {
       throw new Error(`Metadata key ${key} is reserved for Anvia Qdrant payloads`);
     }
   }

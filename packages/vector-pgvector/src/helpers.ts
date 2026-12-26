@@ -126,7 +126,7 @@ export async function validateTable(
   tableName: string,
   vectorSize: number,
 ): Promise<void> {
-  const requiredColumns = ["embedding", "document_id", "document", "metadata"];
+  const requiredColumns = ["id", "embedding", "document_id", "document", "metadata"];
   const result = await client.query(
     `SELECT a.attname, a.atttypmod
 FROM pg_attribute a

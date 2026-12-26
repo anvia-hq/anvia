@@ -4,6 +4,16 @@ import { filterToWeaviateWhere } from "../src/index.js";
 vi.mock("weaviate-client", () => ({ default: { connectToCustom: vi.fn() } }));
 
 describe("filterToWeaviateWhere", () => {
+  it.each(["__proto__", "constructor", "prototype"])("rejects reserved filter key %s", (key) => {
+    expect(() => filterToWeaviateWhere({ type: "eq", key, value: "a" })).toThrow("is reserved");
+    expect(() =>
+      filterToWeaviateWhere({
+        type: "and",
+        filters: [{ type: "or", filters: [{ type: "in", key, values: ["a"] }] }],
+      }),
+    ).toThrow("is reserved");
+  });
+
   it("maps comparison operators to native Weaviate operators", () => {
     expect(filterToWeaviateWhere({ type: "ne", key: "tenant", value: "a" })).toEqual({
       operator: "NotEqual",

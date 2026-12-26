@@ -1,8 +1,14 @@
 import type { VectorFilter } from "@anvia/core/vector-store";
 
+const reservedFilterKeys = new Set(["__proto__", "constructor", "prototype"]);
+
 export function filterToQdrantFilter(filter: VectorFilter | undefined): unknown {
   if (filter === undefined) {
     return undefined;
+  }
+
+  if ("key" in filter && reservedFilterKeys.has(filter.key)) {
+    throw new Error(`Metadata filter key ${filter.key} is reserved`);
   }
 
   switch (filter.type) {

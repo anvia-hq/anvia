@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { filterToQdrantFilter } from "../src/index.js";
 
 describe("filterToQdrantFilter", () => {
+  it.each(["__proto__", "constructor", "prototype"])("rejects reserved filter key %s", (key) => {
+    expect(() => filterToQdrantFilter({ type: "eq", key, value: "a" })).toThrow("is reserved");
+    expect(() =>
+      filterToQdrantFilter({
+        type: "and",
+        filters: [{ type: "or", filters: [{ type: "in", key, values: ["a"] }] }],
+      }),
+    ).toThrow("is reserved");
+  });
+
   it("maps ne to must_not and in to match any", () => {
     expect(filterToQdrantFilter({ type: "ne", key: "tenant", value: "a" })).toEqual({
       must_not: [{ key: "tenant", match: { value: "a" } }],

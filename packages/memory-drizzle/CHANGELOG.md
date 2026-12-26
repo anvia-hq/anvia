@@ -1,5 +1,11 @@
 # @anvia/memory-drizzle
 
+## 1.2.3
+
+### Patch Changes
+
+- 806d365: Support native Windows workspaces in the local sandbox, run the Drizzle schema CLI on Windows, and use portable separators in CLI output.
+
 ## 1.2.2
 
 ### Patch Changes

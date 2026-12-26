@@ -1,5 +1,11 @@
 # @anvia/memory-prisma
 
+## 1.5.2
+
+### Patch Changes
+
+- d24a897: Update the Prisma 8 PostgreSQL adapter and CLI to 8.0.1. New contracts include the required PostgreSQL 17 and driver capabilities. Existing contracts retain their own configuration.
+
 ## 1.5.1
 
 ### Patch Changes

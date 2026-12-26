@@ -1,5 +1,11 @@
 # @anvia/durable
 
+## 1.1.1
+
+### Patch Changes
+
+- 806d365: Support native Windows workspaces in the local sandbox, run the Drizzle schema CLI on Windows, and use portable separators in CLI output.
+
 ## 1.1.0
 
 ### Minor Changes

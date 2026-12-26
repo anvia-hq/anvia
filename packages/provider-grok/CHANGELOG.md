@@ -1,5 +1,13 @@
 # @anvia/grok
 
+## 1.4.2
+
+### Patch Changes
+
+- d24a897: Update provider SDKs, including Google Gen AI 3.12 and Mistral 4.3. Applications that pass SDK clients directly should use the corresponding SDK major versions.
+- Updated dependencies [d24a897]
+  - @anvia/openai@1.6.2
+
 ## 1.4.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @anvia/mistral
 
+## 1.4.1
+
+### Patch Changes
+
+- d24a897: Update provider SDKs, including Google Gen AI 3.12 and Mistral 4.3. Applications that pass SDK clients directly should use the corresponding SDK major versions.
+
 ## 1.4.0
 
 ### Minor Changes

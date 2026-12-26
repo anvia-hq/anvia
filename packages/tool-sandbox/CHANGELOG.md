@@ -1,5 +1,12 @@
 # @anvia/sandbox
 
+## 1.6.3
+
+### Patch Changes
+
+- 806d365: Support native Windows workspaces in the local sandbox, run the Drizzle schema CLI on Windows, and use portable separators in CLI output.
+- d24a897: Refresh runtime dependencies, including Pinecone 10, Qdrant 1.21, Milvus 3.0.13, MCP client 2.6, Tiptap 3.35.3 and ws 8.23.4. Update Langfuse's OpenTelemetry packages within the supported 2.x SDK and 0.223.x exporter lines.
+
 ## 1.6.2
 
 ### Patch Changes

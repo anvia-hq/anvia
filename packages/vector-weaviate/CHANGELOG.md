@@ -1,5 +1,13 @@
 # @anvia/weaviate
 
+## 1.3.2
+
+### Patch Changes
+
+- 18142a8: Reject top-level metadata keys named `__proto__`, `constructor`, or `prototype` before writes.
+- c1b1a06: Reject reserved JavaScript keys in metadata filters while preserving native filter mappings.
+- 14d3b43: Reject blank Weaviate collection names during store construction.
+
 ## 1.3.1
 
 ### Patch Changes

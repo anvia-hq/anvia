@@ -1,5 +1,13 @@
 # @anvia/qdrant
 
+## 1.3.2
+
+### Patch Changes
+
+- 18142a8: Reject top-level metadata keys named `__proto__`, `constructor`, or `prototype` before writes.
+- 9907520: Reject blank or NUL-containing Qdrant collection names and internal tenant namespaces.
+- c1b1a06: Reject reserved JavaScript keys in metadata filters while preserving native filter mappings.
+
 ## 1.3.1
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @anvia/pgvector
 
+## 1.3.1
+
+### Patch Changes
+
+- df68f2a: Reject empty AND and OR filter groups before generating invalid SQL.
+- 8b82133: Check all required table columns during pgvector validation, including the primary ID column.
+
 ## 1.3.0
 
 ### Minor Changes

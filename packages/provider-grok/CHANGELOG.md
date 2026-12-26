@@ -1,5 +1,12 @@
 # @anvia/grok
 
+## 1.4.3
+
+### Patch Changes
+
+- 3df5b6c: Prevent provider options from bypassing the speech generation speed restriction.
+  - @anvia/openai@1.6.2
+
 ## 1.4.2
 
 ### Patch Changes

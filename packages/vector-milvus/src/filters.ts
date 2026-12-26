@@ -67,18 +67,22 @@ export function filterToMilvusExpr(filter: VectorFilter | undefined): string | u
       const parts = filter.filters
         .map(filterToMilvusExpr)
         .filter((part): part is string => part !== undefined);
+
       if (parts.length === 0) {
         throw new Error('Milvus "and" filter requires at least one child');
       }
+
       return parts.map((p) => `(${p})`).join(" && ");
     }
     case "or": {
       const parts = filter.filters
         .map(filterToMilvusExpr)
         .filter((part): part is string => part !== undefined);
+
       if (parts.length === 0) {
         throw new Error('Milvus "or" filter requires at least one child');
       }
+
       return parts.map((p) => `(${p})`).join(" || ");
     }
   }

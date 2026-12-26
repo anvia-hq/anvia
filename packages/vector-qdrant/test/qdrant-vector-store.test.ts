@@ -1,3 +1,4 @@
+import { qdrantTenantScope } from "../src/store.js";
 import { describe, expect, it, vi } from "vitest";
 import { type QdrantClientLike, QdrantVectorClient } from "../src/index.js";
 
@@ -41,6 +42,14 @@ function fixture(hybrid = false): QdrantClientLike {
 }
 
 describe("QdrantVectorClient", () => {
+  it.each(["", "  ", "bad\0name"])("rejects invalid store identifiers %j", (name) => {
+    const owner = new QdrantVectorClient();
+    expect(() => owner.vectorStore({ collectionName: name, dimensions: 2 })).toThrow(
+      "collectionName",
+    );
+    expect(() => qdrantTenantScope(name)).toThrow("namespace");
+  });
+
   it("creates side-effect-free handles and validates explicitly", async () => {
     const client = fixture();
     const store = new QdrantVectorClient({ client }).vectorStore({

@@ -41,9 +41,10 @@ export type QdrantTenantScope = Readonly<{
 }>;
 
 function assertNonEmptyString(value: string, name: string): void {
-  if (value === "" || value.trim() === "") {
+  if (typeof value !== "string" || value.trim() === "") {
     throw new TypeError(`${name} must be a non-empty string.`);
   }
+
   if (value.includes("\0")) {
     throw new TypeError(`${name} must not contain null bytes.`);
   }
@@ -53,7 +54,6 @@ export function qdrantTenantScope(namespace: string): QdrantTenantScope {
   assertNonEmptyString(namespace, "namespace");
   return Object.freeze({ namespace, [tenantScopeBrand]: true as const });
 }
-
 
 export class QdrantVectorStore<
   T,

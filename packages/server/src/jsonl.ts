@@ -18,7 +18,10 @@ export function createJsonlStream<TEvent>(
           return;
         }
 
-        controller.enqueue(encoder.encode(`${serialize(next.value)}\n`));
+        const line = serialize(next.value);
+        validateMaxLineLength(line, options.maxLineLength);
+
+        controller.enqueue(encoder.encode(`${line}\n`));
       } catch (error) {
         controller.enqueue(encoder.encode(`${serialize(errorEvent(error))}\n`));
         controller.close();
@@ -32,4 +35,15 @@ export function createJsonlStream<TEvent>(
 
 function serializeJson(value: unknown): string {
   return JSON.stringify(value);
+}
+
+function validateMaxLineLength(line: string, maxLineLength: number | undefined): void {
+  if (maxLineLength !== undefined) {
+    const byteLength = new TextEncoder().encode(line).byteLength;
+    if (byteLength > maxLineLength) {
+      throw new Error(
+        `JSONL event line exceeds maxLineLength (${byteLength} > ${maxLineLength})`,
+      );
+    }
+  }
 }

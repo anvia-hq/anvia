@@ -1202,7 +1202,9 @@ describe("protocol and transport", () => {
     });
     const pending = iterator.next();
     controller.abort();
-    await expect(pending).resolves.toMatchObject({ value: { type: "stream_end" } });
+    await expect(pending).resolves.toMatchObject({
+      value: { type: "stream_end", status: "error" },
+    });
     expect(closed).toBe(true);
   });
 

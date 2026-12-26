@@ -15,7 +15,8 @@ const { output: summary } = await ticketSummary.run({ input: rawTicket });
 ## Stage kinds
 
 - `.step({ id, run })` — a pure function of `{ input }`. `run` may be async.
-  Prefer many small named steps over one big closure.
+  Prefer many small named steps over one big closure. If a step calls an agent,
+  pass it the step's `trace` so its token usage counts toward the pipeline.
 - `.compose({ id, pipeline })` — nest a whole pipeline as a stage. Build
   parse/score/format sub-pipelines independently, then compose them.
 - `.route({ id, model, question, state, branches })` — run one sub-pipeline

@@ -26,6 +26,23 @@ type ActiveNamedObserver<T> = NamedObserver<T> & {
   terminal: boolean;
 };
 
+/** The observer whose trace links nested runs: `primaryTrace`, or the only configured observer. */
+export function parentTraceObserver(
+  observability:
+    | {
+        readonly observers: Readonly<Record<string, unknown>>;
+        readonly primaryTrace?: string | undefined;
+      }
+    | undefined,
+): string | undefined {
+  if (observability === undefined) return undefined;
+
+  if (observability.primaryTrace !== undefined) return observability.primaryTrace;
+
+  const names = Object.keys(observability.observers);
+  return names.length === 1 ? names[0] : undefined;
+}
+
 function resolvePrimaryTrace<T extends { readonly trace?: PipelineObserverTraceInfo | undefined }>(
   observers: readonly ActiveNamedObserver<T>[],
   primaryTrace: string | undefined,
@@ -122,7 +139,10 @@ export async function startPipelineRunObservers(
     throw new PipelineObserverDispatchError("startRun", [...failures, ...cleanupFailures]);
   }
 
-  return new ActivePipelineRunObservers(runObservers, options);
+  return new ActivePipelineRunObservers(runObservers, {
+    ...options,
+    stageTrace: parentTraceObserver({ observers, primaryTrace: options.primaryTrace }),
+  });
 }
 
 export class ActivePipelineRunObservers {
@@ -132,6 +152,7 @@ export class ActivePipelineRunObservers {
     private readonly observers: readonly ActiveNamedObserver<PipelineRunObservation>[],
     private readonly options: {
       readonly primaryTrace?: string | undefined;
+      readonly stageTrace: string | undefined;
       readonly errorPolicy: PipelineObserverErrorPolicy;
     },
   ) {
@@ -163,7 +184,10 @@ export class ActivePipelineRunObservers {
       throw new PipelineObserverDispatchError("startStage", [...failures, ...cleanupFailures]);
     }
 
-    return new ActivePipelineStageObservers(stageObservers, this.options);
+    return new ActivePipelineStageObservers(stageObservers, {
+      primaryTrace: this.options.stageTrace,
+      errorPolicy: this.options.errorPolicy,
+    });
   }
 
   async end(args: PipelineRunEndArgs): Promise<void> {

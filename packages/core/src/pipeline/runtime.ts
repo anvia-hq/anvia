@@ -70,6 +70,7 @@ export async function runNode<Output>(
 export function stageContext<Input>(
   input: Input,
   context: PipelineRunContext,
+  trace: PipelineTraceInfo | undefined,
 ): PipelineStageContext<Input> {
   return {
     input,
@@ -77,6 +78,10 @@ export function stageContext<Input>(
     pipelineId: context.pipelineId,
     runMetadata: context.runMetadata,
     abortSignal: context.abortSignal,
+    trace:
+      trace?.traceId === undefined
+        ? undefined
+        : { traceId: trace.traceId, parentObservationId: trace.observationId },
   };
 }
 

@@ -30,6 +30,7 @@ export type {
   PipelineStageMetadata,
   PipelineStageObservation,
   PipelineStageStartArgs,
+  PipelineStageTrace,
   PipelineTraceInfo,
   PipelineTraceOptions,
   RouteOutput,

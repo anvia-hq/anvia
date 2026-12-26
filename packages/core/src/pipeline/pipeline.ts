@@ -32,7 +32,11 @@ import {
   initialPipelineState,
   withOutputNode,
 } from "./graph";
-import { snapshotPipelineObservability, startPipelineRunObservers } from "./observability";
+import {
+  parentTraceObserver,
+  snapshotPipelineObservability,
+  startPipelineRunObservers,
+} from "./observability";
 import {
   childContext,
   combineAbortSignals,
@@ -204,8 +208,8 @@ export class Pipeline<Input, Output = Input> {
     const executor = (async (input, context, pathPrefix) => {
       const value = await this.execute(input, context, pathPrefix);
       const path = [...pathPrefix, next.node.id];
-      return (await runNode(context, next.node, path, value, () =>
-        options.run(stageContext(value, context)),
+      return (await runNode(context, next.node, path, value, (stageTrace) =>
+        options.run(stageContext(value, context, stageTrace)),
       )) as Awaited<Next>;
     }) as PipelineExecutor<Input, Awaited<Next>>;
     return this.derive(executor, next.state);
@@ -307,13 +311,13 @@ export class Pipeline<Input, Output = Input> {
       const value = await this.execute(input, context, pathPrefix);
       const path = [...pathPrefix, next.node.id];
       return runNode(context, next.node, path, value, async (stageTrace) => {
-        const request = await options.request(stageContext(value, context));
+        const request = await options.request(stageContext(value, context, stageTrace));
         const response = await options.agent.generate({
           ...request,
           trace: withPipelineParentTrace(
             request.trace,
             stageTrace,
-            options.agent.observability?.primaryTrace,
+            parentTraceObserver(options.agent.observability),
           ),
           abortSignal: context.abortSignal,
         } as AgentRunOptions<AgentOutput, RawResponseOf<Model>, CompletionModelControlsOf<Model>>);
@@ -338,8 +342,8 @@ export class Pipeline<Input, Output = Input> {
     return this.derive<Extracted>(async (input, context, pathPrefix) => {
       const value = await this.execute(input, context, pathPrefix);
       const path = [...pathPrefix, next.node.id];
-      return runNode(context, next.node, path, value, async () => {
-        const text = await options.text(stageContext(value, context));
+      return runNode(context, next.node, path, value, async (stageTrace) => {
+        const text = await options.text(stageContext(value, context, stageTrace));
         const result = await extractData({
           model: options.model,
           text,
@@ -365,8 +369,8 @@ export class Pipeline<Input, Output = Input> {
       async (input, context, pathPrefix) => {
         const value = await this.execute(input, context, pathPrefix);
         const path = [...pathPrefix, next.node.id];
-        return runNode(context, next.node, path, value, async () => {
-          const state = await options.state(stageContext(value, context));
+        return runNode(context, next.node, path, value, async (stageTrace) => {
+          const state = await options.state(stageContext(value, context, stageTrace));
           return decideQuestions({
             model: options.model,
             state,
@@ -412,8 +416,8 @@ export class Pipeline<Input, Output = Input> {
     return this.derive<RouteOutput<Branches>>(async (input, context, pathPrefix) => {
       const value = await this.execute(input, context, pathPrefix);
       const routePath = [...pathPrefix, route.node.id];
-      return runNode(context, route.node, routePath, value, async () => {
-        const state = await options.state(stageContext(value, context));
+      return runNode(context, route.node, routePath, value, async (stageTrace) => {
+        const state = await options.state(stageContext(value, context, stageTrace));
         const result = await decideQuestions({
           model: options.model,
           state,

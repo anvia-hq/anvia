@@ -31,12 +31,17 @@ export type PipelineStageMetadata = {
   metadata?: JsonObject | undefined;
 };
 
+/** Trace options that place an Agent run under the current stage. */
+export type PipelineStageTrace = Pick<AgentTraceOptions, "traceId" | "parentObservationId">;
+
 export type PipelineStageContext<Input> = {
   input: Input;
   runId: string;
   pipelineId: string;
   runMetadata?: JsonObject | undefined;
   abortSignal?: AbortSignal | undefined;
+  /** Pass to `agent.generate({ trace })` so runs started by this stage join the pipeline trace. */
+  trace?: PipelineStageTrace | undefined;
 };
 
 export type PipelineStageKind =

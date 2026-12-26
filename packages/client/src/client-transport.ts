@@ -119,7 +119,7 @@ export function createDirectClientTransport<
           while (!sendOptions.abortSignal?.aborted) {
             const next = await iterator.next();
 
-            if (next.done) break;
+            if (next.done || sendOptions.abortSignal?.aborted) break;
 
             const event = parseClientStreamEvent<Metadata, Data>(
               next.value,
@@ -135,6 +135,9 @@ export function createDirectClientTransport<
       } catch {
         status = "error";
       }
+
+      if (sendOptions.abortSignal?.aborted) status = "error";
+
       yield { type: "stream_end", streamId, eventId, status };
     },
   };

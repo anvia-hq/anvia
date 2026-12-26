@@ -40,7 +40,18 @@ export type QdrantTenantScope = Readonly<{
   [tenantScopeBrand]: true;
 }>;
 
+function assertNonEmptyString(value: string, name: string): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new TypeError(`${name} must be a non-empty string.`);
+  }
+
+  if (value.includes("\0")) {
+    throw new TypeError(`${name} must not contain null bytes.`);
+  }
+}
+
 export function qdrantTenantScope(namespace: string): QdrantTenantScope {
+  assertNonEmptyString(namespace, "namespace");
   return Object.freeze({ namespace, [tenantScopeBrand]: true as const });
 }
 
@@ -59,6 +70,7 @@ export class QdrantVectorStore<
   ) {
     this.namespace = tenantScope?.namespace;
     assertDimensions(options.dimensions);
+    assertNonEmptyString(options.collectionName, "collectionName");
     this.mode = options.mode ?? "dense";
     this.denseVectorName = options.denseVectorName ?? defaultDenseVectorName;
     this.sparseVectorName = options.sparseVectorName ?? defaultSparseVectorName;

@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { type RedisClientLike, RedisVectorClient } from "../src/index.js";
 
 describe("RedisVectorClient", () => {
+  it.each(["", "  "])("rejects invalid store identifiers %j", (name) => {
+    const owner = new RedisVectorClient();
+    expect(() => owner.vectorStore({ indexName: name, dimensions: 2 })).toThrow("indexName");
+    expect(() => owner.vectorStore({ indexName: "docs", keyPrefix: name, dimensions: 2 })).toThrow(
+      "keyPrefix",
+    );
+    expect(owner.vectorStore({ indexName: "docs", dimensions: 2 }).keyPrefix).toBe("anvia:docs:");
+  });
+
   it("keeps construction lazy and replaces indexed hashes", async () => {
     const search = vi.fn(async (_name: string, query: string) =>
       query.includes("KNN")

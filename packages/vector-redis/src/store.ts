@@ -18,7 +18,7 @@ import {
   vectorField,
 } from "./types.js";
 function assertNonEmptyString(value: string, name: string): void {
-  if (value === "" || value.trim() === "") {
+  if (typeof value !== "string" || value.trim() === "") {
     throw new TypeError(`${name} must be a non-empty string.`);
   }
 }

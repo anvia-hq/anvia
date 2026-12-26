@@ -1,5 +1,15 @@
 # @anvia/studio
 
+## 1.11.3
+
+### Patch Changes
+
+- Updated dependencies [f841a82]
+  - @anvia/client@1.12.1
+  - @anvia/graph@1.3.0
+  - @anvia/react@1.6.2
+  - @anvia/server@1.5.1
+
 ## 1.11.2
 
 ### Patch Changes

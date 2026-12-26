@@ -1,5 +1,12 @@
 # @anvia/pinecone
 
+## 1.4.2
+
+### Patch Changes
+
+- 18142a8: Reject top-level metadata keys named `__proto__`, `constructor`, or `prototype` before writes.
+- c1b1a06: Reject reserved JavaScript keys in metadata filters while preserving native filter mappings.
+
 ## 1.4.1
 
 ### Patch Changes

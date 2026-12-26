@@ -1,5 +1,11 @@
 # @anvia/milvus
 
+## 1.3.3
+
+### Patch Changes
+
+- 5f5f316: Reject empty AND and OR filter groups instead of dropping them from Milvus queries.
+
 ## 1.3.2
 
 ### Patch Changes

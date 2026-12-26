@@ -1,5 +1,11 @@
 # @anvia/redis
 
+## 1.3.2
+
+### Patch Changes
+
+- 1c8a4c0: Reject blank Redis index names and key prefixes during store construction.
+
 ## 1.3.1
 
 ### Patch Changes

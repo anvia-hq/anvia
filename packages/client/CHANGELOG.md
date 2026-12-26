@@ -1,5 +1,11 @@
 # @anvia/client
 
+## 1.12.1
+
+### Patch Changes
+
+- f841a82: Report aborted direct client streams with an error status instead of successful completion.
+
 ## 1.12.0
 
 ### Minor Changes

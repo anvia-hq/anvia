@@ -1,5 +1,11 @@
 # @anvia/mcp
 
+## 1.2.11
+
+### Patch Changes
+
+- 5a0f4f2: Preserve both connection and cleanup failures when rolling back a partially connected MCP client group.
+
 ## 1.2.10
 
 ### Patch Changes

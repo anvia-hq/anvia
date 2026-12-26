@@ -3,9 +3,11 @@ import type { EmbeddedDocument, VectorMetadata } from "@anvia/core/embeddings";
 import type { VectorSearchResult } from "@anvia/core/vector-store";
 import { documentIdPropertyKey, documentPropertyKey, reservedPropertyPrefix } from "./types.js";
 
+const reservedMetadataKeys = new Set(["__proto__", "constructor", "prototype"]);
+
 export function assertNoReservedMetadata(metadata: VectorMetadata | undefined): void {
   for (const key of Object.keys(metadata ?? {})) {
-    if (key.startsWith(reservedPropertyPrefix)) {
+    if (key.startsWith(reservedPropertyPrefix) || reservedMetadataKeys.has(key)) {
       throw new Error(`Metadata key ${key} is reserved for Anvia Weaviate properties`);
     }
   }

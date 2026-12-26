@@ -1,3 +1,4 @@
+import { assertNoReservedMetadata } from "../src/helpers.js";
 import { describe, expect, it, vi } from "vitest";
 import { type QdrantClientLike, QdrantVectorClient } from "../src/index.js";
 
@@ -41,6 +42,11 @@ function fixture(hybrid = false): QdrantClientLike {
 }
 
 describe("QdrantVectorClient", () => {
+  it.each(["__proto__", "constructor", "prototype"])("rejects reserved metadata key %s", (key) => {
+    expect(() => assertNoReservedMetadata({ [key]: "value" })).toThrow("is reserved");
+    expect(() => assertNoReservedMetadata({ [key + "Label"]: "value" })).not.toThrow();
+  });
+
   it("creates side-effect-free handles and validates explicitly", async () => {
     const client = fixture();
     const store = new QdrantVectorClient({ client }).vectorStore({

@@ -1,3 +1,4 @@
+import { assertNoReservedMetadata } from "../src/helpers.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   type PineconeClientLike,
@@ -6,6 +7,11 @@ import {
 } from "../src/index.js";
 
 describe("PineconeVectorClient", () => {
+  it.each(["__proto__", "constructor", "prototype"])("rejects reserved metadata key %s", (key) => {
+    expect(() => assertNoReservedMetadata({ [key]: "value" })).toThrow("is reserved");
+    expect(() => assertNoReservedMetadata({ [key + "Label"]: "value" })).not.toThrow();
+  });
+
   it("provisions explicitly and uses raw-vector store operations", async () => {
     const namespace: PineconeNamespaceLike = {
       deleteMany: vi.fn(async () => undefined),

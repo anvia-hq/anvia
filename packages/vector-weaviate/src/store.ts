@@ -14,6 +14,12 @@ import {
   type WeaviateDistance,
   type WeaviateVectorStoreOptions,
 } from "./types.js";
+function assertNonEmptyString(value: string, name: string): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new TypeError(`${name} must be a non-empty string.`);
+  }
+}
+
 export class WeaviateVectorStore<
   T,
   Metadata extends VectorMetadata = VectorMetadata,
@@ -23,6 +29,7 @@ export class WeaviateVectorStore<
     readonly options: WeaviateVectorStoreOptions,
   ) {
     assertDimensions(options.dimensions);
+    assertNonEmptyString(options.collectionName, "collectionName");
   }
   async ensure(): Promise<void> {
     const client = await this.owner.nativeClient();

@@ -225,4 +225,11 @@ describe("WeaviateVectorClient", () => {
     await owner[Symbol.asyncDispose]();
     expect(() => owner.nativeClient()).toThrow("closed");
   });
+
+  it.each(["", "  "])("rejects invalid store identifiers %j", (name) => {
+    const owner = new WeaviateVectorClient();
+    expect(() => owner.vectorStore({ collectionName: name, dimensions: 2 })).toThrow(
+      "collectionName",
+    );
+  });
 });

@@ -1,3 +1,4 @@
+import type { VectorFilter } from "@anvia/core/vector-store";
 import { describe, expect, it } from "vitest";
 import { filterToPgVectorWhere } from "../src/index.js";
 
@@ -67,6 +68,16 @@ describe("filterToPgVectorWhere", () => {
       sql: "((metadata ->> $1) = $2 AND (metadata ->> $3)::numeric < $4)",
       values: ["a", "x", "b", 3],
     });
+  });
+
+  it.each(["and", "or"] as const)("rejects empty %s groups at runtime", (type) => {
+    const invalid = { type, filters: [] } as unknown as VectorFilter;
+    expect(() => filterToPgVectorWhere(invalid)).toThrow(
+      `PgVector "${type}" filter requires at least one child`,
+    );
+    expect(() => filterToPgVectorWhere({ type: "and", filters: [invalid] })).toThrow(
+      /requires at least one child/,
+    );
   });
 
   it("rejects filters PgVector cannot express", () => {

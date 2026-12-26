@@ -38,7 +38,7 @@
   },
   "devDependencies": {
     "@anvia/core": "workspace:*",
-    "@prisma/orm-postgres": "8.0.0-rc.28",
+    "@prisma/orm-postgres": "8.0.1",
     "@types/node": "^24.9.1",
     "tsdown": "^0.23.4",
     "typescript": "^5.9.3",
@@ -47,7 +47,7 @@
   "peerDependencies": {
     "@anvia/core": "workspace:^",
     "@prisma/client": ">=7.10.1 <8.0.0",
-    "@prisma/orm-postgres": "8.0.0-rc.28",
+    "@prisma/orm-postgres": "8.0.1",
     "temporal-polyfill": "^1.0.9"
   },
   "peerDependenciesMeta": {

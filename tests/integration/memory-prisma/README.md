@@ -1,7 +1,7 @@
 # Prisma memory compatibility
 
-Tests the built package with Prisma 7.10.1 and Prisma 8 PostgreSQL 8.0.0-rc.28
-(CLI 8.0.0-rc.42). Run with Node 24.11+ and PostgreSQL 17:
+Tests the built package with Prisma 7.10.1 and Prisma 8 PostgreSQL 8.0.1
+(CLI 8.0.1). Run with Node 24.11+ and PostgreSQL 17:
 
 ```sh
 bun --filter @anvia/core build

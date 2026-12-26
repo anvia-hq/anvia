@@ -19,7 +19,7 @@ type Collection = {
   include(relation: string, refine: (rows: { count(): unknown }) => unknown): Collection;
   all(): PromiseLike<Row[]>;
   first(): PromiseLike<Row | null>;
-  upsert(args: { create: Row; update: Row; conflictOn: Row }): PromiseLike<Row>;
+  upsert(args: { create: Row; update: Row; conflictOn: string[] }): PromiseLike<Row>;
   create(data: Row): PromiseLike<Row>;
   createAndCount(data: Row[]): PromiseLike<number>;
   deleteAndCount(): PromiseLike<number>;
@@ -111,7 +111,7 @@ export function prisma8Delegates(options: PrismaMemoryStoreOptions): PrismaMemor
           const args = input as UpsertArgs;
           const updatedAt = utcNow();
           const row = await sessions.select("id").upsert({
-            conflictOn: args.where,
+            conflictOn: Object.keys(args.where),
             create: { ...args.create, createdAt: updatedAt, updatedAt },
             update: { ...args.update, updatedAt },
           });

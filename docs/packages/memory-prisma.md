@@ -4,13 +4,13 @@ Prisma-backed durable session memory store for Anvia agents.
 
 Use this package when an application already uses Prisma and wants Anvia session memory to live in the same database and migration workflow.
 
-| Prisma version | Import                    | Runtime peer                       |
-| -------------- | ------------------------- | ---------------------------------- |
-| 7              | `@anvia/memory-prisma`    | `@prisma/client >=7.10.1 <8.0.0`   |
-| 8 (PostgreSQL) | `@anvia/memory-prisma/v8` | `@prisma/orm-postgres 8.0.0-rc.28` |
+| Prisma version | Import                    | Runtime peer                     |
+| -------------- | ------------------------- | -------------------------------- |
+| 7              | `@anvia/memory-prisma`    | `@prisma/client >=7.10.1 <8.0.0` |
+| 8 (PostgreSQL) | `@anvia/memory-prisma/v8` | `@prisma/orm-postgres 8.0.1`     |
 
 Each Prisma peer is optional independently: install the runtime for your chosen entrypoint.
-Prisma 8 support is pinned to the tested release candidate, with CLI `prisma@8.0.0-rc.42`.
+Prisma 8 support is pinned to the tested stable version, with CLI `prisma@8.0.1`.
 The instructions immediately below are for Prisma 7; see [Prisma 8](#prisma-8-postgresql)
 for its contract and client setup.
 
@@ -202,8 +202,8 @@ runtime, query API, and contract workflow. The `/v8` store provides the same mem
 including inspection and compaction, through a caller-owned PostgreSQL client.
 
 ```sh
-pnpm add @anvia/memory-prisma @anvia/core @prisma/orm-postgres@8.0.0-rc.28
-pnpm add -D prisma@8.0.0-rc.42
+pnpm add @anvia/memory-prisma @anvia/core @prisma/orm-postgres@8.0.1
+pnpm add -D prisma@8.0.1
 pnpm exec anvia-memory-prisma init --prisma-version 8 --contract src/prisma/contract.prisma
 ```
 
@@ -212,7 +212,9 @@ already exists, also pass `--append-to-contract`. Replacing an existing generate
 requires `--force`; content outside that block is preserved. Existing conflicting models
 and malformed markers are rejected. A new contract starts with the `// use prisma-8` directive
 that the Prisma 8 CLI requires; add that line to the top of an existing contract that lacks it.
-TypeScript contracts are not edited by this CLI.
+New contracts declare `+postgres17` and `+postgresDriver` in a `capabilities` block. Adjust the
+PostgreSQL version to match your deployment. When appending to an existing contract, supply
+capabilities in the contract or configuration. TypeScript contracts are not edited by this CLI.
 
 Configure the local Prisma 8 CLI:
 
@@ -267,8 +269,8 @@ in your TypeScript project. Re-run `contract emit` after contract changes.
 
 ### Prisma CLI dependency warnings
 
-The tested Prisma 8 CLI (`8.0.0-rc.42`) ships Composer `0.42.0`, which pins Alchemy
-`2.0.0-beta.87` and Effect `4.1.4` together, so no Effect overrides are needed for it.
+The tested Prisma 8 CLI (`8.0.1`) ships Composer `0.47.0`, which pins Alchemy
+`2.0.0-beta.88` and Effect `4.2.0` together, so no Effect overrides are needed for it.
 Earlier CLIs in the Prisma 8 line pinned Composer `0.34.0`, whose Alchemy
 `2.0.0-beta.83` dependency could resolve Effect packages newer than its own `4.0.3`
 pin; if you are on one of those and pnpm reports Effect or Vitest peer conflicts,

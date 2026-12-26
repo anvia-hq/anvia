@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PrismaMemoryStore } from "../src/v8.js";
+import { prisma8Delegates } from "../src/v8-delegates.js";
 
 function model(rows: Record<string, unknown>[] = []) {
   const collection = {
@@ -30,6 +31,22 @@ function fixture(rows: Record<string, unknown>[] = []) {
 }
 
 describe("Prisma 8 boundary", () => {
+  it("passes the unique field names to Prisma 8 when upserting sessions", async () => {
+    const { client, sessions } = fixture();
+    const delegates = prisma8Delegates({ client });
+    await delegates.sessions.upsert({
+      where: { scopeKey: "scope" },
+      create: { scopeKey: "scope", sessionId: "thread" },
+      update: {},
+    });
+    expect(sessions.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conflictOn: ["scopeKey"],
+        create: expect.objectContaining({ scopeKey: "scope" }),
+      }),
+    );
+  });
+
   it("rejects Prisma 7 clients and incomplete model contracts", () => {
     expect(() => new PrismaMemoryStore({ client: { $transaction() {} } })).toThrow(/Prisma 8/);
     const { client } = fixture();

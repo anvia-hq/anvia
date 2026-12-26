@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { prismaMemoryModelNames } from "./schema.js";
 import {
+  prisma8ContractHeader,
   prisma8Directive,
   prisma8EndMarker,
   prisma8SchemaBlock,
@@ -75,7 +76,7 @@ export function initPrisma8Memory(
     const separator = current.length > 0 ? "\n\n" : "";
     next = `${current}${separator}${block}`;
   } else {
-    next = `${prisma8Directive}\n\n${block}`;
+    next = `${prisma8ContractHeader}\n\n${block}`;
   }
 
   if (exists)
@@ -94,7 +95,7 @@ export function initPrisma8Memory(
     io.log(`${exists ? "Updated" : "Created"} ${displayPath}`);
   } else {
     io.log(`Would ${exists ? "update" : "create"} ${displayPath}`);
-    io.log(block);
+    io.log(exists ? block : next);
   }
 
   io.log("\nConfigure prisma.config.ts with:");

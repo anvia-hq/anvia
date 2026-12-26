@@ -34,11 +34,11 @@ const server = Bun.serve({
 
     requests.push(recorded);
 
-    if (url.pathname === "/v1beta/models/gemini-2.5-flash:generateContent") {
+    if (url.pathname === "/v1/models/gemini-2.5-flash:generateContent") {
       return Response.json(generateContentPayload());
     }
 
-    if (url.pathname === "/v1beta/models/gemini-2.5-flash:streamGenerateContent") {
+    if (url.pathname === "/v1/models/gemini-2.5-flash:streamGenerateContent") {
       return eventStream([
         {
           candidates: [{ content: { parts: [{ text: "Hello from " }], role: "model" }, index: 0 }],
@@ -57,14 +57,14 @@ const server = Bun.serve({
       ]);
     }
 
-    if (url.pathname === "/v1beta/models/slow-model:generateContent") {
+    if (url.pathname === "/v1/models/slow-model:generateContent") {
       resolveSlowRequest?.();
       return new Response(new ReadableStream(), {
         headers: { "content-type": "application/json" },
       });
     }
 
-    if (url.pathname === "/v1beta/models/error-model:generateContent") {
+    if (url.pathname === "/v1/models/error-model:generateContent") {
       return Response.json(
         {
           error: {
@@ -108,7 +108,7 @@ describe("@anvia/gemini under Bun", () => {
     expect(requests).toEqual([
       expect.objectContaining({
         method: "POST",
-        pathname: "/v1beta/models/gemini-2.5-flash:generateContent",
+        pathname: "/v1/models/gemini-2.5-flash:generateContent",
         body: expect.objectContaining({
           contents: [{ role: "user", parts: [{ text: "hello" }] }],
         }),
@@ -135,7 +135,7 @@ describe("@anvia/gemini under Bun", () => {
     ]);
     expect(requests[0]).toMatchObject({
       method: "POST",
-      pathname: "/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+      pathname: "/v1/models/gemini-2.5-flash:streamGenerateContent",
     });
   });
 
@@ -166,7 +166,7 @@ describe("@anvia/gemini under Bun", () => {
     });
     expect(requests[0]).toMatchObject({
       method: "POST",
-      pathname: "/v1beta/models/error-model:generateContent",
+      pathname: "/v1/models/error-model:generateContent",
     });
   });
 });

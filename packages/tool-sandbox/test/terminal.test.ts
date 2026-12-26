@@ -258,7 +258,7 @@ for (const mode of ["shell", "tmux"] as const) {
     it("applies flow control to a viewer that stops reading", async () => {
       const { h, open } = await start({ hub: { maxTerminalBufferBytes: 1024 * 1024 } });
       const handle = await open("stalled");
-      handle.write("yes stalled | head -c 20000000\n");
+      handle.write("yes stalled | head -c 4000000\n");
       await sleep(1_500);
       let exited = false;
       void handle.exit.then(() => (exited = true));

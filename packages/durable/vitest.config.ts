@@ -53,6 +53,9 @@ export default defineConfig({
      */
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    /** `expect.poll` has its own limit, 1s by default, which slow CI runners exceed on PGlite. */
+    expect: { poll: { timeout: 10_000 } },
+    setupFiles: [fileURLToPath(new URL("./test/helpers/wait-limits.ts", import.meta.url))],
     projects: [
       { extends: true, test: { name: "sqlite" } },
       project("postgres", "postgres"),

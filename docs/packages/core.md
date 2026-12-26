@@ -1061,8 +1061,9 @@ events.
 Pipelines use the same named observability configuration as Agents. Pipeline observers receive the
 root run and every composed, parallel, route, Agent, extraction, decision, and custom stage. A primary stage trace is
 propagated into an Agent stage so its generations and tools become children of that stage. This
-requires the Pipeline and Agent `primaryTrace` names to match. When they differ, Anvia leaves the
-Agent trace unchanged without raising an error:
+requires the Pipeline and Agent `primaryTrace` names to match. When `primaryTrace` is omitted and only
+one observer is configured, that observer's name is used. When the names differ, Anvia leaves the Agent
+trace unchanged without raising an error:
 
 ```ts
 const pipeline = new Pipeline({
@@ -1085,6 +1086,19 @@ const result = await pipeline.run({
 });
 
 console.log(result.trace);
+```
+
+An Agent called inside a `.step()` links only when you pass it the step's `trace`. Without it, the
+Agent is exported as a separate trace and the pipeline shows no token usage or cost:
+
+```ts
+const pipeline = base.step({
+  id: "draft",
+  run: async ({ input, trace, abortSignal }) => {
+    const result = await agent.generate({ prompt: input, trace, abortSignal });
+    return result.type === "response" ? result.output : "";
+  },
+});
 ```
 
 The `observer` passed to `pipeline.run()` remains a separate stage-event sink intended for Studio,

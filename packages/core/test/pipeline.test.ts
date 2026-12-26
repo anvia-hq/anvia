@@ -13,7 +13,7 @@ import {
   score,
 } from "../src/decision";
 import type { AgentRunStartArgs } from "../src/observability";
-import type { PipelineObserver } from "../src/pipeline";
+import type { PipelineObserver, PipelineObserverMap } from "../src/pipeline";
 import {
   Agent,
   AgentRunBlockedError,
@@ -284,6 +284,119 @@ describe("Pipeline", () => {
     await pipeline.run({ input: "hello" });
 
     expect(agentStart?.trace).toBeUndefined();
+  });
+
+  describe("Agent trace linking", () => {
+    function observedAgent(primaryTrace: string | undefined) {
+      const starts: AgentRunStartArgs[] = [];
+      const agent = new Agent({
+        id: "linked-agent",
+        model: new QueueModel([response([AssistantContent.text("answer")])]),
+        observability: {
+          observers: {
+            lens: {
+              startRun(args) {
+                starts.push(args);
+                return { end() {} };
+              },
+            },
+          },
+          primaryTrace,
+        },
+      });
+      return { agent, starts };
+    }
+
+    function observedPipeline(primaryTrace: string | undefined, extra: PipelineObserverMap = {}) {
+      return new Pipeline({
+        id: "linked-pipeline",
+        inputSchema: z.string(),
+        observability: {
+          observers: {
+            lens: {
+              startRun: () => ({
+                trace: { traceId: "pipeline-trace", observationId: "pipeline-root" },
+                startStage: (stage) => ({
+                  trace: {
+                    traceId: "pipeline-trace",
+                    observationId: `stage-${stage.node.id}`,
+                  },
+                  end() {},
+                }),
+                end() {},
+              }),
+            },
+            ...extra,
+          },
+          primaryTrace,
+        },
+      });
+    }
+
+    it.each([
+      { pipelineTrace: undefined, agentTrace: "lens" },
+      { pipelineTrace: "lens", agentTrace: undefined },
+      { pipelineTrace: undefined, agentTrace: undefined },
+    ])(
+      "links through the only observer when primaryTrace is omitted (pipeline: $pipelineTrace, agent: $agentTrace)",
+      async ({ pipelineTrace, agentTrace }) => {
+        const { agent, starts } = observedAgent(agentTrace);
+        const result = await observedPipeline(pipelineTrace)
+          .agent({
+            id: "answer",
+            agent,
+            suspension: "reject",
+            request: ({ input }) => ({ prompt: input }),
+          })
+          .run({ input: "hello" });
+
+        expect(starts[0]?.trace).toMatchObject({
+          traceId: "pipeline-trace",
+          parentObservationId: "stage-answer",
+        });
+        expect(result.trace?.observer).toBe(pipelineTrace);
+      },
+    );
+
+    it("does not guess between several observers", async () => {
+      const { agent, starts } = observedAgent("lens");
+      await observedPipeline(undefined, { audit: { startRun: () => undefined } })
+        .agent({
+          id: "answer",
+          agent,
+          suspension: "reject",
+          request: ({ input }) => ({ prompt: input }),
+        })
+        .run({ input: "hello" });
+
+      expect(starts[0]?.trace).toBeUndefined();
+    });
+
+    it("gives steps a trace that links the Agent runs they start", async () => {
+      const { agent, starts } = observedAgent("lens");
+      await observedPipeline("lens")
+        .step({
+          id: "draft",
+          run: async ({ input, trace }) => {
+            const result = await agent.generate({ prompt: input, trace });
+            return result.type;
+          },
+        })
+        .run({ input: "hello" });
+
+      expect(starts[0]?.trace).toMatchObject({
+        traceId: "pipeline-trace",
+        parentObservationId: "stage-draft",
+      });
+    });
+
+    it("leaves the step trace undefined without observability", async () => {
+      const result = await new Pipeline({ id: "untraced", inputSchema: z.string() })
+        .step({ id: "check", run: ({ trace }) => trace === undefined })
+        .run({ input: "hello" });
+
+      expect(result.output).toBe(true);
+    });
   });
 
   it("runs typed sync and async object stages", async () => {

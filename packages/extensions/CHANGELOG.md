@@ -1,5 +1,11 @@
 # @anvia/extensions
 
+## 0.10.0
+
+### Minor Changes
+
+- fcc4ece: Add a keenable() web search provider beside tavily().
+
 ## 0.9.0
 
 ### Minor Changes

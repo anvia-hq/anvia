@@ -1,5 +1,11 @@
 # @anvia/gemini
 
+## 1.3.1
+
+### Patch Changes
+
+- d24a897: Update provider SDKs, including Google Gen AI 3.12 and Mistral 4.3. Applications that pass SDK clients directly should use the corresponding SDK major versions.
+
 ## 1.3.0
 
 ### Minor Changes

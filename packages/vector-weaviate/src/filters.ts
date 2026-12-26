@@ -1,17 +1,23 @@
 import type { VectorFilter } from "@anvia/core/vector-store";
 
-const dangerousFilterKeys = new Set(["__proto__", "constructor", "prototype"]);
+const comparisonOperators = {
+  eq: "Equal",
+  ne: "NotEqual",
+  gt: "GreaterThan",
+  gte: "GreaterThanEqual",
+  lt: "LessThan",
+  lte: "LessThanEqual",
+} as const;
 
-function sanitizeFilterKey(key: string): string {
-  if (dangerousFilterKeys.has(key)) {
-    throw new Error(`Invalid metadata filter key: "${key}". Filter key "${key}" is reserved.`);
-  }
-  return key;
-}
+const reservedFilterKeys = new Set(["__proto__", "constructor", "prototype"]);
 
 export function filterToWeaviateWhere(filter: VectorFilter | undefined): unknown {
   if (filter === undefined) {
     return undefined;
+  }
+
+  if ("key" in filter && reservedFilterKeys.has(filter.key)) {
+    throw new Error(`Metadata filter key ${filter.key} is reserved`);
   }
 
   switch (filter.type) {
@@ -23,7 +29,7 @@ export function filterToWeaviateWhere(filter: VectorFilter | undefined): unknown
     case "lte":
       return {
         operator: comparisonOperators[filter.type],
-        target: { property: sanitizeFilterKey(filter.key) },
+        target: { property: filter.key },
         value: filter.value,
       };
     case "in":
@@ -38,20 +44,21 @@ export function filterToWeaviateWhere(filter: VectorFilter | undefined): unknown
       }
 
       return {
-        operator: comparisonOperators[filter.type],
-        target: { path: [sanitizeFilterKey(filter.key)] },
-        value: { any: filter.values },
+        operator: "ContainsAny",
+        target: { property: filter.key },
+        value: filter.values,
       };
     case "and":
-      return { operator: "And", operands: filter.filters.map(filterToWeaviateWhere) };
+      return {
+        operator: "And",
+        filters: filter.filters.map(filterToWeaviateWhere),
+        value: null,
+      };
     case "or":
-      return { operator: "Or", operands: filter.filters.map(filterToWeaviateWhere) };
+      return {
+        operator: "Or",
+        filters: filter.filters.map(filterToWeaviateWhere),
+        value: null,
+      };
   }
 }
-  switch (filter.type) {
-    case "eq":
-    case "ne":
-    case "gt":
-    case "gte":
-    case "lt":
-    case "lte":

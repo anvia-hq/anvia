@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { filterToPineconeFilter } from "../src/index.js";
 
 describe("filterToPineconeFilter", () => {
+  it.each(["__proto__", "constructor", "prototype"])("rejects reserved filter key %s", (key) => {
+    expect(() => filterToPineconeFilter({ type: "eq", key, value: "a" })).toThrow("is reserved");
+    expect(() =>
+      filterToPineconeFilter({
+        type: "and",
+        filters: [{ type: "or", filters: [{ type: "in", key, values: ["a"] }] }],
+      }),
+    ).toThrow("is reserved");
+  });
+
   it("maps comparison and membership operators to native Pinecone operators", () => {
     expect(filterToPineconeFilter({ type: "ne", key: "tenant", value: "a" })).toEqual({
       tenant: { $ne: "a" },

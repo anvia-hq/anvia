@@ -1,32 +1,29 @@
 import type { VectorFilter } from "@anvia/core/vector-store";
 
-const dangerousFilterKeys = new Set(["__proto__", "constructor", "prototype"]);
-
-function sanitizeFilterKey(key: string): string {
-  if (dangerousFilterKeys.has(key)) {
-    throw new Error(`Invalid metadata filter key: "${key}". Filter key "${key}" is reserved.`);
-  }
-  return key;
-}
+const reservedFilterKeys = new Set(["__proto__", "constructor", "prototype"]);
 
 export function filterToQdrantFilter(filter: VectorFilter | undefined): unknown {
   if (filter === undefined) {
     return undefined;
   }
 
+  if ("key" in filter && reservedFilterKeys.has(filter.key)) {
+    throw new Error(`Metadata filter key ${filter.key} is reserved`);
+  }
+
   switch (filter.type) {
     case "eq":
-      return { must: [{ key: sanitizeFilterKey(filter.key), match: { value: filter.value } }] };
+      return { must: [{ key: filter.key, match: { value: filter.value } }] };
     case "ne":
-      return { must_not: [{ key: sanitizeFilterKey(filter.key), match: { value: filter.value } }] };
+      return { must_not: [{ key: filter.key, match: { value: filter.value } }] };
     case "gt":
-      return { must: [{ key: sanitizeFilterKey(filter.key), range: { gt: filter.value } }] };
+      return { must: [{ key: filter.key, range: { gt: filter.value } }] };
     case "gte":
-      return { must: [{ key: sanitizeFilterKey(filter.key), range: { gte: filter.value } }] };
+      return { must: [{ key: filter.key, range: { gte: filter.value } }] };
     case "lt":
-      return { must: [{ key: sanitizeFilterKey(filter.key), range: { lt: filter.value } }] };
+      return { must: [{ key: filter.key, range: { lt: filter.value } }] };
     case "lte":
-      return { must: [{ key: sanitizeFilterKey(filter.key), range: { lte: filter.value } }] };
+      return { must: [{ key: filter.key, range: { lte: filter.value } }] };
     case "in":
       if (filter.values.length === 0) {
         throw new Error(`Qdrant "in" filter for ${filter.key} requires at least one value`);
@@ -41,7 +38,7 @@ export function filterToQdrantFilter(filter: VectorFilter | undefined): unknown 
         );
       }
 
-      return { must: [{ key: sanitizeFilterKey(filter.key), match: { any: filter.values } }] };
+      return { must: [{ key: filter.key, match: { any: filter.values } }] };
     case "and":
       return { must: filter.filters.map(filterToQdrantFilter) };
     case "or":

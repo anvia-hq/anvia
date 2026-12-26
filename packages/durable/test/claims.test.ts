@@ -155,9 +155,13 @@ describe("run claims", () => {
     const [run] = await seed(pool, [{ session: "s", request: "r" }]);
     const stale = await worker(pool);
     const fresh = await worker(pool);
-    const [first] = await stale.claim!(claimInput("stale", { leaseMs: 40 }));
+    const [first] = await stale.claim!(claimInput("stale"));
     expect(await fresh.claim!(claimInput("fresh"))).toEqual([]);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await pool.query(
+      `UPDATE anvia_durable_claims SET expires_at = now() - interval '1 second'
+       WHERE run_id = $1 AND claim_id = $2`,
+      [run, first!.claimId],
+    );
     const [second] = await fresh.claim!(claimInput("fresh"));
     expect(second!.runId).toBe(run);
     expect(second!.claimId).not.toBe(first!.claimId);

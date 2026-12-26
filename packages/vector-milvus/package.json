@@ -30,7 +30,7 @@
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
-    "@zilliz/milvus2-sdk-node": "^3.0.11"
+    "@zilliz/milvus2-sdk-node": "^3.0.13"
   },
   "devDependencies": {
     "@anvia/core": "workspace:*",

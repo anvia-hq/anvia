@@ -21,7 +21,7 @@ import {
   ReactFlow,
   useNodesInitialized,
   useReactFlow,
-  useStore,
+  useViewportStore,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
@@ -265,7 +265,7 @@ export function PipelinesPage(props: {
                 fitViewOptions={{ padding: 0.22, maxZoom: 0.98 }}
                 minZoom={0.4}
                 maxZoom={1.4}
-                colorMode={props.theme}
+                forceColorMode={props.theme}
                 nodeTypes={nodeTypes}
                 proOptions={{ hideAttribution: true }}
                 defaultEdgeOptions={{
@@ -454,8 +454,8 @@ function PipelineCanvasRunBadge(props: {
 function FitViewWhenReady(props: { signature: string }) {
   const { fitView } = useReactFlow();
   const initialized = useNodesInitialized();
-  const width = useStore((state) => state.width);
-  const height = useStore((state) => state.height);
+  const width = useViewportStore((state) => state.width);
+  const height = useViewportStore((state) => state.height);
 
   useEffect(() => {
     if (!initialized || width === 0 || height === 0) {

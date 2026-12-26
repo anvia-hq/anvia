@@ -192,7 +192,7 @@ export function GraphsPage(props: {
                   nodes={flow.nodes}
                   edges={flow.edges}
                   className="graph-explorer-flow"
-                  colorMode={props.theme}
+                  forceColorMode={props.theme}
                   nodeTypes={explorerNodeTypes}
                   fitView
                   fitViewOptions={{ padding: 0.2, maxZoom: 1 }}

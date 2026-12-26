@@ -59,6 +59,12 @@ model AgentMemoryWrite {
 `;
 
 export const prisma8Directive = "// use prisma-8";
+export const prisma8ContractHeader = `${prisma8Directive}
+
+capabilities {
+  +postgres17
+  +postgresDriver
+}`;
 export const prisma8StartMarker = "// BEGIN ANVIA MEMORY PRISMA 8 MODELS";
 export const prisma8EndMarker = "// END ANVIA MEMORY PRISMA 8 MODELS";
 

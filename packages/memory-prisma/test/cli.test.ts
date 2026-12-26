@@ -293,6 +293,9 @@ describe("Prisma 8 init", () => {
     const path = join(cwd, "db/contract.prisma");
     expect(await runCli([...args, "--write"], cwd, io([]))).toBe(0);
     expect(readFileSync(path, "utf8").startsWith("// use prisma-8\n")).toBe(true);
+    expect(readFileSync(path, "utf8")).toContain(
+      "capabilities {\n  +postgres17\n  +postgresDriver\n}",
+    );
 
     const bare = createPrismaProject();
     mkdirSync(join(bare, "db"));

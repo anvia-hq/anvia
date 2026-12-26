@@ -64,11 +64,11 @@ function buildFilterSql(filter: VectorFilter, state: FilterState): string {
     case "and":
     case "or": {
       const parts = filter.filters.map((child) => buildFilterSql(child, state));
+
       if (parts.length === 0) {
-        throw new Error(
-          `PgVector "${filter.type}" filter requires at least one child`,
-        );
+        throw new Error(`PgVector "${filter.type}" filter requires at least one child`);
       }
+
       return `(${parts.join(filter.type === "and" ? " AND " : " OR ")})`;
     }
     default: {

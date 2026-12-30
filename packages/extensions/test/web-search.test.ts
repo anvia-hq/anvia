@@ -6,6 +6,7 @@ import {
   jina,
   keenable,
   perplexity,
+  searchapi,
   searxng,
   serper,
   tavily,
@@ -216,6 +217,104 @@ describe("webSearch toolkit", () => {
       provider: jina({ apiKey: "jina-key", fetch: jinaFetch }),
     }).tools[0]!.call({ query: "reader" })) as { results: unknown[] };
     expect(jinaRes.results).toHaveLength(1);
+  });
+
+  describe("SearchApi provider", () => {
+    const search = (fetchMock: typeof fetch, options = {}) =>
+      webSearch({
+        provider: searchapi({ apiKey: "searchapi-key", fetch: fetchMock, ...options }),
+        maxResults: 2,
+      }).tools[0]!.call({ query: "anvia ts" });
+
+    it("sends the query and locale with the key only in the header", async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ organic_results: [] }));
+      await search(fetchMock, { gl: "br", hl: "pt" });
+
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(String(url)).toBe(
+        "https://www.searchapi.io/api/v1/search?engine=google&q=anvia+ts&gl=br&hl=pt",
+      );
+      expect(init?.method).toBe("GET");
+      expect((init?.headers as Record<string, string>).authorization).toBe("Bearer searchapi-key");
+    });
+
+    it("returns text fields only, without inline images, and respects maxResults", async () => {
+      const image = "data:image/png;base64,iVBORw0KGgo=";
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse({
+          knowledge_graph: { image },
+          organic_results: [
+            { title: "No link", snippet: "Skipped" },
+            {
+              title: "Anvia Docs",
+              link: "https://docs.anvia.dev",
+              domain: "docs.anvia.dev",
+              snippet: "Build agents.",
+              date: "Dec 1, 2026",
+              favicon: image,
+              thumbnail: image,
+              sitelinks: { inline: [{ image }] },
+            },
+            {
+              title: "Redirected",
+              link: "https://www.google.com/goto?url=abc",
+              domain: "example.com",
+              snippet: null,
+            },
+            { title: "Over the limit", link: "https://example.org", snippet: "x" },
+          ],
+        }),
+      );
+      const result = await search(fetchMock);
+
+      expect(result).toEqual({
+        provider: "searchapi",
+        query: "anvia ts",
+        results: [
+          {
+            title: "Anvia Docs",
+            url: "https://docs.anvia.dev",
+            snippet: "Build agents.",
+            publishedDate: "Dec 1, 2026",
+          },
+          {
+            title: "Redirected (example.com)",
+            url: "https://www.google.com/goto?url=abc",
+            snippet: "",
+          },
+        ],
+      });
+      expect(JSON.stringify(result)).not.toContain("data:image");
+    });
+
+    it.each([
+      ["no organic_results", { search_metadata: { status: "Success" } }],
+      ["the no-results message", { error: "Google didn't return any results." }],
+    ])("treats %s as an empty search", async (_name, body) => {
+      await expect(search(async () => jsonResponse(body))).resolves.toMatchObject({ results: [] });
+    });
+
+    it("reports API errors, including errors inside a 200, without the key", async () => {
+      await expect(search(async () => jsonResponse({ error: "Search failed." }))).rejects.toThrow(
+        "SearchApi search failed: Search failed.",
+      );
+
+      const denied = search(async () => jsonResponse({ error: "Invalid API key." }, 401));
+      await expect(denied).rejects.toThrow(/SearchApi search failed \(401/);
+      await expect(denied).rejects.not.toThrow(/searchapi-key/);
+    });
+
+    it("times out", async () => {
+      const hanging: typeof fetch = (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        });
+      await expect(search(hanging, { timeoutMs: 5 })).rejects.toThrow(/timed out after 5ms/);
+    });
+
+    it("rejects an empty key", () => {
+      expect(() => searchapi({ apiKey: " " })).toThrow("SearchApi apiKey must not be empty.");
+    });
   });
 
   it("throws informative errors on HTTP failure", async () => {

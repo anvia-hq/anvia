@@ -54,6 +54,7 @@ frames are skipped and reported through `onParseError` (or thrown with `strict: 
 ## Learn more
 
 - [Client protocol guide](https://github.com/anvia-hq/anvia/blob/main/docs/packages/client.md)
+- [Desktop apps: Electron and Electrobun](https://github.com/anvia-hq/anvia/blob/main/docs/guides/desktop.md)
 - [Server response helpers](https://github.com/anvia-hq/anvia/tree/main/packages/server#readme)
 - [React hooks](https://github.com/anvia-hq/anvia/tree/main/packages/react#readme)
 

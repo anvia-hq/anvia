@@ -21,19 +21,23 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./transport": {
       "types": "./dist/transport/index.d.ts",
-      "import": "./dist/transport/index.js"
+      "import": "./dist/transport/index.js",
+      "default": "./dist/transport/index.js"
     },
     "./durable": {
       "types": "./dist/durable.d.ts",
-      "import": "./dist/durable.js"
+      "import": "./dist/durable.js",
+      "default": "./dist/durable.js"
     },
     "./durable-chat": {
       "types": "./dist/durable-chat.d.ts",
-      "import": "./dist/durable-chat.js"
+      "import": "./dist/durable-chat.js",
+      "default": "./dist/durable-chat.js"
     }
   },
   "scripts": {

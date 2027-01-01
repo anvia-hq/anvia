@@ -48,6 +48,10 @@ with `error.code: "invalid_resumable_after"` instead of opening a stream. Use th
 `resumeAfterErrorResponse(error)` formats that error as the same JSON response.
 `resumeStreamEvents()` throws the typed error before yielding any envelopes.
 
+Cross-origin pages can read the protocol header only when you also send
+`access-control-expose-headers: x-anvia-stream-protocol`. Without it, `createHttpClientTransport`
+rejects the response. See [Desktop apps](../guides/desktop.md) for Electron and Electrobun setups.
+
 ## Generic event responses
 
 `createEventStreamResponse({ events, ...options })` and `resumeEventStreamResponse(options)` are

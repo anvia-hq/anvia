@@ -22,63 +22,78 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./attachment": {
       "types": "./dist/attachment/index.d.ts",
-      "import": "./dist/attachment/index.js"
+      "import": "./dist/attachment/index.js",
+      "default": "./dist/attachment/index.js"
     },
     "./chat": {
       "types": "./dist/chat/index.d.ts",
-      "import": "./dist/chat/index.js"
+      "import": "./dist/chat/index.js",
+      "default": "./dist/chat/index.js"
     },
     "./completion": {
       "types": "./dist/completion/index.d.ts",
-      "import": "./dist/completion/index.js"
+      "import": "./dist/completion/index.js",
+      "default": "./dist/completion/index.js"
     },
     "./graph-explorer": {
       "types": "./dist/graph-explorer/index.d.ts",
-      "import": "./dist/graph-explorer/index.js"
+      "import": "./dist/graph-explorer/index.js",
+      "default": "./dist/graph-explorer/index.js"
     },
     "./human-input": {
       "types": "./dist/human-input/index.d.ts",
-      "import": "./dist/human-input/index.js"
+      "import": "./dist/human-input/index.js",
+      "default": "./dist/human-input/index.js"
     },
     "./image": {
       "types": "./dist/image/index.d.ts",
-      "import": "./dist/image/index.js"
+      "import": "./dist/image/index.js",
+      "default": "./dist/image/index.js"
     },
     "./message": {
       "types": "./dist/message/index.d.ts",
-      "import": "./dist/message/index.js"
+      "import": "./dist/message/index.js",
+      "default": "./dist/message/index.js"
     },
     "./sandbox-terminal": {
       "types": "./dist/sandbox-terminal/index.d.ts",
-      "import": "./dist/sandbox-terminal/index.js"
+      "import": "./dist/sandbox-terminal/index.js",
+      "default": "./dist/sandbox-terminal/index.js"
     },
     "./sandbox-desktop": {
       "types": "./dist/sandbox-desktop/index.d.ts",
-      "import": "./dist/sandbox-desktop/index.js"
+      "import": "./dist/sandbox-desktop/index.js",
+      "default": "./dist/sandbox-desktop/index.js"
     },
     "./selection-toolbar": {
       "types": "./dist/selection-toolbar/index.d.ts",
-      "import": "./dist/selection-toolbar/index.js"
+      "import": "./dist/selection-toolbar/index.js",
+      "default": "./dist/selection-toolbar/index.js"
     },
     "./stream": {
       "types": "./dist/stream/index.d.ts",
-      "import": "./dist/stream/index.js"
+      "import": "./dist/stream/index.js",
+      "default": "./dist/stream/index.js"
     },
     "./shared": {
       "types": "./dist/shared.d.ts",
-      "import": "./dist/shared.js"
+      "import": "./dist/shared.js",
+      "default": "./dist/shared.js"
     },
     "./thread-list": {
       "types": "./dist/thread-list/index.d.ts",
-      "import": "./dist/thread-list/index.js"
+      "import": "./dist/thread-list/index.js",
+      "default": "./dist/thread-list/index.js"
     },
     "./ui": {
       "types": "./dist/ui/index.d.ts",
-      "import": "./dist/ui/index.js"
+      "import": "./dist/ui/index.js",
+      "default": "./dist/ui/index.js"
     }
   },
   "scripts": {

@@ -115,6 +115,7 @@ export type ManagedNeo4jKnowledgeGraphOptions<Schema extends Neo4jGraphSchema> =
       name: string;
       schema: Schema;
       resources: ManagedNeo4jResources;
+      nodeTypeConstraints?: boolean | undefined;
       dimensions?: never;
       similarity?: never;
       fulltext?: never;
@@ -125,6 +126,11 @@ export type ManagedNeo4jKnowledgeGraphOptions<Schema extends Neo4jGraphSchema> =
       dimensions: number;
       similarity?: "cosine" | "euclidean" | undefined;
       fulltext?: ManagedNeo4jFulltextShorthand | undefined;
+      /**
+       * Also make each node type's identity unique across the whole database. Defaults to `true`.
+       * Pass `false` when several graphs in one database use the same node types.
+       */
+      nodeTypeConstraints?: boolean | undefined;
       resources?: undefined;
     }>;
 

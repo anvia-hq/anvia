@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   type GraphContext,
   type GraphExploreOptions,
@@ -66,6 +67,7 @@ type ExpectedConstraint = Readonly<{
   name: string;
   label: string;
   properties: readonly string[];
+  missingHint?: string | undefined;
 }>;
 
 type GraphTransaction = Pick<ManagedTransaction, "run">;
@@ -163,7 +165,7 @@ export abstract class Neo4jKnowledgeGraphBase<
     abortSignal: AbortSignal | undefined,
     run: (transaction: GraphTransaction) => Promise<T>,
   ): Promise<T> {
-    return this.runTransaction("write", abortSignal, run);
+    return retryConflicts(() => this.runTransaction("write", abortSignal, run), abortSignal);
   }
 
   private async runTransaction<T>(
@@ -254,6 +256,7 @@ export class Neo4jKnowledgeGraph<Schema extends Neo4jGraphSchema> extends Neo4jK
 }
 
 const DEFAULT_INDEX_TIMEOUT_MS = 60_000;
+const CONFLICT_ATTEMPTS = 10;
 
 export class ManagedNeo4jKnowledgeGraph<
   Schema extends Neo4jGraphSchema,
@@ -262,6 +265,7 @@ export class ManagedNeo4jKnowledgeGraph<
   readonly seeds: Readonly<Record<string, SeedRegistration>>;
   readonly resources: ManagedNeo4jResources;
   readonly name: string;
+  private readonly nodeTypeConstraints: boolean;
 
   constructor(
     owner: Neo4jClient,
@@ -275,6 +279,7 @@ export class ManagedNeo4jKnowledgeGraph<
     if (namespace !== undefined) assertName(namespace, "Managed Neo4j namespace");
 
     this.name = options.name;
+    this.nodeTypeConstraints = options.nodeTypeConstraints ?? true;
     this.resources = validateManagedResources(resolveManagedResources(options));
     let chunks: SeedRegistration = {
       labels: Object.freeze([this.resources.labels.chunk]),
@@ -352,7 +357,7 @@ export class ManagedNeo4jKnowledgeGraph<
         ...identityPrefix,
         "__anvia_key",
       ]),
-      ...Object.entries(this.schema.nodes).map(([type, definition]) =>
+      ...this.nodeTypes().map(([type, definition]) =>
         uniquenessConstraint(constraintName(this.name, `entity_${type}`), type, [
           ...identityPrefix,
           ...definition.identity,
@@ -382,8 +387,12 @@ export class ManagedNeo4jKnowledgeGraph<
       );
     }
 
-    for (const statement of statements)
-      await this.query(statement, {}, options.abortSignal, "write");
+    for (const statement of statements) {
+      await retryConflicts(
+        () => this.query(statement, {}, options.abortSignal, "write"),
+        options.abortSignal,
+      );
+    }
     await this.query(
       "CALL db.awaitIndexes($timeoutSeconds)",
       { timeoutSeconds: Math.ceil(indexTimeoutMs / 1000) },
@@ -411,7 +420,9 @@ export class ManagedNeo4jKnowledgeGraph<
       const record = actual.get(constraint.name);
 
       if (record === undefined) {
-        throw new Error(`Neo4j constraint ${constraint.name} does not exist.`);
+        throw new Error(
+          `Neo4j constraint ${constraint.name} does not exist.${constraint.missingHint ?? ""}`,
+        );
       }
 
       validateConstraintRecord(record, constraint);
@@ -540,6 +551,10 @@ export class ManagedNeo4jKnowledgeGraph<
     });
   }
 
+  private nodeTypes() {
+    return this.nodeTypeConstraints ? Object.entries(this.schema.nodes) : [];
+  }
+
   private expectedConstraints(): readonly ExpectedConstraint[] {
     const identityPrefix = this.namespace === undefined ? [] : ["__anvia_namespace"];
     return [
@@ -558,10 +573,11 @@ export class ManagedNeo4jKnowledgeGraph<
         label: this.resources.labels.entity,
         properties: [...identityPrefix, "__anvia_key"],
       },
-      ...Object.entries(this.schema.nodes).map(([type, definition]) => ({
+      ...this.nodeTypes().map(([type, definition]) => ({
         name: constraintName(this.name, `entity_${type}`),
         label: type,
         properties: [...identityPrefix, ...definition.identity],
+        missingHint: ` Another graph in this database may already constrain ${type}. Pass nodeTypeConstraints: false to share node types between graphs.`,
       })),
     ];
   }
@@ -873,6 +889,28 @@ function expectedIndexes(
   return expected;
 }
 
+/** Retries work Neo4j rolled back because another worker was changing the same graph. */
+async function retryConflicts<T>(run: () => Promise<T>, abortSignal?: AbortSignal): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!isConflict(error) || attempt === CONFLICT_ATTEMPTS) throw error;
+
+      await delay(Math.random() * 50 * attempt, undefined, { signal: abortSignal });
+    }
+  }
+}
+
+function isConflict(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    (error.code === "Neo.TransientError.Transaction.DeadlockDetected" ||
+      error.code === "Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists")
+  );
+}
+
 function validateIndexRecord(record: Neo4jRecord, expected: ExpectedIndex): void {
   const state = requiredString(record.get("state"), `Neo4j index ${expected.name} state`);
 
@@ -917,7 +955,9 @@ function validateIndexRecord(record: Neo4jRecord, expected: ExpectedIndex): void
     ).toLowerCase();
 
     if (dimensions !== expected.dimensions || similarity !== expected.similarity) {
-      throw new Error(`Neo4j index ${expected.name} has incompatible vector configuration.`);
+      throw new Error(
+        `Neo4j index ${expected.name} has incompatible vector configuration: it stores ${dimensions}-dimension ${similarity} vectors, not ${expected.dimensions}-dimension ${expected.similarity}.`,
+      );
     }
   }
 }
@@ -1007,7 +1047,8 @@ function uniquenessConstraint(name: string, label: string, properties: readonly 
 
 function vectorIndex(index: Neo4jVectorIndex, label: string, namespaced: boolean): string {
   const filterProperties = namespaced ? ` WITH [n.${quoteIdentifier("__anvia_namespace")}]` : "";
-  return `CREATE VECTOR INDEX ${quoteIdentifier(index.name)} IF NOT EXISTS FOR (n:${quoteIdentifier(label)}) ON (n.${quoteIdentifier("__anvia_embedding")})${filterProperties} OPTIONS {indexConfig: {\`vector.dimensions\`: ${index.dimensions}, \`vector.similarity_function\`: '${index.similarity}'}}`;
+  const language = namespaced ? "CYPHER 25 " : "";
+  return `${language}CREATE VECTOR INDEX ${quoteIdentifier(index.name)} IF NOT EXISTS FOR (n:${quoteIdentifier(label)}) ON (n.${quoteIdentifier("__anvia_embedding")})${filterProperties} OPTIONS {indexConfig: {\`vector.dimensions\`: ${index.dimensions}, \`vector.similarity_function\`: '${index.similarity}'}}`;
 }
 
 function fulltextIndex(name: string, label: string, properties: readonly string[]): string {

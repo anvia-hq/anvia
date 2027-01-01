@@ -6,6 +6,11 @@ import {
   Neo4jKnowledgeGraph,
   type Neo4jTenantScope,
 } from "./graph.js";
+import {
+  createNeo4jSearchIndex,
+  type Neo4jSearchIndex,
+  type Neo4jSearchIndexOptions,
+} from "./search-index.js";
 import type {
   ManagedNeo4jKnowledgeGraphOptions,
   Neo4jClientOptions,
@@ -51,6 +56,16 @@ export class Neo4jClient {
   ): ManagedNeo4jKnowledgeGraph<Schema> {
     this.assertOpen();
     return new ManagedNeo4jKnowledgeGraph(this, options);
+  }
+
+  /**
+   * Opens a search index that finds documents by meaning and keywords, then follows the connections
+   * between the entities they mention. The first `ingest()` sets up the database.
+   */
+  searchIndex<Schema extends Neo4jGraphSchema>(
+    options: Neo4jSearchIndexOptions<Schema>,
+  ): Neo4jSearchIndex<Schema> {
+    return createNeo4jSearchIndex(this, options);
   }
 
   tenant(tenantId: string): Neo4jTenant {
@@ -102,6 +117,16 @@ export class Neo4jTenant {
   ): ManagedNeo4jKnowledgeGraph<Schema> {
     this.owner.nativeDriver();
     return new ManagedNeo4jKnowledgeGraph(this.owner, options, this.scope);
+  }
+
+  /**
+   * Opens a search index that finds documents by meaning and keywords, then follows the connections
+   * between the entities they mention. The first `ingest()` sets up the database.
+   */
+  searchIndex<Schema extends Neo4jGraphSchema>(
+    options: Neo4jSearchIndexOptions<Schema>,
+  ): Neo4jSearchIndex<Schema> {
+    return createNeo4jSearchIndex(this, options);
   }
 }
 

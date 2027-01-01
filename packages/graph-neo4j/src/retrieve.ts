@@ -1,5 +1,9 @@
 import { embedText } from "@anvia/core/embeddings";
-import { resolveGraphRetrieveOptions, type GraphTraversalOptions } from "@anvia/graph";
+import {
+  type GraphSearchOptions,
+  type GraphTraversalOptions,
+  resolveGraphRetrieveOptions,
+} from "@anvia/graph";
 import { int, isInt, type Record as Neo4jRecord } from "neo4j-driver";
 import { ManagedNeo4jKnowledgeGraph, Neo4jKnowledgeGraphBase } from "./graph.js";
 import { quoteIdentifier, strictProperties, throwIfAborted } from "./helpers.js";
@@ -96,23 +100,51 @@ export async function retrieveGraphContext<Schema extends Neo4jGraphSchema>(
     );
   }
 
+  const hits = await searchSeeds(
+    graph,
+    selectedSeeds.map(({ seed }) => seed),
+    options.query,
+    embedding.vector,
+    resolved.search,
+    options.abortSignal,
+  ).catch((error: unknown) => {
+    throw explainMissingIndex(error);
+  });
+  throwIfAborted(options.abortSignal);
+  const seeds = hits.map((hit) => seedFromHit(hit, options.graph.schema));
+  const traversed =
+    hits.length === 0
+      ? { nodes: [], relationships: [] }
+      : await traverse(graph, hits, resolved.traversal, options.abortSignal);
+  const context = { seeds, ...traversed };
+  const evidence = await hydrateEvidence(graph, context, resolved.evidence, options.abortSignal);
+  return { ...context, evidence };
+}
+
+async function searchSeeds(
+  graph: Neo4jKnowledgeGraphBase,
+  seeds: readonly ReturnType<Neo4jKnowledgeGraphBase["seed"]>[],
+  query: string,
+  vector: readonly number[],
+  search: GraphSearchOptions,
+  abortSignal?: AbortSignal,
+): Promise<SearchHit[]> {
   const resultLists: SearchHit[][] = [];
-  for (const { seed } of selectedSeeds) {
-    const limit =
-      resolved.search.type === "hybrid" ? resolved.search.candidatesPerSeed : resolved.search.topK;
+  for (const seed of seeds) {
+    const limit = search.type === "hybrid" ? search.candidatesPerSeed : search.topK;
     resultLists.push(
       await vectorSearch(
         graph,
         seed.labels,
         seed.vectorIndex.name,
-        embedding.vector,
+        vector,
         limit,
         seed.entryRelationshipType,
-        options.abortSignal,
+        abortSignal,
       ),
     );
 
-    if (resolved.search.type === "hybrid") {
+    if (search.type === "hybrid") {
       const fulltextIndex = seed.fulltextIndex;
 
       if (fulltextIndex === undefined) {
@@ -123,28 +155,32 @@ export async function retrieveGraphContext<Schema extends Neo4jGraphSchema>(
         await fulltextSearch(
           graph,
           fulltextIndex.name,
-          options.query,
+          query,
           limit,
           seed.entryRelationshipType,
-          options.abortSignal,
+          abortSignal,
         ),
       );
     }
   }
 
-  const hits =
-    resolved.search.type === "hybrid"
-      ? fuseResults(resultLists, resolved.search.topK, resolved.search.rrfK)
-      : vectorResults(resultLists[0] ?? [], resolved.search.topK, resolved.search.minScore);
-  throwIfAborted(options.abortSignal);
-  const seeds = hits.map((hit) => seedFromHit(hit, options.graph.schema));
-  const traversed =
-    hits.length === 0
-      ? { nodes: [], relationships: [] }
-      : await traverse(graph, hits, resolved.traversal, options.abortSignal);
-  const context = { seeds, ...traversed };
-  const evidence = await hydrateEvidence(graph, context, resolved.evidence, options.abortSignal);
-  return { ...context, evidence };
+  return search.type === "hybrid"
+    ? fuseResults(resultLists, search.topK, search.rrfK)
+    : vectorResults(resultLists[0] ?? [], search.topK, search.minScore);
+}
+
+function explainMissingIndex(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+
+  const missing = /index.*does not exist|no such (?:vector|fulltext) schema index/i.test(
+    error.message,
+  );
+  return missing
+    ? new Error(
+        `The Neo4j graph is missing a search index. Ingest documents or call ensure() first. ${error.message}`,
+        { cause: error },
+      )
+    : error;
 }
 
 async function vectorSearch(
@@ -663,10 +699,11 @@ function listOfMaps(value: unknown, label: string): Record<string, unknown>[] {
   return value as Record<string, unknown>[];
 }
 
+/** Makes a question safe to use as Lucene query text. Uppercase AND, OR, and NOT are operators. */
 function escapeLucene(value: string): string {
   const specialCharacters = new Set('+-&|!(){}[]^"~*?:\\/');
   let escaped = "";
-  for (const character of value) {
+  for (const character of value.replace(/\b(?:AND|OR|NOT)\b/g, (word) => word.toLowerCase())) {
     escaped += specialCharacters.has(character) ? `\\${character}` : character;
   }
   return escaped;

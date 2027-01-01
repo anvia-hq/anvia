@@ -1,4 +1,5 @@
 import { type AnyTool, type ToolCallContext, type Toolkit } from "@anvia/core/tool";
+import { isNonRepeatableCall } from "../internal/non-repeatable";
 import { wrapToolOrToolkit } from "../internal/tool-wrapper";
 
 export type ToolTimeoutOptions = {
@@ -19,7 +20,12 @@ export type ToolRetryOptions = {
   maxBackoffMs?: number | undefined;
   /** Exponential multiplier applied to backoff between retries. Default 2. */
   backoffFactor?: number | undefined;
-  /** Optional predicate deciding whether a thrown error should be retried. Default retries all non-abort errors. */
+  /**
+   * Optional predicate deciding whether a thrown error should be retried. By default every non-abort
+   * error is retried, except for calls that could take effect twice: tools that require approval,
+   * `send_email`, `run_command`, `sql_execute`, `git_commit`, and `http_request` with POST or PATCH.
+   * Passing `retryOn` replaces that default for every wrapped tool.
+   */
   retryOn?: ((error: unknown, attempt: number) => boolean) | undefined;
   /** Optional allowlist of tool names to wrap when targeting a Toolkit. */
   tools?: readonly string[] | undefined;
@@ -100,7 +106,12 @@ export function withToolRetry<T extends AnyTool | Toolkit>(
             throw error;
           }
 
-          if (options.retryOn !== undefined && !options.retryOn(error, attempt)) {
+          const shouldRetry =
+            options.retryOn === undefined
+              ? !isNonRepeatableCall(tool, args)
+              : options.retryOn(error, attempt);
+
+          if (!shouldRetry) {
             throw error;
           }
 

@@ -6,7 +6,7 @@ import {
   type Toolkit,
   ToolOutput,
 } from "@anvia/core/tool";
-import { copyOwnSymbols } from "../internal/tool-wrapper";
+import { copyToolMarkers } from "../internal/tool-wrapper";
 
 export type ToolCacheOptions = {
   /** Time-to-live for cached results in milliseconds. */
@@ -113,7 +113,7 @@ export function withToolCache<T extends AnyTool | Toolkit>(
       wrapped.formatModelOutput = (output, args) => formatModelOutput(output, args);
     }
 
-    copyOwnSymbols(tool, wrapped);
+    copyToolMarkers(tool, wrapped);
 
     return wrapped;
   };

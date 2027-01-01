@@ -7,6 +7,7 @@ import {
   type ToolkitOptions,
 } from "@anvia/core/tool";
 import { z } from "zod";
+import { markNonRepeatable } from "../../internal/non-repeatable";
 import { truncateText } from "../../internal/truncate";
 import {
   isPathWithinRoot,
@@ -426,13 +427,8 @@ export function git(options: GitOptions): Toolkit {
     toolkitOptions.requiresApproval = options.requiresApproval;
   }
 
-  return createToolkit(
-    {
-      name: "git",
-      tools,
-    },
-    toolkitOptions,
-  );
+  const toolkit = createToolkit({ name: "git", tools }, toolkitOptions);
+  return markNonRepeatable(toolkit, ["git_commit"], options.prefix);
 }
 
 function assertSafeGitRef(raw: string): string {

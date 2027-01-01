@@ -32,3 +32,19 @@ export function truncateText(
     originalLength: text.length,
   };
 }
+
+export const TRUNCATED_MIDDLE = "\n...[truncated]...\n";
+
+/** Keeps the start and the end of `text`, for output whose last lines matter most. */
+export function truncateMiddle(text: string, maxChars: number): TruncationResult {
+  const keep = maxChars - TRUNCATED_MIDDLE.length;
+
+  if (text.length <= maxChars || keep < 2) return truncateText(text, maxChars);
+
+  const tailLength = Math.ceil(keep / 2);
+  return {
+    text: `${text.slice(0, keep - tailLength)}${TRUNCATED_MIDDLE}${text.slice(-tailLength)}`,
+    truncated: true,
+    originalLength: text.length,
+  };
+}

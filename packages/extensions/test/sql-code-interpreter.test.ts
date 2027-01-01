@@ -40,6 +40,8 @@ describe("assertReadOnlySql", () => {
     "SELECT $$; DROP TABLE x$$",
     "EXPLAIN SELECT 1",
     "SELECT comment, load FROM posts",
+    'SELECT "pg_sleep", "delete" FROM settings',
+    "SELECT 'pg_sleep(1)' AS note",
   ])("allows %s", (statement) => {
     expect(() => assertReadOnlySql(statement)).not.toThrow();
   });
@@ -56,6 +58,9 @@ describe("assertReadOnlySql", () => {
     "SELECT /*! DROP TABLE x */ 1",
     "SELECT 'unterminated",
     "SELECT pg_sleep(100)",
+    'SELECT "pg_sleep"(100)',
+    "SELECT pg_catalog.\"pg_read_file\" ('/etc/passwd')",
+    "SELECT `load_file`('/etc/passwd')",
     "PRAGMA writable_schema = 1",
     "SELECT '\\' , '; DROP TABLE x; -- '",
     "SELECT /* /* */ DROP TABLE x; /* */ 1 */",

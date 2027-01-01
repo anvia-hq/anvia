@@ -5,6 +5,7 @@ import {
   type ToolCallContext,
   type Toolkit,
 } from "@anvia/core/tool";
+import { copyNonRepeatable } from "./non-repeatable";
 
 export type ToolCallWrapper = (
   tool: AnyTool,
@@ -61,7 +62,7 @@ export function wrapToolOrToolkit<T extends AnyTool | Toolkit>(
       wrapped.formatModelOutput = (output, args) => formatModelOutput(output, args);
     }
 
-    copyOwnSymbols(tool, wrapped);
+    copyToolMarkers(tool, wrapped);
 
     return wrapped;
   };
@@ -95,7 +96,9 @@ export function wrapToolOrToolkit<T extends AnyTool | Toolkit>(
   return wrapSingleTool(target) as T;
 }
 
-export function copyOwnSymbols(source: object, target: object): void {
+export function copyToolMarkers(source: object, target: object): void {
+  copyNonRepeatable(source, target);
+
   for (const symbol of Object.getOwnPropertySymbols(source)) {
     const descriptor = Object.getOwnPropertyDescriptor(source, symbol);
 

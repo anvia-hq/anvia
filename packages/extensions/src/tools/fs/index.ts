@@ -9,12 +9,14 @@ import {
 } from "@anvia/core/tool";
 import { z } from "zod";
 import { truncateText } from "../../internal/truncate";
+import { readLineRange } from "./line-range";
 import {
   resolveCanonicalRoot,
   resolveSafeDeleteTarget,
   resolveSafePath,
   toRelativePosixPath,
 } from "./path-safety";
+import { createRegexLineSearcher, type LineMatch, type RegexLineSearcher } from "./regex-search";
 
 export type FilesystemReadToolName = "read_file" | "list_files" | "grep";
 export type FilesystemWriteToolName = "write_file" | "edit_file" | "delete_file";
@@ -25,7 +27,7 @@ export type FilesystemOptions = ToolkitOptions<FilesystemToolName> & {
   rootDir: string;
   /** When true, only read_file, list_files, and grep are registered. Default false. */
   readOnly?: boolean | undefined;
-  /** Maximum file size in bytes for read/write/grep operations. Default 512_000 (512 KB). */
+  /** Maximum file size in bytes for write/grep operations, and bytes returned by one read. Default 512_000 (512 KB). */
   maxFileBytes?: number | undefined;
   /** Maximum entries returned by list_files. Default 200. */
   maxEntries?: number | undefined;
@@ -36,6 +38,12 @@ export type FilesystemOptions = ToolkitOptions<FilesystemToolName> & {
   /** Maximum characters per matched line in grep output. Default 500. */
   maxMatchLineChars?: number | undefined;
 };
+
+/** Listed but not walked: their contents would use up the entry and scan limits. */
+const UNWALKED_DIRECTORIES = new Set([".git", "node_modules"]);
+
+/** Total time one grep call may spend matching a regular expression. */
+const GREP_REGEX_TIMEOUT_MS = 5_000;
 
 const DEFAULT_INSTRUCTIONS =
   "Use filesystem tools to inspect and edit files inside the workspace root. Read files before editing them, and keep paths relative to the workspace root.";
@@ -103,7 +111,7 @@ export function filesystem(options: FilesystemOptions): Toolkit {
         .optional()
         .describe("Maximum number of lines to return."),
     }),
-    handler: async (args) => {
+    handler: async (args, context) => {
       const root = await getRoot();
       const target = await resolveSafePath(root, args.path);
       const info = await stat(target);
@@ -112,15 +120,34 @@ export function filesystem(options: FilesystemOptions): Toolkit {
         throw new Error(`"${args.path}" is not a file.`);
       }
 
+      const startLine = args.offset ?? 1;
+
       if (info.size > maxFileBytes) {
-        throw new Error(
-          `File "${args.path}" (${info.size} bytes) exceeds maxFileBytes (${maxFileBytes}).`,
-        );
+        if (args.offset === undefined && args.limit === undefined) {
+          throw new Error(
+            `File "${args.path}" (${info.size} bytes) exceeds maxFileBytes (${maxFileBytes}). Read it in parts with offset and limit.`,
+          );
+        }
+
+        const range = await readLineRange({
+          filePath: target,
+          startLine,
+          limit: args.limit,
+          maxBytes: maxFileBytes,
+          abortSignal: context.abortSignal,
+        });
+
+        return {
+          path: toRelativePosixPath(root, target),
+          startLine,
+          endLine: range.lines.length === 0 ? startLine : startLine + range.lines.length - 1,
+          truncated: range.truncated,
+          content: range.lines.join("\n"),
+        };
       }
 
       const raw = await readFile(target, "utf8");
       const allLines = raw.split(/\r?\n/);
-      const startLine = args.offset ?? 1;
       const startIndex = startLine - 1;
       const endIndex =
         args.limit === undefined
@@ -147,7 +174,9 @@ export function filesystem(options: FilesystemOptions): Toolkit {
       recursive: z
         .boolean()
         .optional()
-        .describe("Whether to walk subdirectories recursively. Default false."),
+        .describe(
+          "Whether to walk subdirectories recursively. Default false. The contents of .git and node_modules are skipped unless path points inside them.",
+        ),
     }),
     handler: async (args, context) => {
       throwIfAborted(context.abortSignal);
@@ -190,7 +219,7 @@ export function filesystem(options: FilesystemOptions): Toolkit {
 
           entries.push({ path: toRelativePosixPath(root, fullPath), type });
 
-          if (args.recursive && item.isDirectory()) {
+          if (args.recursive && item.isDirectory() && !UNWALKED_DIRECTORIES.has(item.name)) {
             await walk(fullPath);
           }
         }
@@ -229,7 +258,8 @@ export function filesystem(options: FilesystemOptions): Toolkit {
       const target = await resolveSafePath(root, args.path ?? ".");
       const targetStat = await stat(target);
       const caseSensitive = args.caseSensitive ?? true;
-      const matcher = buildLineMatcher(args.pattern, args.regex ?? false, caseSensitive);
+      const regex = args.regex ? compileGrepRegex(args.pattern, caseSensitive) : undefined;
+      let searcher: RegexLineSearcher | undefined;
 
       const matches: Array<{ path: string; line: number; text: string }> = [];
       let scannedFiles = 0;
@@ -261,22 +291,29 @@ export function filesystem(options: FilesystemOptions): Toolkit {
 
         if (buffer === undefined || buffer.includes(0)) return;
 
-        const lines = buffer.toString("utf8").split(/\r?\n/);
+        const text = buffer.toString("utf8");
+        const remaining = maxMatches - matches.length;
+        let found: LineMatch[];
+
+        if (regex === undefined) {
+          found = findLiteralLines(text, args.pattern, caseSensitive, remaining);
+        } else {
+          searcher ??= await createRegexLineSearcher({
+            regex,
+            timeoutMs: GREP_REGEX_TIMEOUT_MS,
+            abortSignal: context.abortSignal,
+          });
+          found = await searcher.search(text, remaining);
+        }
+
         const rel = toRelativePosixPath(root, filePath);
 
-        for (let i = 0; i < lines.length; i++) {
-          const lineText = lines[i]!;
-
-          if (matcher(lineText)) {
-            if (matches.length >= maxMatches) {
-              truncated = true;
-              return;
-            }
-
-            const clipped = truncateText(lineText, maxMatchLineChars, "...").text;
-            matches.push({ path: rel, line: i + 1, text: clipped });
-          }
+        for (const match of found.slice(0, remaining)) {
+          const clipped = truncateText(match.text, maxMatchLineChars, "...").text;
+          matches.push({ path: rel, line: match.line, text: clipped });
         }
+
+        if (found.length > remaining) truncated = true;
       };
 
       const walkDir = async (dirPath: string): Promise<void> => {
@@ -296,7 +333,7 @@ export function filesystem(options: FilesystemOptions): Toolkit {
             return;
           }
 
-          if (item.name === ".git" || item.name === "node_modules") continue;
+          if (UNWALKED_DIRECTORIES.has(item.name)) continue;
 
           const childPath = path.join(dirPath, item.name);
 
@@ -308,10 +345,14 @@ export function filesystem(options: FilesystemOptions): Toolkit {
         }
       };
 
-      if (targetStat.isFile()) {
-        await scanFile(target);
-      } else if (targetStat.isDirectory()) {
-        await walkDir(target);
+      try {
+        if (targetStat.isFile()) {
+          await scanFile(target);
+        } else if (targetStat.isDirectory()) {
+          await walkDir(target);
+        }
+      } finally {
+        await searcher?.close();
       }
 
       return { matches, truncated };
@@ -375,7 +416,7 @@ export function filesystem(options: FilesystemOptions): Toolkit {
         }
 
         const existing = await readFile(target, "utf8");
-        const occurrences = countOccurrences(existing, args.oldText);
+        const { updated, occurrences } = replaceTextBlock(existing, args.oldText, args.newText);
 
         if (occurrences === 0) {
           throw new Error(`oldText was not found in "${args.path}".`);
@@ -387,9 +428,6 @@ export function filesystem(options: FilesystemOptions): Toolkit {
           );
         }
 
-        const updated = args.replaceAll
-          ? existing.split(args.oldText).join(args.newText)
-          : existing.replace(args.oldText, () => args.newText);
         const bytes = Buffer.byteLength(updated, "utf8");
 
         if (bytes > maxFileBytes) {
@@ -435,39 +473,80 @@ export function filesystem(options: FilesystemOptions): Toolkit {
   );
 }
 
-function buildLineMatcher(
-  pattern: string,
-  useRegex: boolean,
-  caseSensitive: boolean,
-): (line: string) => boolean {
-  if (useRegex) {
-    let regex: RegExp;
-    try {
-      regex = new RegExp(pattern, caseSensitive ? "" : "i");
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`Invalid grep regular expression "${pattern}": ${detail}`);
-    }
-
-    return (line) => regex.test(line);
+function compileGrepRegex(pattern: string, caseSensitive: boolean): RegExp {
+  try {
+    return new RegExp(pattern, caseSensitive ? "" : "i");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Invalid grep regular expression "${pattern}": ${detail}`);
   }
-
-  if (caseSensitive) {
-    return (line) => line.includes(pattern);
-  }
-
-  const needle = pattern.toLowerCase();
-  return (line) => line.toLowerCase().includes(needle);
 }
 
-function countOccurrences(text: string, needle: string): number {
-  let count = 0;
-  let index = 0;
-  while ((index = text.indexOf(needle, index)) !== -1) {
-    count++;
-    index += needle.length;
+/** Returns up to `limit + 1` matches, so the caller can tell when more exist. */
+function findLiteralLines(
+  text: string,
+  pattern: string,
+  caseSensitive: boolean,
+  limit: number,
+): LineMatch[] {
+  const needle = caseSensitive ? pattern : pattern.toLowerCase();
+  const lines = text.split(/\r?\n/);
+  const found: LineMatch[] = [];
+
+  for (let i = 0; i < lines.length && found.length <= limit; i++) {
+    const line = lines[i]!;
+
+    if ((caseSensitive ? line : line.toLowerCase()).includes(needle)) {
+      found.push({ line: i + 1, text: line });
+    }
   }
-  return count;
+
+  return found;
+}
+
+/**
+ * Replaces every occurrence of `oldText`. `read_file` returns `\n` line endings, so `\r\n` and
+ * `\n` match each other, and the file's own line endings are kept in the replacement.
+ */
+function replaceTextBlock(
+  existing: string,
+  oldText: string,
+  newText: string,
+): { updated: string; occurrences: number } {
+  const usesCrlfOnly = existing.includes("\r\n") && !/(?:^|[^\r])\n/.test(existing);
+  const crlfText = newText.replace(/\r?\n/g, "\r\n");
+  const needle = oldText.replace(/\r\n/g, "\n");
+  const parts = existing.replace(/\r\n/g, "\n").split(needle);
+  let updated = "";
+  let position = 0;
+
+  for (const [index, part] of parts.entries()) {
+    const partEnd = advancePastText(existing, position, part);
+    updated += existing.slice(position, partEnd);
+    position = partEnd;
+
+    if (index === parts.length - 1) break;
+
+    const matchEnd = advancePastText(existing, position, needle);
+    const keepCrlf = usesCrlfOnly || existing.slice(position, matchEnd).includes("\r\n");
+    updated += keepCrlf ? crlfText : newText;
+    position = matchEnd;
+  }
+
+  return { updated, occurrences: parts.length - 1 };
+}
+
+/** Returns the index in `text` after `segment`, whose `\r\n` pairs were reduced to `\n`. */
+function advancePastText(text: string, start: number, segment: string): number {
+  let position = start;
+
+  for (const char of segment.split("")) {
+    if (char === "\n" && text[position] === "\r") position += 1;
+
+    position += 1;
+  }
+
+  return position;
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {

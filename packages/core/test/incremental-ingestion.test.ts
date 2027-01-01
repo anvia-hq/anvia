@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { snapshotValues } from "../src/documents/artifacts";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, expect, vi } from "vitest";
@@ -318,4 +319,41 @@ it("deletes only the scoped record", async () => {
   await index.ingest(doc, { scope: "blog" });
   await index.delete("a", { scope: "blog" });
   expect((await store.inspect({ limit: 10 })).items.map((item) => item.id)).toEqual(["a"]);
+});
+
+it("persists cached vectors only after the store write completes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "anvia-cache-"));
+  try {
+    const path = join(dir, "state.json");
+    const { store, model } = setup();
+    const index = createVectorIndex({ model, store, ingestion: { path } });
+    const snapshot = async () => JSON.parse(await readFile(path, "utf8"));
+    await index.ingest({ id: "a", text: "first" });
+    expect((await snapshot()).values).toHaveLength(1);
+    const upsert = store.upsert.bind(store);
+    vi.spyOn(store, "upsert").mockImplementationOnce(async (request) => {
+      expect((await snapshot()).values).toHaveLength(0);
+      await upsert(request);
+    });
+    await index.ingest({ id: "b", text: "second" });
+    expect((await snapshot()).values).toHaveLength(2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("budgets serialized artifacts in UTF-8 bytes and keeps the newest entries in order", () => {
+  const values = new Map([
+    ["a", "old"],
+    ["b", "🍋"],
+    ["c", "recent"],
+  ]);
+  const recent = [...values]
+    .slice(1)
+    .map((pair) => JSON.stringify(pair))
+    .join(",");
+  const budget = Buffer.byteLength(recent);
+  expect(snapshotValues(values, budget)).toBe(recent);
+  expect(snapshotValues(values, budget - 1)).toBe(JSON.stringify(["c", "recent"]));
+  expect(snapshotValues(values, 0)).toBe("");
 });

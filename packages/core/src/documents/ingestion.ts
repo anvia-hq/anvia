@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, rm } from "node:fs/promises";
-import { type ArtifactCache, artifacts, hash } from "./artifacts";
+import { snapshotValues, type ArtifactCache, artifacts, hash } from "./artifacts";
 export type { ArtifactCache } from "./artifacts";
 import type { VectorMetadata } from "../embeddings";
 import { chunk, type ChunkInput, type Chunker } from "./chunkers";
@@ -325,7 +325,11 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
     );
     return work;
   }
-  async function commit(next: Map<string, Entry<M>>, pending = dirty) {
+  async function commit(
+    next: Map<string, Entry<M>>,
+    pending: typeof dirty,
+    phase: "begin" | "finish",
+  ) {
     if (!next.size && !pending.size) values.clear();
 
     while (values.size > (config.ingestion?.maxArtifacts ?? 10000))
@@ -334,16 +338,9 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
     if (path) {
       const temp = path + "." + randomUUID();
       try {
-        await writeFile(
-          temp,
-          JSON.stringify({
-            format: 1,
-            entries: [...next],
-            values: [...values],
-            dirty: [...pending],
-          }),
-          { mode: 0o600, flag: "wx" },
-        );
+        const cached = phase === "finish" ? snapshotValues(values) : "";
+        const payload = `{"format":1,"entries":${JSON.stringify([...next])},"dirty":${JSON.stringify([...pending])},"values":[${cached}]}`;
+        await writeFile(temp, payload, { mode: 0o600, flag: "wx" });
         await rename(temp, path);
       } finally {
         await rm(temp, { force: true });
@@ -369,12 +366,12 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
         ids: [...records],
       });
     }
-    await commit(entries, staged);
+    await commit(entries, staged, "begin");
   }
   async function finish(next: Map<string, Entry<M>>, ids: readonly string[]) {
     const pending = new Map(dirty);
     for (const id of ids) pending.delete(id);
-    await commit(next, pending);
+    await commit(next, pending, "finish");
   }
   async function run<T>(
     input: SourceDocument<M> | DocumentStream<T>,

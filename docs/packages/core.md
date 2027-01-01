@@ -1247,7 +1247,8 @@ By default each handle owns an in-memory manifest. To resume across restarts, se
 each index and tenant, with one writer and no out-of-band mutations. Anvia serializes mutations
 on one handle and replaces the snapshot by rename. It retains the manifest, source text and
 up to `maxArtifacts` cached outputs (default 10,000). Protect the file like the source data.
-Removed content can remain in cached outputs until eviction. Set `maxArtifacts: 0` to disable
+Completed snapshots retain up to 32 MiB of the most recent model outputs. Pending snapshots omit
+them, so recovery may require recomputation. Removed content can remain cached until eviction. Set `maxArtifacts: 0` to disable
 retention of model outputs between successful calls. The manifest remains proportional to the
 corpus. Snapshots are rewritten as a whole and are intended for single-writer workloads.
 

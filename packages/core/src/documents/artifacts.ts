@@ -108,3 +108,17 @@ export function artifacts(
     }),
   };
 }
+
+/** Cache entries are expendable. Limit their serialized contribution independently of the manifest. */
+export function snapshotValues(values: ReadonlyMap<string, unknown>, budget = 32 * 1024 * 1024) {
+  const serialized: string[] = [];
+  for (const pair of [...values].reverse()) {
+    const item = JSON.stringify(pair);
+    budget -= Buffer.byteLength(item) + Number(serialized.length > 0);
+
+    if (budget < 0) break;
+
+    serialized.push(item);
+  }
+  return serialized.reverse().join(",");
+}

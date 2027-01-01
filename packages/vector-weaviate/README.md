@@ -11,7 +11,45 @@ pnpm add @anvia/weaviate @anvia/core @anvia/openai
 
 `@anvia/openai` supplies the embedding model in this example; other embedding adapters work too.
 
+## Existing collections
+
+Writes require `field` tokenization on `__anvia_document_id` so replacement and deletion preserve case
+and punctuation. Reindex older collections with word tokenization into a new collection. Use
+nonempty IDs without surrounding whitespace.
+
 ## Quickstart
+
+`searchIndex()` is the shortest way in. The first `ingest()` sets up the database, and the vector
+size comes from the embedding model.
+
+```ts
+import { OpenAIClient } from "@anvia/openai";
+import { WeaviateVectorClient } from "@anvia/weaviate";
+
+const openai = new OpenAIClient({ apiKey: process.env.OPENAI_API_KEY! });
+const client = new WeaviateVectorClient({ httpHost: "localhost", grpcHost: "localhost" });
+const search = client.searchIndex({
+  name: "SupportDocs",
+  embeddingModel: openai.embeddingModel({ modelId: "text-embedding-3-small" }),
+});
+
+await search.ingest({
+  id: "password-reset",
+  text: "Reset links expire after 30 minutes.",
+  metadata: { team: "auth" },
+});
+const results = await search.retrieve("How long does a reset link last?", { topK: 3 });
+// For an Agent: search.asTool({ name: "search_support" }) or search.asContext()
+await client.close();
+```
+
+Names may contain only letters, numbers, and underscores. Weaviate capitalizes the first letter.
+
+This adapter searches by meaning only. For keyword and meaning search together, use `@anvia/qdrant`,
+`@anvia/neo4j`, or `@anvia/memgraph`. Call `search.ensure()` to set up the database at deploy time
+instead of on the first `ingest()`.
+
+## Using the vector store directly
 
 Run Weaviate locally with HTTP port 8080 and gRPC port 50051; set `OPENAI_API_KEY`.
 

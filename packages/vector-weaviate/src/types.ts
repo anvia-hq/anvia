@@ -1,4 +1,5 @@
-import type { VectorMetric } from "@anvia/core/vector-store";
+import type { VectorMetadata } from "@anvia/core/embeddings";
+import type { VectorMetric, DenseSearchIndexOptions } from "@anvia/core/vector-store";
 export const documentIdPropertyKey = "__anvia_document_id";
 export const documentPropertyKey = "__anvia_document";
 export const reservedPropertyPrefix = "__anvia_";
@@ -48,3 +49,6 @@ export type WeaviateVectorStoreOptions = {
   dimensions: number;
   metric?: VectorMetric | undefined;
 };
+
+export type WeaviateSearchIndexOptions<Metadata extends VectorMetadata = VectorMetadata> =
+  DenseSearchIndexOptions<Metadata>;

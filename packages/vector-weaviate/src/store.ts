@@ -20,16 +20,25 @@ function assertNonEmptyString(value: string, name: string): void {
   }
 }
 
+function checkIds(ids: string[]) {
+  if (ids.some((id) => !id || id.trim() !== id))
+    throw new TypeError("Weaviate document IDs must be non-empty without surrounding whitespace.");
+}
 export class WeaviateVectorStore<
   T,
   Metadata extends VectorMetadata = VectorMetadata,
 > implements VectorStore<T, Metadata> {
+  readonly options: WeaviateVectorStoreOptions;
+
   constructor(
     private readonly owner: WeaviateVectorClient,
-    readonly options: WeaviateVectorStoreOptions,
+    options: WeaviateVectorStoreOptions,
   ) {
     assertDimensions(options.dimensions);
     assertNonEmptyString(options.collectionName, "collectionName");
+    const name = options.collectionName;
+    /** Weaviate capitalizes the first letter itself and then only answers to that name. */
+    this.options = { ...options, collectionName: name.charAt(0).toUpperCase() + name.slice(1) };
   }
   async ensure(): Promise<void> {
     const client = await this.owner.nativeClient();
@@ -45,7 +54,7 @@ export class WeaviateVectorStore<
           }),
         }),
         properties: [
-          { name: documentIdPropertyKey, dataType: "text" },
+          { name: documentIdPropertyKey, dataType: "text", tokenization: "field" },
           { name: "__anvia_document", dataType: "text" },
         ],
       });
@@ -62,8 +71,15 @@ export class WeaviateVectorStore<
     if (collections.export === undefined) return;
 
     const config = (await collections.export(this.options.collectionName)) as {
+      properties?: Array<{ name: string; tokenization?: string }>;
       vectorizers?: Record<string, { indexConfig?: { distance?: unknown } }>;
     };
+
+    if (config.properties?.find((p) => p.name === documentIdPropertyKey)?.tokenization !== "field")
+      throw new Error(
+        "Weaviate requires field tokenization for __anvia_document_id. Reindex into a new collection before writing.",
+      );
+
     const actualMetric = Object.values(config.vectorizers ?? {})[0]?.indexConfig?.distance;
 
     if (typeof actualMetric === "string" && actualMetric !== distanceName(this.options.metric)) {
@@ -74,6 +90,7 @@ export class WeaviateVectorStore<
   }
   async upsert(options: VectorStoreUpsertOptions<T, Metadata>): Promise<void> {
     validateDocuments(options.documents, this.options.dimensions);
+    checkIds(options.documents.map((doc) => doc.id));
 
     if (options.documents.length === 0) return;
 
@@ -85,6 +102,7 @@ export class WeaviateVectorStore<
         "Weaviate document replacement requires collection.data.deleteMany(...) and insertMany(...).",
       );
 
+    await this.validate();
     const deletion = await collection.data.deleteMany(
       {
         target: { property: documentIdPropertyKey },
@@ -107,12 +125,15 @@ export class WeaviateVectorStore<
 
     if (ids.length === 0) return;
 
+    checkIds(ids);
+
     const client = await this.owner.nativeClient();
     const collection = client.collections.get(this.options.collectionName);
 
     if (collection.data === undefined)
       throw new TypeError("Weaviate document deletion requires collection.data.deleteMany(...).");
 
+    await this.validate();
     const deletion = await collection.data.deleteMany(
       {
         target: { property: documentIdPropertyKey },
@@ -137,7 +158,6 @@ export class WeaviateVectorStore<
           limit: candidateLimit,
           filters: filterToWeaviateWhere(request.filter),
           returnMetadata: ["distance"],
-          returnProperties: ["*"],
         },
         { abortSignal: request.abortSignal },
       );

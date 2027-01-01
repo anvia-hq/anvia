@@ -1,8 +1,11 @@
+import type { TextDocument } from "@anvia/core/documents";
+import { createDenseSearchIndex, type VectorIndex } from "@anvia/core/vector-store";
 import type { VectorMetadata } from "@anvia/core/embeddings";
 import { WeaviateVectorStore } from "./store.js";
 import type {
   WeaviateClientLike,
   WeaviateVectorClientOptions,
+  WeaviateSearchIndexOptions,
   WeaviateVectorStoreOptions,
 } from "./types.js";
 export class WeaviateVectorClient {
@@ -17,6 +20,17 @@ export class WeaviateVectorClient {
   ): WeaviateVectorStore<T, Metadata> {
     this.assertOpen();
     return new WeaviateVectorStore<T, Metadata>(this, options);
+  }
+  /**
+   * Opens a search index that finds documents by meaning. The first `ingest()` sets up the store.
+   */
+  searchIndex<Metadata extends VectorMetadata = VectorMetadata>(
+    options: WeaviateSearchIndexOptions<Metadata>,
+  ): VectorIndex<Metadata> {
+    this.assertOpen();
+    return createDenseSearchIndex<Metadata>(options, ({ name, ...settings }) =>
+      this.vectorStore<TextDocument<Metadata>, Metadata>({ ...settings, collectionName: name }),
+    );
   }
   nativeClient(): Promise<WeaviateClientLike> {
     this.assertOpen();

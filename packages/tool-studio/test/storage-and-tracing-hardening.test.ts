@@ -219,6 +219,7 @@ describe("Studio storage and tracing hardening", () => {
       const legacy = new DatabaseSync(dbPath);
       try {
         legacy.exec(`
+          PRAGMA synchronous = OFF;
           CREATE TABLE anvia_studio_sessions (
             id TEXT PRIMARY KEY,
             agent_id TEXT NOT NULL,

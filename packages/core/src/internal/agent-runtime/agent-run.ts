@@ -1357,6 +1357,10 @@ export class AgentRun<Output = string, M extends CompletionModel = CompletionMod
 
     if (this.memoryScope !== undefined) continuationState.memoryScope = this.memoryScope;
 
+    const originRunId = this.originRunId(args.runId);
+
+    if (originRunId !== args.runId) continuationState.originRunId = originRunId;
+
     if (this.loopContextCheckpoint !== undefined) {
       continuationState.loopContextCheckpoint = this.loopContextCheckpoint;
     }
@@ -1404,6 +1408,10 @@ export class AgentRun<Output = string, M extends CompletionModel = CompletionMod
     return executor.execute(toolCalls, onResult, onStreamEvent, observation);
   }
 
+  private originRunId(runId: string): string {
+    return this.continuationState?.originRunId ?? this.resumedFrom?.runId ?? runId;
+  }
+
   private createToolExecutor(runId: string, newMessages: MessageType[]): ToolCallExecutor {
     return new ToolCallExecutor(
       this.agent,
@@ -1413,6 +1421,8 @@ export class AgentRun<Output = string, M extends CompletionModel = CompletionMod
         runId,
         sessionId: this.memoryScope?.sessionId,
         metadata: this.memoryScope?.metadata,
+        session: this.memoryScope,
+        originRunId: this.originRunId(runId),
       },
       this.concurrency,
       this.requestMiddlewares,

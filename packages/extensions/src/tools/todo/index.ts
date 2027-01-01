@@ -1,5 +1,12 @@
-import { createTool, createToolkit, type Toolkit, type ToolkitOptions } from "@anvia/core/tool";
+import {
+  createTool,
+  createToolkit,
+  type ToolCallContext,
+  type Toolkit,
+  type ToolkitOptions,
+} from "@anvia/core/tool";
 import { z } from "zod";
+import { createSessionState } from "../../internal/session-state";
 
 export type TodoStatus = "pending" | "in_progress" | "completed" | "cancelled";
 
@@ -33,7 +40,13 @@ export class InMemoryTodoStore implements TodoStore {
 export type TodoToolName = "todo_read" | "todo_write";
 
 export type TodoOptions = ToolkitOptions<TodoToolName> & {
-  store?: TodoStore | undefined;
+  /**
+   * Custom backing store. By default tasks are kept in memory, separately for each session, or for
+   * each run without a session. A store object is shared by every user of the agent. To separate
+   * users, pass a function: it is called on every tool call and returns the store for
+   * `context.session`.
+   */
+  store?: TodoStore | ((context: ToolCallContext) => TodoStore) | undefined;
   /** Maximum number of todo items allowed. Default 50. */
   maxItems?: number | undefined;
 };
@@ -48,7 +61,8 @@ const DEFAULT_INSTRUCTIONS =
   "Use todo_write and todo_read to track multi-step work. Keep at most one task in_progress at a time and update statuses as steps finish.";
 
 export function todo(options: TodoOptions = {}): Toolkit {
-  const store = options.store ?? new InMemoryTodoStore();
+  const store = options.store ?? createSessionState(() => new InMemoryTodoStore());
+  const storeFor = typeof store === "function" ? store : () => store;
   const maxItems = options.maxItems ?? 50;
 
   if (!Number.isSafeInteger(maxItems) || maxItems <= 0) {
@@ -59,8 +73,8 @@ export function todo(options: TodoOptions = {}): Toolkit {
     name: "todo_read",
     description: "Read the current task list.",
     inputSchema: z.object({}),
-    handler: async () => {
-      const items = await store.get();
+    handler: async (_args, context) => {
+      const items = await storeFor(context).get();
       return {
         count: items.length,
         items: items.map((item) => ({ ...item })),
@@ -74,7 +88,7 @@ export function todo(options: TodoOptions = {}): Toolkit {
     inputSchema: z.object({
       items: z.array(todoItemSchema).max(maxItems).describe("The full updated ordered task list."),
     }),
-    handler: async (args) => {
+    handler: async (args, context) => {
       const seen = new Set<string>();
       for (const item of args.items) {
         if (seen.has(item.id)) {
@@ -84,7 +98,7 @@ export function todo(options: TodoOptions = {}): Toolkit {
         seen.add(item.id);
       }
 
-      await store.set(args.items);
+      await storeFor(context).set(args.items);
       return {
         count: args.items.length,
         items: args.items.map((item) => ({ ...item })),

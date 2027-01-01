@@ -807,6 +807,24 @@ new Agent({
 Without `session`, the same Agent is stateless. Pass `{ messages }` when the caller already owns a
 complete transcript; transcripts cannot be combined with persisted sessions.
 
+Tool handlers receive the run's session as `context.session`. One Agent can serve many users, so a
+tool that keeps state should separate it by session. Without a session, use `context.originRunId`,
+which stays the same when a run resumes after an approval or question. `createMemoryScopeKey` from
+`@anvia/core/memory` combines the session and user IDs:
+
+```ts
+createTool({
+  name: "save_draft",
+  description: "Save the current draft",
+  inputSchema: z.object({ text: z.string() }),
+  handler: async ({ text }, { session, originRunId }) => {
+    const key = session === undefined ? originRunId : createMemoryScopeKey({ scope: session });
+    await drafts.set(key, text);
+    return "Saved";
+  },
+});
+```
+
 Stores that need safe retries or version checks can opt in to two additions. Both are optional, so
 a store that returns `void` from `append()` keeps working:
 

@@ -1,5 +1,12 @@
-import { createTool, createToolkit, type Toolkit, type ToolkitOptions } from "@anvia/core/tool";
+import {
+  createTool,
+  createToolkit,
+  type ToolCallContext,
+  type Toolkit,
+  type ToolkitOptions,
+} from "@anvia/core/tool";
 import { z } from "zod";
+import { createSessionState } from "../../internal/session-state";
 
 export type ScratchpadEntry = {
   key: string;
@@ -103,9 +110,14 @@ export class InMemoryScratchpadStore implements ScratchpadStore {
 export type ScratchpadToolName = "note_get" | "note_set" | "note_delete" | "note_list";
 
 export type ScratchpadOptions = ToolkitOptions<ScratchpadToolName> & {
-  /** Custom backing store. Defaults to an `InMemoryScratchpadStore`. */
-  store?: ScratchpadStore | undefined;
-  /** Maximum entries when using the default in-memory store. Default 100. */
+  /**
+   * Custom backing store. By default notes are kept in memory, separately for each session, or for
+   * each run without a session. A store object is shared by every user of the agent. To separate
+   * users, pass a function: it is called on every tool call and returns the store for
+   * `context.session`.
+   */
+  store?: ScratchpadStore | ((context: ToolCallContext) => ScratchpadStore) | undefined;
+  /** Maximum entries per session when using the default in-memory store. Default 100. */
   maxEntries?: number | undefined;
   /** Maximum characters per note value when using the default store. Default 16_000. */
   maxValueChars?: number | undefined;
@@ -115,12 +127,17 @@ const DEFAULT_INSTRUCTIONS =
   "Use scratchpad tools (note_set, note_get, note_list, note_delete) to store and retrieve structured working notes across steps.";
 
 export function scratchpad(options: ScratchpadOptions = {}): Toolkit {
-  const store =
-    options.store ??
+  const createStore = () =>
     new InMemoryScratchpadStore({
       maxEntries: options.maxEntries,
       maxValueChars: options.maxValueChars,
     });
+
+  /** Report invalid limits at setup instead of on the first note. */
+  if (options.store === undefined) createStore();
+
+  const store = options.store ?? createSessionState(createStore);
+  const storeFor = typeof store === "function" ? store : () => store;
 
   const getTool = createTool({
     name: "note_get",
@@ -128,9 +145,9 @@ export function scratchpad(options: ScratchpadOptions = {}): Toolkit {
     inputSchema: z.object({
       key: z.string().min(1).describe("Note key to look up."),
     }),
-    async handler(args) {
+    async handler(args, context) {
       const key = assertNonEmptyKey(args.key);
-      const entry = await store.get(key);
+      const entry = await storeFor(context).get(key);
 
       if (entry === undefined) {
         return { found: false, key };
@@ -152,9 +169,9 @@ export function scratchpad(options: ScratchpadOptions = {}): Toolkit {
       key: z.string().min(1).max(128).describe("Short unique key for the note."),
       value: z.string().describe("Note content."),
     }),
-    async handler(args) {
+    async handler(args, context) {
       const key = assertNonEmptyKey(args.key);
-      const entry = await store.set(key, args.value);
+      const entry = await storeFor(context).set(key, args.value);
       return {
         saved: true,
         key: entry.key,
@@ -170,9 +187,9 @@ export function scratchpad(options: ScratchpadOptions = {}): Toolkit {
     inputSchema: z.object({
       key: z.string().min(1).describe("Note key to remove."),
     }),
-    async handler(args) {
+    async handler(args, context) {
       const key = assertNonEmptyKey(args.key);
-      const deleted = await store.delete(key);
+      const deleted = await storeFor(context).delete(key);
       return { deleted, key };
     },
   });
@@ -183,8 +200,8 @@ export function scratchpad(options: ScratchpadOptions = {}): Toolkit {
     inputSchema: z.object({
       prefix: z.string().optional().describe("Optional key prefix filter."),
     }),
-    async handler(args) {
-      const entries = await store.list(args.prefix);
+    async handler(args, context) {
+      const entries = await storeFor(context).list(args.prefix);
       return {
         count: entries.length,
         keys: entries.map((entry) => ({

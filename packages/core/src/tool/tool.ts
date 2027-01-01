@@ -1,5 +1,6 @@
 import { isJsonValue } from "../completion/json";
 import { parseMessage } from "../completion/message-schema";
+import type { MemoryScope } from "../memory/types";
 import type {
   JsonObject,
   JsonValue,
@@ -66,6 +67,16 @@ export type ToolCallDataEvent = {
 export type ToolCallContext = {
   /** Stable external-operation identity supplied by a durable execution runtime. */
   operationId?: string | undefined;
+  /**
+   * The session passed to the run. Tools that keep state should separate it by session, because one
+   * agent can serve many users.
+   */
+  session?: MemoryScope | undefined;
+  /**
+   * ID of the run that started this work. A run resumed after an approval or question has a new ID
+   * but keeps this one, so it identifies the work when there is no session.
+   */
+  originRunId?: string | undefined;
   /** Emits a child-agent event into the parent run's stream. */
   emitStreamEvent?(event: ToolCallStreamEvent): void | Promise<void>;
   /**

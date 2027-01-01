@@ -136,6 +136,14 @@ describe("AzureOpenAIClient", () => {
     );
   });
 
+  it("reports the usual vector size of a deployment named after its model", () => {
+    const client = new AzureOpenAIClient({ client: {} as never });
+    expect(client.embeddingModel({ modelId: "text-embedding-3-large" }).defaultDimensions).toBe(
+      3072,
+    );
+    expect(client.embeddingModel({ modelId: "embed" }).defaultDimensions).toBeUndefined();
+  });
+
   it("maps model lists and identifies Azure listing errors", async () => {
     const fetch = captureFetch({ data: [{ id: "deployment", object: "model" }] });
     const client = new AzureOpenAIClient({ endpoint, apiKey: "test-key", fetch });

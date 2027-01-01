@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import {
   parseGraphProperties,
   type GraphContext,
@@ -32,7 +33,7 @@ import {
   createVectorIndex,
   firstString,
   indexMatches,
-  recordContains,
+  isTextIndex,
   resolveResources,
   seedRegistration,
   validateExistingSeed,
@@ -112,7 +113,7 @@ export abstract class MemgraphKnowledgeGraphBase<
     if (expectedTextNames.length > 0) {
       const indexes = await this.query("SHOW INDEX INFO", {}, options.abortSignal);
       for (const name of expectedTextNames) {
-        if (!indexes.records.some((record) => recordContains(record, name))) {
+        if (!indexes.records.some((record) => isTextIndex(record, name))) {
           throw new Error(`Memgraph text index ${name} does not exist.`);
         }
       }
@@ -173,7 +174,7 @@ export abstract class MemgraphKnowledgeGraphBase<
     abortSignal: AbortSignal | undefined,
     run: (transaction: GraphTransaction) => Promise<T>,
   ): Promise<T> {
-    return this.runTransaction("write", abortSignal, run);
+    return retryConflicts(() => this.runTransaction("write", abortSignal, run), abortSignal);
   }
 
   private async runTransaction<T>(
@@ -263,6 +264,29 @@ export class MemgraphKnowledgeGraph<
   }
 }
 
+const CONFLICT_ATTEMPTS = 10;
+
+/** Retries work Memgraph rejected because another worker was changing the same graph. */
+async function retryConflicts<T>(run: () => Promise<T>, abortSignal?: AbortSignal): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!isConflict(error) || attempt === CONFLICT_ATTEMPTS) throw error;
+
+      await delay(Math.random() * 50 * attempt, undefined, { signal: abortSignal });
+    }
+  }
+}
+
+/** Two workers adding the same entity at once is reported as a unique constraint violation. */
+function isConflict(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /conflicting transactions|unique constraint violation/i.test(error.message)
+  );
+}
+
 export class ManagedMemgraphKnowledgeGraph<
   Schema extends GraphSchemaLike,
 > extends MemgraphKnowledgeGraphBase<Schema, "chunks"> {
@@ -270,10 +294,12 @@ export class ManagedMemgraphKnowledgeGraph<
   readonly seeds: Readonly<Record<string, MemgraphSeedRegistration>>;
   readonly resources: ManagedMemgraphResources;
   readonly name: string;
+  private readonly nodeTypeConstraints: boolean;
 
   constructor(owner: MemgraphClient, options: ManagedMemgraphKnowledgeGraphOptions<Schema>) {
     super(owner, options.schema);
     this.name = assertName(options.name, "Managed Memgraph graph name");
+    this.nodeTypeConstraints = options.nodeTypeConstraints ?? true;
     this.resources = validateResources(resolveResources(options));
     const chunks = seedRegistration(
       this.resources.labels.chunk,
@@ -298,13 +324,13 @@ export class ManagedMemgraphKnowledgeGraph<
     const constraints = await this.query("SHOW CONSTRAINT INFO", {}, options.abortSignal);
     for (const expected of this.expectedConstraints()) {
       if (!constraints.records.some((record) => constraintMatches(record, expected))) {
-        await this.query(createConstraint(expected), {}, options.abortSignal, "write");
+        await this.create(createConstraint(expected), options.abortSignal);
       }
     }
     const indexes = await this.query("SHOW INDEX INFO", {}, options.abortSignal);
     for (const expected of this.expectedLookupIndexes()) {
       if (!indexes.records.some((record) => indexMatches(record, expected))) {
-        await this.query(createLookupIndex(expected), {}, options.abortSignal, "write");
+        await this.create(createLookupIndex(expected), options.abortSignal);
       }
     }
     const vectors = await this.query(
@@ -318,18 +344,20 @@ export class ManagedMemgraphKnowledgeGraph<
       );
 
       if (existing === undefined) {
-        await this.query(createVectorIndex(seed), {}, options.abortSignal, "write");
+        await this.create(createVectorIndex(seed), options.abortSignal);
       } else {
         validateVectorRecord(existing, seed);
       }
     }
     const refreshedIndexes = await this.query("SHOW INDEX INFO", {}, options.abortSignal);
     for (const seed of Object.values(this.seeds)) {
+      const name = seed.textIndex?.name;
+
       if (
-        seed.textIndex !== undefined &&
-        !refreshedIndexes.records.some((record) => recordContains(record, seed.textIndex?.name))
+        name !== undefined &&
+        !refreshedIndexes.records.some((record) => isTextIndex(record, name))
       ) {
-        await this.query(createTextIndex(seed), {}, options.abortSignal, "write");
+        await this.create(createTextIndex(seed), options.abortSignal);
       }
     }
     await this.validate(options);
@@ -435,12 +463,22 @@ export class ManagedMemgraphKnowledgeGraph<
     });
   }
 
+  /** Creates an index or constraint. Another worker may create it first, which is fine. */
+  private async create(statement: string, abortSignal?: AbortSignal): Promise<void> {
+    try {
+      await retryConflicts(() => this.query(statement, {}, abortSignal, "write"), abortSignal);
+    } catch (error) {
+      if (!(error instanceof Error) || !/already exists/i.test(error.message)) throw error;
+    }
+  }
+
   private expectedConstraints(): readonly ExpectedConstraint[] {
+    const nodeTypes = this.nodeTypeConstraints ? Object.entries(this.schema.nodes) : [];
     return [
       { label: this.resources.labels.document, properties: ["__anvia_id"] },
       { label: this.resources.labels.chunk, properties: ["__anvia_id"] },
       { label: this.resources.labels.entity, properties: ["__anvia_key"] },
-      ...Object.entries(this.schema.nodes).map(([label, definition]) => ({
+      ...nodeTypes.map(([label, definition]) => ({
         label,
         properties: definition.identity,
       })),
@@ -650,6 +688,10 @@ function uniqueIds(values: readonly string[], label: string): string[] {
   return [...ids];
 }
 
+/**
+ * Removes documents and the facts only they support. Nodes lose their indexed label before they are
+ * deleted, because Memgraph 3.15 otherwise keeps returning deleted nodes from vector search.
+ */
 async function removeDocuments(
   transaction: GraphTransaction,
   graphName: string,
@@ -683,6 +725,8 @@ WITH r WHERE size(r.${quoteIdentifier("__anvia_source_document_ids")}) = 0 DELET
     `MATCH (d:${quoteIdentifier(labels.document)})
 WHERE d.${quoteIdentifier("__anvia_id")} IN $documentIds
 OPTIONAL MATCH (d)-[:${quoteIdentifier("ANVIA_HAS_CHUNK")}]->(c:${quoteIdentifier(labels.chunk)})
+REMOVE c:${quoteIdentifier(labels.chunk)}
+WITH c, d
 DETACH DELETE c, d`,
     { documentIds },
   );
@@ -693,6 +737,8 @@ WHERE e.${quoteIdentifier("__anvia_graph")} = $graph AND
 SET e.${quoteIdentifier("__anvia_source_document_ids")} = [id IN e.${quoteIdentifier("__anvia_source_document_ids")} WHERE NOT id IN $documentIds],
     e.${quoteIdentifier("__anvia_source_chunk_ids")} = [id IN coalesce(e.${quoteIdentifier("__anvia_source_chunk_ids")}, []) WHERE NOT id IN $chunkIds]
 WITH e WHERE $deleteOrphans AND size(e.${quoteIdentifier("__anvia_source_document_ids")}) = 0
+REMOVE e:${quoteIdentifier(labels.entity)}
+WITH e
 DETACH DELETE e`,
     { graph: graphName, documentIds, chunkIds, deleteOrphans: orphanEntities === "delete" },
   );

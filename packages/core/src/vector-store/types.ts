@@ -77,6 +77,8 @@ export type VectorSearchRequest = {
 
 export type HybridVectorSearchRequest = VectorSearchRequest & {
   sparseVector: SparseVector;
+  /** `true` when the sparse model relies on store-side IDF. Stores that do not apply it must throw. */
+  requiresIdf?: boolean | undefined;
   fusion?: VectorFusion | undefined;
 };
 

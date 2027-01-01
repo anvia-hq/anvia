@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { OpenAIClient } from "../src/index";
 
 describe("OpenAI embedding models", () => {
+  it("reports the usual vector size without sending it", async () => {
+    const client = mockOpenAIClient();
+    const model = new OpenAIClient({ client: client as never }).embeddingModel({
+      modelId: "text-embedding-3-small",
+    });
+    expect(model).toMatchObject({ dimensions: undefined, defaultDimensions: 1536 });
+    await model.embedTexts(["a", "b"]);
+    expect(client.embeddings.createCalls[0]).not.toHaveProperty("dimensions");
+  });
+
   it("maps OpenAI embedding requests", async () => {
     const client = mockOpenAIClient();
     const model = new OpenAIClient({ client: client as never }).embeddingModel({

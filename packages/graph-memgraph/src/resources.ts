@@ -291,7 +291,9 @@ export function validateVectorRecord(record: DriverRecord, seed: MemgraphSeedReg
     metric !== similarityName(index.similarity) ||
     (typeof label === "string" && !seed.labels.some((value) => label.includes(value)))
   ) {
-    throw new Error(`Memgraph vector index ${index.name} does not match its registration.`);
+    throw new Error(
+      `Memgraph vector index ${index.name} does not match its registration: it stores ${dimensions}-dimension ${String(metric)} vectors, not ${index.dimensions}-dimension ${similarityName(index.similarity)}.`,
+    );
   }
 }
 
@@ -312,12 +314,10 @@ export function indexMatches(record: DriverRecord, expected: ExpectedConstraint)
   );
 }
 
-export function recordContains(record: DriverRecord, expected: string | undefined): boolean {
-  return (
-    expected !== undefined &&
-    recordValues(record).some(
-      (value) => value === expected || (typeof value === "string" && value.includes(expected)),
-    )
+/** Memgraph lists a text index as `label_text (name: docs_text)`. */
+export function isTextIndex(record: DriverRecord, name: string): boolean {
+  return recordValues(record).some(
+    (value) => value === name || (typeof value === "string" && value.endsWith(`(name: ${name})`)),
   );
 }
 

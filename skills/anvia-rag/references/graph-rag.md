@@ -8,10 +8,34 @@ vector store while extracting facts for the graph.
 Core primitives live in `@anvia/graph`; provisioning, persistence, and queries
 belong to adapters (`@anvia/neo4j`, `@anvia/memgraph`).
 
+## Start with searchIndex
+
+One call on a `Neo4jClient` or `MemgraphClient` gives meaning, keyword, and
+connection search. Setup happens on the
+first `ingest()`:
+
+```ts
+import { Agent } from "@anvia/core/agent";
+
+const search = client.searchIndex({ name: "docs", embeddingModel, extractionModel, schema });
+await search.ingest([{ id: "incident-42", text }]);
+const agent = new Agent({
+  id: "support",
+  model,
+  tools: [search.asTool({ name: "search", description: "Find incidents affecting a product." })],
+});
+```
+
+- `keywords: false` finds documents by meaning only; connections still apply.
+- `extractionModel` is only needed to ingest.
+- Use the lower-level pieces below for custom resource names, or
+  read-only registration of an existing graph.
+
 ## Schema first
 
 ```ts
 import { defineGraphSchema } from "@anvia/graph";
+import { z } from "zod";
 
 const schema = defineGraphSchema({
   nodes: {
@@ -42,7 +66,22 @@ are how facts merge — wrong identity modeling duplicates entities forever.
 Plain `z.object()` schemas are automatically tightened to strict objects;
 `relationships` and relationship `properties` can be omitted when empty.
 
-## Ingestion
+## Incremental ingestion
+
+Use the handle workflow in `pipeline.md` for updates, structured chunks,
+scoped sync, and snapshots. Re-ingest the entire edited source with its original
+ID. The handle reuses raw extraction results, reconciles facts with the current
+chunk IDs and reuses entity embeddings when their rendered inputs match.
+Use `extractionText` for extraction context and `entityText` to control entity
+embeddings. Inspect `result.evidence` for source chunks.
+
+Graph search indexes use native graph text indexes for keyword search.
+A separate vector mirror is optional. Bind a dense mirror through
+`createKnowledgeGraph({ graph, embeddingModel, extractionModel, vectorStore })`.
+Mirrored deletion requires `vectorStore.delete()`. For a separate hybrid index,
+ingest through its own handle.
+
+## Low-level ingestion
 
 ```ts
 import { ingestGraphText } from "@anvia/graph";
@@ -54,7 +93,7 @@ const ingestion = await ingestGraphText({
   embeddingModel,
   chunking: { maxSize: 1_000, overlap: 100 },
   factConflicts: {
-    entity: { properties: { summary: "prefer-longest", aliases: "union", confidence: "max" } },
+    entity: { properties: { name: "prefer-longest" } },
   },
 });
 ```
@@ -72,8 +111,10 @@ const ingestion = await ingestGraphText({
   (collisions with already-stored facts). Set `onInvalidFact: "warn"` to skip
   malformed LLM facts with structured warnings instead of aborting a batch.
 - Graph and vector writes are separate transactions. On partial failure
-  (`GraphIngestionStageError`) reconcile from the returned `receipt` — persist
-  ingestion status and retry the incomplete stage yourself.
+  (`GraphIngestionStageError`), inspect the error's `receipt`. Immediately retry
+  the same input on the same handle to resume the vector write. After a restart,
+  re-ingest to reconcile both stores. Direct low-level calls require application
+  recovery.
 - Reuse `ingestion.vectorDocuments` for the vector upsert instead of
   re-embedding. Existing graph registrations are read-only ingestion targets.
 
@@ -95,7 +136,7 @@ const graphContext = createGraphContext({ graph, model: embeddingModel });
 ```
 
 - `search`, `traversal`, and `evidence` all default to safe bounded limits
-  (vector search `topK: 8`, all schema relationships, `maxDepth: 2`,
+  (default `topK: 8`, all schema relationships, `maxDepth: 2`,
   `maxNodes: 40`, `maxRelationships: 80`, chunk evidence `maxChunks: 12` on
   managed graphs). Override any bound explicitly as needed.
 - `search` supports `{ type: "vector", seeds?, topK?, minScore? }` and

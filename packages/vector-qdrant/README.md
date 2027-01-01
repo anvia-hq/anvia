@@ -58,8 +58,19 @@ try {
 - Document replacement, vector search, and metadata filtering.
 - Bring your own embedding model; `store.search()` accepts vectors directly.
 
-Use `mode: "hybrid"` for dense and sparse retrieval. Tenant handles let multiple users
-share a collection while scoping Anvia operations to one namespace.
+Tenant handles let multiple users share a collection while scoping Anvia operations to one namespace.
+
+## Hybrid search
+
+`searchIndex()` combines vector and keyword search and creates the collection on the first ingest:
+
+```ts
+const search = client.searchIndex({ name: "support_docs_hybrid", embeddingModel: model });
+await search.ingest([{ id: "password-reset", text: "Reset links expire after 30 minutes." }]);
+console.log(await search.retrieve("How long does a reset link last?"));
+```
+
+Pass `keywords: false` for vector search only.
 
 Pass `client` to use a preconfigured native SDK client. Injected clients remain caller-owned.
 

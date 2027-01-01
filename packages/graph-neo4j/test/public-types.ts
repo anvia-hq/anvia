@@ -130,3 +130,25 @@ void [
   shorthandManaged,
   existingToolEvidence,
 ];
+
+const searchIndex = client.searchIndex({
+  name: "docs",
+  schema: managed.schema,
+  embeddingModel: model,
+});
+searchIndex.ingest([{ id: "one", text: "One" }]);
+searchIndex.ensure();
+searchIndex.delete("one");
+client.tenant("user-1").searchIndex({
+  name: "docs",
+  schema: managed.schema,
+  embeddingModel: model,
+  keywords: false,
+});
+client.searchIndex({
+  name: "docs",
+  schema: managed.schema,
+  embeddingModel: model,
+  // @ts-expect-error The search index creates its own graph.
+  graph: managed,
+});

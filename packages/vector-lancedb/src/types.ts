@@ -1,4 +1,5 @@
-import type { VectorMetric } from "@anvia/core/vector-store";
+import type { VectorMetadata } from "@anvia/core/embeddings";
+import type { VectorMetric, DenseSearchIndexOptions } from "@anvia/core/vector-store";
 
 export const documentIdColumn = "__anvia_document_id";
 export const documentColumn = "__anvia_document";
@@ -44,3 +45,6 @@ export type LanceDBVectorStoreOptions = {
   dimensions: number;
   metric?: VectorMetric | undefined;
 };
+
+export type LanceDBSearchIndexOptions<Metadata extends VectorMetadata = VectorMetadata> =
+  DenseSearchIndexOptions<Metadata>;

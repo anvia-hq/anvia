@@ -36,3 +36,19 @@ ingestGraphText({
   extractionModel: {} as never,
   embeddingModel: model,
 });
+
+const searchIndex = client.searchIndex({
+  name: "docs",
+  schema: managed.schema,
+  embeddingModel: model,
+});
+searchIndex.ingest([{ id: "one", text: "One" }]);
+searchIndex.ensure();
+searchIndex.delete("one");
+client.searchIndex({
+  name: "docs",
+  schema: managed.schema,
+  embeddingModel: model,
+  // @ts-expect-error The search index creates its own graph.
+  graph: managed,
+});

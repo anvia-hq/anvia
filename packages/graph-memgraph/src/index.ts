@@ -19,4 +19,5 @@ export {
   MemgraphKnowledgeGraphBase,
 } from "./graph.js";
 export { retrieveGraphContext } from "./retrieve.js";
+export type { MemgraphSearchIndex, MemgraphSearchIndexOptions } from "./search-index.js";
 export type * from "./types.js";

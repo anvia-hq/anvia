@@ -49,7 +49,10 @@ type RelationshipCandidate = Readonly<{
 export async function extractGraphFacts<
   Schema extends GraphSchemaLike,
   Model extends import("@anvia/core").CompletionModel,
->(options: ExtractGraphFactsOptions<Schema, Model>): Promise<ExtractGraphFactsResult<Schema>> {
+>(
+  options: ExtractGraphFactsOptions<Schema, Model>,
+  cache?: import("@anvia/core/documents").ArtifactCache,
+): Promise<ExtractGraphFactsResult<Schema>> {
   assertConcurrency(options.concurrency);
   throwIfAborted(options.abortSignal);
   const ids = new Set<string>();
@@ -64,6 +67,7 @@ export async function extractGraphFacts<
   }
 
   const outputSchema = extractionSchema(options.schema);
+  const schemaKey = cache ? z.toJSONSchema(outputSchema, { unrepresentable: "any" }) : undefined;
   const instructions = graphInstructions(options.schema, options.instructions);
   const onInvalidFact = options.onInvalidFact ?? "throw";
 
@@ -78,17 +82,35 @@ export async function extractGraphFacts<
     options.concurrency ?? 1,
     async (chunk): Promise<ChunkExtraction> => {
       throwIfAborted(options.abortSignal);
-      const result = await extract({
-        model: options.model,
-        text: chunk.text,
-        outputSchema,
-        instructions,
-        retries: options.retries,
-        abortSignal: options.abortSignal,
-      });
+      let usage = Usage.empty();
+      const compute = async () => {
+        const result = await extract({
+          model: options.model,
+          text: chunk.text,
+          outputSchema,
+          instructions,
+          retries: options.retries,
+          abortSignal: options.abortSignal,
+        });
+        usage = result.usage;
+        return result.output as RawChunkFacts;
+      };
+      const output = cache
+        ? await cache.get(
+            [
+              "facts",
+              options.model.provider,
+              options.model.modelId,
+              schemaKey,
+              instructions,
+              chunk.text,
+            ],
+            compute,
+          )
+        : await compute();
       completed += 1;
       options.onProgress?.({ stage: "extract", completed, total, chunkId: chunk.id });
-      return { chunkId: chunk.id, output: result.output as RawChunkFacts, usage: result.usage };
+      return { chunkId: chunk.id, output, usage };
     },
   );
   return {

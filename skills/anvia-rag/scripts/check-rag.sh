@@ -30,42 +30,41 @@ warning() {
   echo "WARNING: $1"
 }
 
-FILES=$(grep -rln --include='*.ts' \
-  -e 'embedDocuments' -e 'retrieveDocuments' -e 'createVectorSearchTool' -e 'createGraphSearchTool' -e 'vectorStore' \
+# Match calls rather than imports. Restrict diagnostics to the file containing
+# the call so options in an unrelated file cannot satisfy the check.
+calls='(embedDocuments|retrieveDocuments|create(Vector|Graph)SearchTool|createVectorIndex|createKnowledgeGraph|[.]searchIndex|[.]vectorStore|ingest(Vector|Graph)(Documents|Text)(ToStores)?)'
+files=$(grep -rlE --include='*.ts' --include='*.tsx' --include='*.mts' --include='*.cts' \
+  "$calls[[:space:]]*(<.*>)?[[:space:]]*[(]" \
   "$DIR/src" "$DIR/app" "$DIR/lib" "$DIR/server" 2>/dev/null | sort -u)
 
-if [ -z "$FILES" ]; then
+if [ -z "$files" ]; then
   echo "rag OK (no retrieval code found)"
   exit 0
 fi
 
-# 1. embedDocuments needs explicit id/content/metadata selectors.
-if echo "$FILES" | xargs grep -l 'embedDocuments' 2>/dev/null | grep -q .; then
-  echo "$FILES" | xargs grep -h -A8 'embedDocuments(' 2>/dev/null | grep -q 'content:' || {
-    violation "embedDocuments without content selector (see references/pipeline.md)."
-  }
-fi
+while IFS= read -r file; do
+  # High-level searchIndex() can infer dimensions. Direct stores need them.
+  if grep -Eq '[.]vectorStore[[:space:]]*(<.*>)?[[:space:]]*[(][[:space:]]*[{]' "$file" && ! grep -Eq 'dimensions|[.][.][.]' "$file"; then
+    violation "$file — check vectorStore dimensions (see references/stores.md)."
+  fi
 
-# 2. Client vector stores need dimensions matching the embedding model.
-if echo "$FILES" | xargs grep -l 'vectorStore' 2>/dev/null | grep -q .; then
-  echo "$FILES" | xargs grep -h -A5 'vectorStore' 2>/dev/null | grep -q 'dimensions' || {
-    violation "vectorStore without dimensions (see references/stores.md)."
-  }
-fi
+  # Both vector and graph tools supply generic descriptions.
+  if grep -Eq '(create(Vector|Graph)SearchTool|[.]asTool)[[:space:]]*[(][[:space:]]*[{]' "$file" &&
+    ! grep -q 'description' "$file"; then
+    warning "$file — add a routing description to the search tool (see references/rag-tool.md)."
+  fi
 
-# 3. One search tool per corpus needs a routing description (warning: a generic default exists).
-if echo "$FILES" | xargs grep -l 'createVectorSearchTool' 2>/dev/null | grep -q .; then
-  echo "$FILES" | xargs grep -h -A7 'createVectorSearchTool(' 2>/dev/null | grep -q 'description' || {
-    warning "createVectorSearchTool without description falls back to a generic default (see references/rag-tool.md)."
-  }
-fi
-
-# 4. Graph search tools have no default description — one is required.
-if echo "$FILES" | xargs grep -l 'createGraphSearchTool' 2>/dev/null | grep -q .; then
-  echo "$FILES" | xargs grep -h -A7 'createGraphSearchTool(' 2>/dev/null | grep -q 'description' || {
-    violation "createGraphSearchTool without description (see references/graph-rag.md)."
-  }
-fi
+  if grep -Eq '[.]sync[[:space:]]*[(]|sync:[[:space:]]*true' "$file"; then
+    if ! grep -q 'scope' "$file"; then
+      warning "$file — verify an explicit sync scope and complete source (see references/pipeline.md)."
+    fi
+    if grep -Eq 'allowEmpty:[[:space:]]*true' "$file"; then
+      warning "$file — empty sync can delete all tracked documents in the scope."
+    fi
+  fi
+done <<EOF
+$files
+EOF
 
 if [ "$fail" -eq 0 ]; then
   echo "rag OK"

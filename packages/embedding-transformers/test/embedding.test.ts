@@ -54,6 +54,18 @@ describe("Transformers embedding models", () => {
     });
   });
 
+  it("reports the vector size from the loaded model configuration", () => {
+    const runtime = Object.assign(runtimeReturning([[1, 0]]), {
+      model: { config: { hidden_size: 384 } },
+    });
+    const options = { modelId: "custom-model" };
+    expect(adaptTransformersEmbeddingModel({ ...options, runtime }).defaultDimensions).toBe(384);
+    expect(
+      adaptTransformersEmbeddingModel({ ...options, runtime: runtimeReturning([[1, 0]]) })
+        .defaultDimensions,
+    ).toBeUndefined();
+  });
+
   it("returns no embeddings without calling the runtime", async () => {
     const runtime = runtimeReturning([[0.1, 0.2]]);
     const model = adaptTransformersEmbeddingModel({ runtime, modelId: "custom-model" });

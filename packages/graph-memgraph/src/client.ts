@@ -1,5 +1,10 @@
 import { auth, driver as createDriver, type Driver } from "neo4j-driver";
 import { ManagedMemgraphKnowledgeGraph, MemgraphKnowledgeGraph } from "./graph.js";
+import {
+  createMemgraphSearchIndex,
+  type MemgraphSearchIndex,
+  type MemgraphSearchIndexOptions,
+} from "./search-index.js";
 import type {
   ManagedMemgraphKnowledgeGraphOptions,
   MemgraphClientOptions,
@@ -41,6 +46,16 @@ export class MemgraphClient {
   ): ManagedMemgraphKnowledgeGraph<Schema> {
     this.assertOpen();
     return new ManagedMemgraphKnowledgeGraph(this, options);
+  }
+
+  /**
+   * Opens a search index that finds documents by meaning and keywords, then follows the connections
+   * between the entities they mention. The first `ingest()` sets up the database.
+   */
+  searchIndex<Schema extends GraphSchemaLike>(
+    options: MemgraphSearchIndexOptions<Schema>,
+  ): MemgraphSearchIndex<Schema> {
+    return createMemgraphSearchIndex(this, options);
   }
 
   knowledgeGraph<Schema extends GraphSchemaLike>(

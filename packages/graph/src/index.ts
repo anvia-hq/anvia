@@ -22,7 +22,9 @@ export {
   createKnowledgeGraph,
   type CreateKnowledgeGraphOptions,
   type KnowledgeGraphContextOptions,
+  type KnowledgeGraphDeleteOptions,
   type KnowledgeGraphDocumentInput,
+  type KnowledgeGraphEnsureOptions,
   type KnowledgeGraphHandle,
   type KnowledgeGraphIngestInput,
   type KnowledgeGraphIngestOptions,
@@ -42,6 +44,7 @@ export {
   DEFAULT_GRAPH_TRAVERSAL_MAX_DEPTH,
   DEFAULT_GRAPH_TRAVERSAL_MAX_NODES,
   DEFAULT_GRAPH_TRAVERSAL_MAX_RELATIONSHIPS,
+  mergeGraphSearchInput,
   resolveGraphRetrieveOptions,
   type ResolvedGraphRetrieveOptions,
 } from "./retrieve-options.js";

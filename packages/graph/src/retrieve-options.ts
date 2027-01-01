@@ -45,6 +45,29 @@ export function resolveGraphRetrieveOptions<
   return { search, traversal, evidence };
 }
 
+/**
+ * Applies search settings on top of defaults, so `{ topK: 3 }` keeps a default of hybrid search.
+ * Naming a `type` replaces the defaults, and so does `minScore`, which only vector search supports.
+ */
+export function mergeGraphSearchInput(
+  defaults: GraphSearchInput | undefined,
+  override: GraphSearchInput | undefined,
+): GraphSearchInput | undefined {
+  if (override === undefined || defaults === undefined) return override ?? defaults;
+
+  if (override.type !== undefined) return override;
+
+  if (defaults.type !== "hybrid") return { ...defaults, ...override };
+
+  if (override.minScore !== undefined) return override;
+
+  return {
+    ...defaults,
+    seeds: override.seeds ?? defaults.seeds,
+    topK: override.topK ?? defaults.topK,
+  };
+}
+
 function resolveSearch(
   availableSeeds: readonly string[],
   hybridSeeds: readonly string[] | undefined,

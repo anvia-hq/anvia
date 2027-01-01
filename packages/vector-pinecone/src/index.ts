@@ -7,5 +7,6 @@ export type {
   PineconeMetric,
   PineconeNamespaceLike,
   PineconeVectorClientOptions,
+  PineconeSearchIndexOptions,
   PineconeVectorStoreOptions,
 } from "./types.js";

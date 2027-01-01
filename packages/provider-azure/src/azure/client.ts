@@ -73,6 +73,7 @@ export class AzureOpenAIClient implements ModelListingClient {
       provider: "azure-openai",
       modelId: model.modelId,
       dimensions: model.dimensions,
+      defaultDimensions: model.defaultDimensions,
       maxBatchSize: model.maxBatchSize,
       embedTexts: (texts, callOptions) => model.embedTexts(texts, callOptions),
     };

@@ -8,6 +8,73 @@ Schema-first GraphRAG and graph retrieval for Memgraph 3.6 and newer.
 pnpm add @anvia/graph @anvia/memgraph @anvia/core zod
 ```
 
+## Quick start
+
+`searchIndex()` finds documents by meaning and keywords, then follows the connections between the
+things they mention:
+
+```ts
+import { defineGraphSchema } from "@anvia/graph";
+import { MemgraphClient } from "@anvia/memgraph";
+import { z } from "zod";
+
+const schema = defineGraphSchema({
+  nodes: {
+    Service: {
+      description: "A software service.",
+      identity: ["id"],
+      properties: z.object({ id: z.string() }),
+    },
+    Team: {
+      description: "A team of people.",
+      identity: ["id"],
+      properties: z.object({ id: z.string() }),
+    },
+  },
+  relationships: {
+    DEPENDS_ON: { description: "A service needs another.", from: "Service", to: "Service" },
+    OWNS: { description: "A team runs a service.", from: "Team", to: "Service" },
+  },
+});
+
+const search = client.searchIndex({ name: "docs", embeddingModel, extractionModel, schema });
+
+await search.ingest([
+  { id: "checkout", text: "Checkout depends on the ledger service." },
+  { id: "ledger", text: "The ledger service is owned by the Falcon team." },
+]);
+
+const context = await search.retrieve("Who do I contact about checkout?");
+const agent = new Agent({ id: "support", model, tools: [search.asTool({ name: "search" })] });
+```
+
+The schema says what to look for, and `extractionModel` reads it out of your documents. An app that
+only searches can leave `extractionModel` out.
+
+| Option           | Default                    | Description                                                                          |
+| ---------------- | -------------------------- | ------------------------------------------------------------------------------------ |
+| `name`           | required                   | Graph name. Labels and index names are derived from it.                              |
+| `schema`         | required                   | The entities and relationships to find.                                              |
+| `embeddingModel` | required                   | Embeds documents, entities, and questions.                                           |
+| `keywords`       | `true`                     | Pass `false` to find documents by meaning only. Connections are followed either way. |
+| `dimensions`     | reported by the model      | Needed only when the model does not report its vector size.                          |
+| `metric`         | `"cosine"`                 | `"cosine"`, `"euclidean"`, or `"inner-product"`.                                     |
+| `search`         | 8 results                  | Search settings such as `{ topK: 5 }`. A `type` or `minScore` replaces the defaults. |
+| `traversal`      | all relationships, depth 2 | Which connections to follow, and how far.                                            |
+
+It also accepts the ingestion options of `createKnowledgeGraph()`.
+
+- **Setup:** the first `ingest()` creates the constraints and indexes. To do that at deploy time
+  instead, call `search.ensure()`. Several workers can start at once.
+- **Turning keywords on later:** open the index without `keywords: false` and call `ensure()`. Memgraph
+  indexes the documents already stored.
+- **Removing documents:** `search.delete("checkout")` removes a document and the facts only it
+  supports.
+- **Several graphs in one database** can use the same node types, as long as the others are search
+  indexes too or were created with `nodeTypeConstraints: false`.
+
+Use `managedKnowledgeGraph()` when you need to choose label and index names yourself.
+
 ## Managed knowledge graph
 
 ```ts
@@ -130,7 +197,10 @@ Vector index `capacity` defaults to `100_000`, `resizeCoefficient` to `2`, and `
 
 Memgraph vector indexes use `READ_UNCOMMITTED` visibility and text searches use their own index
 snapshot. Anvia keeps provisioning queries in auto-commit sessions and document replacement or
-deletion in explicit atomic transactions.
+deletion in explicit atomic transactions. Conflicts between workers are retried.
+
+Questions are searched as plain words. Tantivy query syntax such as `NOT`, `field:value`, and wildcards
+is not interpreted.
 
 ## Existing graph
 

@@ -1,4 +1,5 @@
-import type { VectorMetric } from "@anvia/core/vector-store";
+import type { VectorMetadata } from "@anvia/core/embeddings";
+import type { VectorMetric, DenseSearchIndexOptions } from "@anvia/core/vector-store";
 
 export const documentIdFieldName = "__anvia_document_id";
 export const documentFieldName = "__anvia_document";
@@ -29,3 +30,6 @@ export type MilvusVectorStoreOptions = {
   dimensions: number;
   metric?: VectorMetric | undefined;
 };
+
+export type MilvusSearchIndexOptions<Metadata extends VectorMetadata = VectorMetadata> =
+  DenseSearchIndexOptions<Metadata>;

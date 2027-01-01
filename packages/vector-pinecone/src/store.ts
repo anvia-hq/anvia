@@ -31,7 +31,7 @@ export class PineconeVectorStore<
     if (!(await indexExists(client, this.options.indexName))) {
       if (this.options.spec === undefined)
         throw new TypeError(
-          "Pinecone ensure() requires vectorStore({ spec }) when the index is missing.",
+          "Pinecone needs a spec to create the missing index. Pass spec to searchIndex() or vectorStore().",
         );
 
       await client.createIndex({

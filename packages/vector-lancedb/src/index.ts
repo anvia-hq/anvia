@@ -4,5 +4,6 @@ export type {
   LanceDBConnectionLike,
   LanceDBTableLike,
   LanceDBVectorClientOptions,
+  LanceDBSearchIndexOptions,
   LanceDBVectorStoreOptions,
 } from "./types.js";

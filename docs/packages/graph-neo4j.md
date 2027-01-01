@@ -12,6 +12,74 @@ Provider-neutral schemas from `@anvia/graph` are accepted alongside the compatib
 pnpm add @anvia/graph @anvia/neo4j @anvia/core zod
 ```
 
+## Quick start
+
+`searchIndex()` finds documents by meaning and keywords, then follows the connections between the
+things they mention:
+
+```ts
+import { defineGraphSchema } from "@anvia/graph";
+import { Neo4jClient } from "@anvia/neo4j";
+import { z } from "zod";
+
+const schema = defineGraphSchema({
+  nodes: {
+    Service: {
+      description: "A software service.",
+      identity: ["id"],
+      properties: z.object({ id: z.string() }),
+    },
+    Team: {
+      description: "A team of people.",
+      identity: ["id"],
+      properties: z.object({ id: z.string() }),
+    },
+  },
+  relationships: {
+    DEPENDS_ON: { description: "A service needs another.", from: "Service", to: "Service" },
+    OWNS: { description: "A team runs a service.", from: "Team", to: "Service" },
+  },
+});
+
+const search = client.searchIndex({ name: "docs", embeddingModel, extractionModel, schema });
+
+await search.ingest([
+  { id: "checkout", text: "Checkout depends on the ledger service." },
+  { id: "ledger", text: "The ledger service is owned by the Falcon team." },
+]);
+
+const context = await search.retrieve("Who do I contact about checkout?");
+const agent = new Agent({ id: "support", model, tools: [search.asTool({ name: "search" })] });
+```
+
+The schema says what to look for, and `extractionModel` reads it out of your documents. An app that
+only searches can leave `extractionModel` out.
+
+| Option           | Default                    | Description                                                                          |
+| ---------------- | -------------------------- | ------------------------------------------------------------------------------------ |
+| `name`           | required                   | Graph name. Labels and index names are derived from it.                              |
+| `schema`         | required                   | The entities and relationships to find.                                              |
+| `embeddingModel` | required                   | Embeds documents, entities, and questions.                                           |
+| `keywords`       | `true`                     | Pass `false` to find documents by meaning only. Connections are followed either way. |
+| `dimensions`     | reported by the model      | Needed only when the model does not report its vector size.                          |
+| `metric`         | `"cosine"`                 | `"cosine"` or `"euclidean"`.                                                         |
+| `search`         | 8 results                  | Search settings such as `{ topK: 5 }`. A `type` or `minScore` replaces the defaults. |
+| `traversal`      | all relationships, depth 2 | Which connections to follow, and how far.                                            |
+
+It also accepts the ingestion options of `createKnowledgeGraph()`.
+
+- **Setup:** the first `ingest()` creates the constraints and indexes. To do that at deploy time
+  instead, call `search.ensure()`. Several workers can start at once.
+- **Turning keywords on later:** open the index without `keywords: false` and call `ensure()`. Neo4j
+  indexes the documents already stored.
+- **Removing documents:** `search.delete("checkout")` removes a document and the facts only it
+  supports.
+- **Tenants:** `client.tenant(userId).searchIndex(...)` keeps each customer's documents apart.
+- **Several graphs in one database** can use the same node types, as long as the others are search
+  indexes too or were created with `nodeTypeConstraints: false`.
+
+Use `managedKnowledgeGraph()` when you need to choose label and index names yourself.
+
 ## Managed knowledge graph
 
 ```ts

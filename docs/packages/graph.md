@@ -124,6 +124,19 @@ const searchGraph = createGraphSearchTool({
 The graph registration controls which evidence modes are valid. Managed graphs can hydrate stored
 chunks, while existing graph registrations use `{ type: "none" }`.
 
+## One handle for ingestion and search
+
+`createKnowledgeGraph({ graph, embeddingModel, extractionModel })` binds a graph to its models and
+defaults. It returns `ensure()`, `ingest()`, `delete()`, `retrieve()`, `asTool()`, `asContext()`, and
+`explore()`. Pass `autoEnsure: true` to set up the database before the first `ingest()`.
+
+Search settings are applied on top of the defaults, so `retrieve(query, { search: { topK: 3 } })`
+keeps a default of hybrid search. Naming a `type` replaces the defaults, and so does `minScore`, which
+only vector search supports.
+
+`client.searchIndex()` creates the graph and this handle in one call on both
+[Neo4j](./graph-neo4j.md#quick-start) and [Memgraph](./graph-memgraph.md#quick-start).
+
 ## Exploration
 
 Adapters implementing `GraphExplorer` expose a portable, bounded view for visualization:
@@ -151,3 +164,19 @@ return truncation metadata, and omit reserved Anvia properties such as stored em
 
 When `includeProvenance` is true, supported adapters attach source `documentIds` and `chunkIds` to
 nodes and relationships.
+
+## Incremental graph ingestion
+
+Graph handles share [incremental ingestion](./core.md#incremental-ingestion), including
+`sync`, `ingestBatches`, dry runs, structured documents and optional single-writer snapshots.
+Use `embeddingText` and `extractionText` on the handle to contextualize individual passages.
+Extraction reuse depends on the effective text, model, instructions and schema. Reused raw facts
+are normalized again with the current chunk IDs before replacing the affected documents.
+When a member of an input batch changes, the graph handle reconciles the complete batch, including unchanged members, so conflict policies see all submitted facts. Batch boundaries matter when using `ingestBatches`.
+Entity embeddings are reused when the rendered input stays the same. Use
+`retrieve(query, { neighbors: 1 })` to expand returned evidence from the local manifest.
+
+If a configured dense vector mirror fails after graph replacement, retry the same input on
+the same handle to resume the pending vector write. The pending result lives in memory.
+After restarting, re-ingest the input to reconcile both destinations. Mirrored deletion
+requires a vector writer with `delete()`. Use a consistent mirror for the lifetime of the index.

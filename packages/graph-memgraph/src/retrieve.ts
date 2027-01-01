@@ -9,6 +9,7 @@ import {
   type GraphEvidenceOptions,
   type GraphRetrieveOptions,
   type GraphSchemaLike,
+  type GraphSearchOptions,
   type GraphTraversalOptions,
 } from "@anvia/graph";
 import { int, type Record as DriverRecord } from "neo4j-driver";
@@ -95,22 +96,16 @@ export async function retrieveGraphContext<Schema extends GraphSchemaLike>(
     throw new TypeError("Query embedding dimensions do not match the Memgraph graph dimensions.");
   }
 
-  const lists: SearchHit[][] = [];
-  for (const { seed } of selected) {
-    const limit =
-      resolved.search.type === "hybrid" ? resolved.search.candidatesPerSeed : resolved.search.topK;
-    lists.push(
-      await vectorSearch(options.graph, seed, embedding.vector, limit, options.abortSignal),
-    );
-
-    if (resolved.search.type === "hybrid") {
-      lists.push(await textSearch(options.graph, seed, options.query, limit, options.abortSignal));
-    }
-  }
-  const hits =
-    resolved.search.type === "hybrid"
-      ? fuseResults(lists, resolved.search.topK, resolved.search.rrfK)
-      : vectorResults(lists[0] ?? [], resolved.search.topK, resolved.search.minScore);
+  const hits = await searchSeeds(
+    options.graph,
+    selected.map(({ seed }) => seed),
+    options.query,
+    embedding.vector,
+    resolved.search,
+    options.abortSignal,
+  ).catch((error: unknown) => {
+    throw explainMissingIndex(error);
+  });
   const seeds = hits.map((hit) => seedFromHit(hit, options.graph.schema));
   const traversed =
     hits.length === 0
@@ -125,6 +120,37 @@ export async function retrieveGraphContext<Schema extends GraphSchemaLike>(
   return { seeds, ...traversed, evidence };
 }
 
+async function searchSeeds(
+  graph: MemgraphKnowledgeGraphBase,
+  seeds: readonly MemgraphSeedRegistration[],
+  query: string,
+  vector: readonly number[],
+  search: GraphSearchOptions,
+  abortSignal?: AbortSignal,
+): Promise<SearchHit[]> {
+  const lists: SearchHit[][] = [];
+  for (const seed of seeds) {
+    const limit = search.type === "hybrid" ? search.candidatesPerSeed : search.topK;
+    lists.push(await vectorSearch(graph, seed, vector, limit, abortSignal));
+
+    if (search.type === "hybrid") {
+      lists.push(await textSearch(graph, seed, query, limit, abortSignal));
+    }
+  }
+  return search.type === "hybrid"
+    ? fuseResults(lists, search.topK, search.rrfK)
+    : vectorResults(lists[0] ?? [], search.topK, search.minScore);
+}
+
+function explainMissingIndex(error: unknown): unknown {
+  return error instanceof Error && /index .*(?:does not|doesn't) exist/i.test(error.message)
+    ? new Error(
+        `The Memgraph graph is missing a search index. Ingest documents or call ensure() first. ${error.message}`,
+        { cause: error },
+      )
+    : error;
+}
+
 async function vectorSearch(
   graph: MemgraphKnowledgeGraphBase,
   seed: MemgraphSeedRegistration,
@@ -135,6 +161,8 @@ async function vectorSearch(
   const result = await graph.query(
     `CALL vector_search.search($indexName, $limit, $vector)
 YIELD node, similarity
+WITH id(node) AS nodeId, similarity
+MATCH (node) WHERE id(node) = nodeId
 RETURN id(node) AS internalId, labels(node) AS labels, properties(node) AS properties, similarity AS score`,
     { indexName: seed.vectorIndex.name, limit: int(limit), vector },
     abortSignal,
@@ -154,17 +182,34 @@ async function textSearch(
 ): Promise<SearchHit[]> {
   if (seed.textIndex === undefined) throw new TypeError("Hybrid search requires a text index.");
 
+  const textQuery = tantivyQuery(query);
+
+  if (textQuery === undefined) return [];
+
   const result = await graph.query(
-    `CALL text_search.search_all($indexName, $query, {limit: $limit})
+    `CALL text_search.search_all($indexName, $query)
 YIELD node, score
+WITH node, score ORDER BY score DESC LIMIT $limit
 RETURN id(node) AS internalId, labels(node) AS labels, properties(node) AS properties, score`,
-    { indexName: seed.textIndex.name, query, limit: int(limit) },
+    { indexName: seed.textIndex.name, query: textQuery, limit: int(limit) },
     abortSignal,
   );
   return result.records.map((record) => ({
     ...parseSearchHit(record),
     entryRelationshipType: seed.entryRelationshipType,
   }));
+}
+
+/** Quotes every word, so punctuation and words like NOT are searched for instead of parsed. */
+function tantivyQuery(question: string): string | undefined {
+  const words = question
+    .split(/\s+/u)
+    .flatMap((word) => (/[\p{L}\p{N}]/u.test(word) ? [quoteTantivy(word)] : []));
+  return words.length === 0 ? undefined : `(${words.join(" ")})`;
+}
+
+function quoteTantivy(word: string): string {
+  return `"${word.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
 
 function parseSearchHit(record: DriverRecord): SearchHit {

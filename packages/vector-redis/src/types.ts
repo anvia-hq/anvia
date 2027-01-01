@@ -1,4 +1,5 @@
-import type { VectorMetric } from "@anvia/core/vector-store";
+import type { VectorMetadata } from "@anvia/core/embeddings";
+import type { VectorMetric, DenseSearchIndexOptions } from "@anvia/core/vector-store";
 export const documentIdField = "__anvia_document_id";
 export const documentField = "__anvia_document";
 export const metadataField = "__anvia_metadata";
@@ -41,3 +42,6 @@ export type RedisVectorStoreOptions = {
   /** Metadata fields Redis Search should index. Tags support equality; numeric fields support equality and ranges. */
   metadataSchema?: RedisMetadataSchema | undefined;
 };
+
+export type RedisSearchIndexOptions<Metadata extends VectorMetadata = VectorMetadata> =
+  DenseSearchIndexOptions<Metadata> & Pick<RedisVectorStoreOptions, "keyPrefix" | "metadataSchema">;

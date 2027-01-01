@@ -1,9 +1,12 @@
+import type { TextDocument } from "@anvia/core/documents";
+import { createDenseSearchIndex, type VectorIndex } from "@anvia/core/vector-store";
 import type { VectorMetadata } from "@anvia/core/embeddings";
 import { defaultLanceDBConnection } from "./helpers.js";
 import { LanceDBVectorStore } from "./store.js";
 import type {
   LanceDBConnectionLike,
   LanceDBVectorClientOptions,
+  LanceDBSearchIndexOptions,
   LanceDBVectorStoreOptions,
 } from "./types.js";
 
@@ -23,6 +26,17 @@ export class LanceDBVectorClient {
     return new LanceDBVectorStore<T, Metadata>(this, options);
   }
 
+  /**
+   * Opens a search index that finds documents by meaning. The first `ingest()` sets up the store.
+   */
+  searchIndex<Metadata extends VectorMetadata = VectorMetadata>(
+    options: LanceDBSearchIndexOptions<Metadata>,
+  ): VectorIndex<Metadata> {
+    this.assertOpen();
+    return createDenseSearchIndex<Metadata>(options, ({ name, ...settings }) =>
+      this.vectorStore<TextDocument<Metadata>, Metadata>({ ...settings, tableName: name }),
+    );
+  }
   nativeClient(): Promise<LanceDBConnectionLike> {
     this.assertOpen();
     this.clientPromise ??=

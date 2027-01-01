@@ -1,16 +1,13 @@
 # RAG Search Tool
 
-Give the agent retrieval as a tool, not as pasted context. `createVectorSearchTool`
-from `@anvia/core/vector-store` wraps a store + embedding model with a routing
-description and `topK`:
+Prefer the configured index handle. This keeps hybrid retrieval and graph
+search defaults in effect. For retrieval on every turn, attach
+`search.asContext()` to the agent's context.
 
 ```ts
 import { Agent } from "@anvia/core/agent";
-import { createVectorSearchTool } from "@anvia/core/vector-store";
 
-const searchRunbooks = createVectorSearchTool({
-  store,
-  model: embeddingModel,
+const searchRunbooks = search.asTool({
   name: "search_runbooks",
   description: "Search incident runbooks for relevant operational guidance.",
   topK: 2,
@@ -24,6 +21,12 @@ const agent = new Agent({
   tools: [searchRunbooks],
 });
 ```
+
+For graph handles use `search: { topK: 2 }` inside `asTool()` in place of
+the vector tool's top-level `topK`. Use `format: formatGraphContext` from
+`@anvia/graph` for concise text. When managing a store directly, use
+`createVectorSearchTool` from `@anvia/core/vector-store` with the matching
+`model` or hybrid `models` and `store`.
 
 ## Rules
 

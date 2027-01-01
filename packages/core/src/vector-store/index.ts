@@ -46,6 +46,11 @@ export { isVectorFilter, matchesVectorFilter, normalizeVectorFilter, vectorFilte
 export * from "./ingest";
 export { parseVectorInspectCursor, VectorInspectCursorError } from "./inspect-cursor";
 export { retrieveDocuments } from "./retrieve";
+export {
+  createDenseSearchIndex,
+  type DenseSearchIndexOptions,
+  type SearchIndexStoreSettings,
+} from "./search-index";
 export type {
   CreateDenseVectorIndexOptions,
   CreateHybridVectorIndexOptions,

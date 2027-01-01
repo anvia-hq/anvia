@@ -5,5 +5,6 @@ export type {
   MilvusClientLike,
   MilvusMetric,
   MilvusVectorClientOptions,
+  MilvusSearchIndexOptions,
   MilvusVectorStoreOptions,
 } from "./types.js";

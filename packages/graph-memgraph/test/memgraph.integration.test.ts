@@ -1,3 +1,4 @@
+import { type CompletionModel, Usage } from "@anvia/core";
 import type { EmbeddingModel } from "@anvia/core/embeddings";
 import { defineGraphSchema } from "@anvia/graph";
 import { describe, expect, it } from "vitest";
@@ -189,4 +190,121 @@ describe.skipIf(!enabled)("Memgraph integration", () => {
     expect(deleted.documents.deleted).toBe(1);
     expect(deleted.entities.deleted).toBe(2);
   }, 30_000);
+
+  it("sets up search indexes from concurrent workers and keeps graphs apart", async () => {
+    const schema = defineGraphSchema({
+      nodes: {
+        SearchService: {
+          description: "A service.",
+          identity: ["id"],
+          properties: z.strictObject({ id: z.string() }),
+        },
+      },
+      relationships: {
+        NEEDS: {
+          description: "A service needs another.",
+          from: "SearchService",
+          to: "SearchService",
+          properties: z.strictObject({}),
+        },
+      },
+    });
+    const embeddingModel: EmbeddingModel = {
+      provider: "test",
+      modelId: "test",
+      defaultDimensions: 2,
+      embedTexts: async (texts) =>
+        texts.map((document) => ({
+          document,
+          vector: document.toLowerCase().includes("checkout") ? [1, 0] : [0, 1],
+        })),
+    };
+    const extractionModel: CompletionModel = {
+      provider: "test",
+      modelId: "test",
+      capabilities: {
+        streaming: false,
+        tools: true,
+        toolChoice: true,
+        imageInput: false,
+        documentInput: true,
+        outputSchema: true,
+        reasoning: false,
+      },
+      completion: async (request) => {
+        const service = (id: string) => ({ ref: id, type: "SearchService", properties: { id } });
+        const isCheckout = JSON.stringify(request.chatHistory).includes("Checkout");
+        return {
+          choice: [
+            {
+              type: "tool-call",
+              toolCallId: "1",
+              toolName: "submit",
+              input: isCheckout
+                ? {
+                    entities: [service("checkout"), service("ledger")],
+                    relationships: [
+                      { type: "NEEDS", from: "checkout", to: "ledger", properties: {} },
+                    ],
+                  }
+                : { entities: [service("ledger")], relationships: [] },
+            },
+          ],
+          usage: Usage.empty(),
+          rawResponse: {},
+        };
+      },
+    };
+    const client = new MemgraphClient({
+      uri: process.env.MEMGRAPH_URI ?? "bolt://localhost:17687",
+    });
+    const run = Date.now().toString(36);
+    const options = (name: string) => ({
+      name: `${name}${run}`,
+      schema,
+      embeddingModel,
+      extractionModel,
+    });
+    const checkout = { id: "checkout", text: "Checkout needs the ledger." };
+    const ledger = { id: "ledger", text: "The ledger is run by Falcon." };
+
+    try {
+      await expect(client.searchIndex(options("main")).retrieve("checkout")).rejects.toThrow(
+        "call ensure() first",
+      );
+      await Promise.all(
+        [checkout, ledger, checkout, ledger].map((document) =>
+          client.searchIndex(options("main")).ingest(document),
+        ),
+      );
+      const index = client.searchIndex(options("main"));
+      const connected = await index.retrieve("AND why is checkout NOT working?", {
+        search: { topK: 1 },
+      });
+      expect(connected.relationships).toHaveLength(1);
+      expect(connected.evidence.map((chunk) => chunk.documentId).sort()).toEqual([
+        "checkout",
+        "ledger",
+      ]);
+
+      const other = client.searchIndex(options("other"));
+      await other.ingest(ledger);
+      expect((await other.retrieve("checkout")).evidence).toHaveLength(1);
+
+      const nested = client.searchIndex(options("amain"));
+      await nested.ingest(ledger);
+      expect((await nested.retrieve("it's (broken): why NOT")).evidence).toHaveLength(1);
+
+      for (let round = 0; round < 3; round += 1) {
+        await index.ingest(checkout);
+        expect((await index.retrieve("checkout")).evidence).toHaveLength(2);
+      }
+
+      await index.delete("ledger");
+      const remaining = (await index.retrieve("ledger")).evidence;
+      expect(remaining.map((chunk) => chunk.documentId)).toEqual(["checkout"]);
+    } finally {
+      await client.close();
+    }
+  }, 90_000);
 });

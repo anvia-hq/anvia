@@ -57,6 +57,7 @@ export type ManagedMemgraphKnowledgeGraphOptions<Schema extends GraphSchemaLike>
       name: string;
       schema: Schema;
       resources: ManagedMemgraphResources;
+      nodeTypeConstraints?: boolean | undefined;
       dimensions?: never;
       similarity?: never;
       fulltext?: never;
@@ -69,6 +70,11 @@ export type ManagedMemgraphKnowledgeGraphOptions<Schema extends GraphSchemaLike>
       similarity?: MemgraphVectorSimilarity | undefined;
       fulltext?: ManagedMemgraphTextShorthand | undefined;
       text?: ManagedMemgraphTextShorthand | undefined;
+      /**
+       * Also make each node type's identity unique across the whole database. Defaults to `true`.
+       * Pass `false` when several graphs in one database use the same node types.
+       */
+      nodeTypeConstraints?: boolean | undefined;
       resources?: undefined;
     }>;
 

@@ -609,10 +609,12 @@ describe("Neo4j schema and lifecycle", () => {
         .filter((query) => query.startsWith("CREATE CONSTRAINT"))
         .every((query) => query.includes("__anvia_namespace")),
     ).toBe(true);
+    const vectorStatements = statements.filter((query) => query.includes("CREATE VECTOR INDEX"));
+    expect(vectorStatements).toHaveLength(2);
     expect(
-      statements
-        .filter((query) => query.startsWith("CREATE VECTOR INDEX"))
-        .every((query) => query.includes("WITH [n.`__anvia_namespace`]")),
+      vectorStatements.every(
+        (query) => query.startsWith("CYPHER 25 ") && query.includes("WITH [n.`__anvia_namespace`]"),
+      ),
     ).toBe(true);
     expect(
       statements
@@ -1965,5 +1967,91 @@ describe("graph retrieval", () => {
     expect(context.relationships).toEqual([]);
     expect(context.evidence).toEqual([]);
     expect(queries.some((query) => query.includes("MATCH path ="))).toBe(false);
+  });
+
+  const searchModel = {
+    provider: "test",
+    modelId: "embed",
+    defaultDimensions: 2,
+    async embedTexts(texts: string[]) {
+      return texts.map((document) => ({ document, vector: [1, 0] }));
+    },
+  };
+
+  it("opens a search index with keywords on and node types shared between graphs", () => {
+    const client = new Neo4jClient({ driver: fakeDriver().value });
+    const hybrid = client.searchIndex({ name: "docs", schema, embeddingModel: searchModel });
+    const { indexes } = hybrid.graph.resources;
+    expect(indexes.chunks.vector.dimensions).toBe(2);
+    expect(indexes.chunks.fulltext).toBeDefined();
+    expect(indexes.entities.fulltext).toBeDefined();
+
+    const dense = client.tenant("acme").searchIndex({
+      name: "docs",
+      schema,
+      embeddingModel: searchModel,
+      keywords: false,
+    });
+    expect(dense.graph.resources.indexes.chunks.fulltext).toBeUndefined();
+    expect(dense.graph.namespace).toBe(client.tenant("acme").namespace);
+
+    expect(() =>
+      client.searchIndex({
+        name: "docs",
+        schema,
+        embeddingModel: { ...searchModel, defaultDimensions: undefined },
+      }),
+    ).toThrow("Pass dimensions");
+  });
+
+  it("searches keywords as plain text and explains a missing index", async () => {
+    const queries: unknown[] = [];
+    const driver = fakeDriver({
+      executeQuery: async (query, parameters) => {
+        if (query.includes("fulltext.queryNodes")) queries.push(parameters.query);
+
+        return { records: [] };
+      },
+    });
+    const client = new Neo4jClient({ driver: driver.value });
+    const index = client.searchIndex({ name: "docs", schema, embeddingModel: searchModel });
+    await index.retrieve("AND why is checkout NOT working OR slow?", { search: { topK: 3 } });
+    expect(queries).toEqual(Array(2).fill("and why is checkout not working or slow\\?"));
+
+    const missing = fakeDriver({
+      executeQuery: async () => {
+        throw new Error("22N69: The index 'docs_chunks_vector' does not exist.");
+      },
+    });
+    await expect(
+      new Neo4jClient({ driver: missing.value })
+        .searchIndex({ name: "docs", schema, embeddingModel: searchModel })
+        .retrieve("checkout"),
+    ).rejects.toThrow("Ingest documents or call ensure() first");
+  });
+
+  it("retries a write that lost a deadlock, but not other failures", async () => {
+    const deadlock = Object.assign(new Error("deadlock"), {
+      code: "Neo.TransientError.Transaction.DeadlockDetected",
+    });
+    const failures: Error[] = [deadlock, deadlock];
+    const driver = fakeDriver({
+      transactionRun: async (query) => {
+        const failure = failures.shift();
+
+        if (failure !== undefined) throw failure;
+
+        return { records: query.includes("AS chunkIds") ? [record({ chunkIds: [] })] : [] };
+      },
+    });
+    const graph = managed(new Neo4jClient({ driver: driver.value }));
+    const options = { documentIds: ["one"], orphanEntities: "delete" as const };
+    await expect(graph.deleteDocuments(options)).resolves.toBeDefined();
+    expect(driver.transactionRollback).toHaveBeenCalledTimes(2);
+    expect(driver.transactionCommit).toHaveBeenCalledTimes(1);
+
+    failures.push(new Error("offline"));
+    await expect(graph.deleteDocuments(options)).rejects.toThrow("offline");
+    expect(driver.transactionCommit).toHaveBeenCalledTimes(1);
   });
 });

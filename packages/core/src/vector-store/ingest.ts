@@ -14,7 +14,8 @@ import {
   type VectorMetadataValue,
 } from "../embeddings";
 import type { RetrySetting } from "../retry";
-import type { VectorStore } from "./types";
+import { throwIfAborted } from "../internal/abort";
+import type { VectorStore, VectorStoreDeleteOptions } from "./types";
 
 export type VectorIngestGranularity = "document" | "chunk";
 
@@ -88,10 +89,30 @@ export async function ingestVectorDocuments<Metadata extends VectorMetadata = Ve
       ? await embedChunkItems(chunks, options)
       : await embedDocumentItems(options.documents, chunks, options);
 
+  const obsolete: string[] = [];
+
+  if (granularity === "chunk" && options.store.inspect && options.store.delete) {
+    const current = new Set(chunks.map((c) => c.id));
+    const stored = await collectChunkRecordIds(
+      options.store,
+      options.documents.map((d) => d.id),
+      options,
+    );
+    for (const id of stored) if (!current.has(id)) obsolete.push(id);
+  }
+
   await options.store.upsert({
     documents: embedded.documents,
     providerOptions: options.providerOptions,
   });
+
+  if (obsolete.length)
+    await options.store.delete!({
+      documentIds: obsolete,
+      providerOptions: options.providerOptions,
+      abortSignal: options.abortSignal,
+    });
+
   return { documents: embedded.documents };
 }
 
@@ -165,7 +186,7 @@ async function embedChunkItems<Metadata extends VectorMetadata>(
 
 const RESERVED_CHUNK_METADATA_KEYS = new Set(["documentId", "chunkIndex"]);
 
-function validateVectorMetadata(
+export function validateVectorMetadata(
   metadata: VectorMetadata | undefined,
   documentId: string,
   granularity: VectorIngestGranularity,
@@ -217,4 +238,57 @@ function groupChunksByDocument<Metadata>(
     }
   }
   return grouped;
+}
+
+const INSPECT_DELETE_BATCH_SIZE = 500;
+const INSPECT_DELETE_PAGE_SIZE = 1000;
+
+export async function collectChunkRecordIds<Metadata extends VectorMetadata>(
+  store: VectorStore<TextDocument<Metadata>, Metadata>,
+  documentIds: readonly string[],
+  options: Omit<VectorStoreDeleteOptions, "documentIds">,
+): Promise<string[]> {
+  const inspect = store.inspect;
+
+  if (inspect === undefined) {
+    return [];
+  }
+
+  const chunkIds: string[] = [];
+  for (let start = 0; start < documentIds.length; start += INSPECT_DELETE_BATCH_SIZE) {
+    const batch = documentIds.slice(start, start + INSPECT_DELETE_BATCH_SIZE);
+    let cursor: string | undefined;
+    const seenCursors = new Set<string>();
+
+    do {
+      throwIfAborted(options.abortSignal);
+      const page = await inspect.call(store, {
+        limit: INSPECT_DELETE_PAGE_SIZE,
+        cursor,
+        filter: { type: "in", key: "documentId", values: batch },
+        providerOptions: options.providerOptions,
+        abortSignal: options.abortSignal,
+      });
+      for (const item of page.items) {
+        if (
+          batch.some((id) => item.id.startsWith(id + ":chunk:") && item.metadata?.documentId === id)
+        )
+          chunkIds.push(item.id);
+      }
+
+      if (page.nextCursor === undefined) {
+        break;
+      }
+
+      if (seenCursors.has(page.nextCursor)) {
+        throw new Error(
+          `Vector store inspect() returned a repeated cursor (${page.nextCursor}) while resolving chunk ids for deletion.`,
+        );
+      }
+
+      seenCursors.add(page.nextCursor);
+      cursor = page.nextCursor;
+    } while (cursor !== undefined);
+  }
+  return chunkIds;
 }

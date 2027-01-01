@@ -1,4 +1,5 @@
 import type { JsonObject } from "@anvia/core/completion";
+import type { SparseEmbeddingModel } from "@anvia/core/embeddings";
 import type { VectorFusion, VectorMetric } from "@anvia/core/vector-store";
 import type { QdrantClientParams } from "@qdrant/js-client-rest";
 export const documentIdPayloadKey = "__anvia_document_id";
@@ -32,11 +33,21 @@ export type QdrantVectorStoreBaseOptions = {
 export type QdrantDenseVectorStoreOptions = QdrantVectorStoreBaseOptions & {
   mode?: "dense" | undefined;
   sparseVectorName?: never;
+  sparse?: never;
 };
 export type QdrantHybridVectorStoreOptions = QdrantVectorStoreBaseOptions & {
-  mode: "hybrid";
   sparseVectorName?: string | undefined;
-};
+} & (
+    | {
+        mode?: "hybrid" | undefined;
+        /**
+         * The sparse model used for indexing and search. It makes the store hybrid and tells
+         * `ensure()` whether to create the collection with IDF weighting, as BM25 needs.
+         */
+        sparse: SparseEmbeddingModel;
+      }
+    | { mode: "hybrid"; sparse?: undefined }
+  );
 export type QdrantVectorStoreOptions =
   | QdrantDenseVectorStoreOptions
   | QdrantHybridVectorStoreOptions;

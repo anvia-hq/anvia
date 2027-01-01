@@ -1,8 +1,11 @@
+import type { TextDocument } from "@anvia/core/documents";
+import { createDenseSearchIndex, type VectorIndex } from "@anvia/core/vector-store";
 import type { VectorMetadata } from "@anvia/core/embeddings";
 import { PineconeVectorStore } from "./store.js";
 import type {
   PineconeClientLike,
   PineconeVectorClientOptions,
+  PineconeSearchIndexOptions,
   PineconeVectorStoreOptions,
 } from "./types.js";
 export class PineconeVectorClient {
@@ -17,6 +20,23 @@ export class PineconeVectorClient {
   ): PineconeVectorStore<T, Metadata> {
     this.assertOpen();
     return new PineconeVectorStore<T, Metadata>(this, options);
+  }
+  /**
+   * Opens a search index that finds documents by meaning. The first `ingest()` sets up the store.
+   */
+  searchIndex<Metadata extends VectorMetadata = VectorMetadata>(
+    options: PineconeSearchIndexOptions<Metadata>,
+  ): VectorIndex<Metadata> {
+    this.assertOpen();
+    const { namespace, spec, ...indexOptions } = options;
+    return createDenseSearchIndex<Metadata>(indexOptions, ({ name, ...settings }) =>
+      this.vectorStore<TextDocument<Metadata>, Metadata>({
+        ...settings,
+        indexName: name,
+        namespace,
+        spec,
+      }),
+    );
   }
   nativeClient(): Promise<PineconeClientLike> {
     this.assertOpen();

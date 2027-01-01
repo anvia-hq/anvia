@@ -7,5 +7,6 @@ export type {
   RedisMetadataFieldType,
   RedisMetadataSchema,
   RedisVectorClientOptions,
+  RedisSearchIndexOptions,
   RedisVectorStoreOptions,
 } from "./types.js";

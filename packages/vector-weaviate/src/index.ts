@@ -7,5 +7,6 @@ export type {
   WeaviateCollectionsLike,
   WeaviateDistance,
   WeaviateVectorClientOptions,
+  WeaviateSearchIndexOptions,
   WeaviateVectorStoreOptions,
 } from "./types.js";

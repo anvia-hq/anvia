@@ -5,6 +5,7 @@ export type {
   PgClientLike,
   PgVectorClientOptions,
   PgVectorDistance,
+  PgVectorSearchIndexOptions,
   PgVectorStoreOptions,
   PgVectorWhere,
 } from "./types.js";

@@ -45,6 +45,12 @@ describe("Gemini embedding models", () => {
     ]);
   });
 
+  it("reports the usual vector size of known models", () => {
+    const client = new GeminiClient({ client: {} as never });
+    const model = client.embeddingModel({ modelId: "gemini-embedding-001" });
+    expect(model).toMatchObject({ dimensions: undefined, defaultDimensions: 3072 });
+  });
+
   it("validates Gemini embedding response length", async () => {
     const client = new GeminiClient({
       client: {

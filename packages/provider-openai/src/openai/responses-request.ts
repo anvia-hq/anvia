@@ -24,6 +24,7 @@ import {
   stringFrom,
   toolChoiceSummary,
 } from "@anvia/core/internal/provider";
+import { stripCredentialKeys } from "./chat-completion-request.js";
 import type { OpenAICompletionModelId } from "./models";
 
 export type ResponsesCreateParams = Record<string, unknown>;
@@ -53,7 +54,7 @@ export function toOpenAIResponsesParams(
     : undefined;
   const reasoningEffort = request.controls?.reasoningEffort;
   const params: ResponsesCreateParams = {
-    ...providerOptions,
+    ...stripCredentialKeys(providerOptions),
     model: modelId,
     input: orderedRequestMessages(request).flatMap(messageToResponsesInput),
   };

@@ -280,7 +280,7 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0))
     throw new RangeError("Expected a non-negative maxArtifacts");
 
-  let loaded = false;
+  let loading: Promise<void> | undefined;
   let dirty = new Map<string, { scope?: string | undefined; ids: string[] }>();
   function previous(id: string): PriorRecords<M>[] {
     const old = entries.get(id);
@@ -297,27 +297,34 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
       },
     ];
   }
+  async function loadSnapshot() {
+    if (!path) return;
+
+    const raw = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+
+    if (raw) {
+      const data = JSON.parse(raw);
+
+      if (data.format !== 1) throw new Error("Unknown ingestion snapshot format");
+
+      entries = new Map(data.entries);
+      dirty = new Map(data.dirty);
+      values = new Map(data.values);
+    }
+  }
+  function ready() {
+    loading ??= loadSnapshot().catch((error: unknown) => {
+      loading = undefined;
+      throw error;
+    });
+    return loading;
+  }
   let tail = Promise.resolve();
   function serial<T>(fn: () => Promise<T>) {
     const work = tail.then(async () => {
-      if (path && !loaded) {
-        const raw = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOENT") throw error;
-        });
-
-        if (raw) {
-          const data = JSON.parse(raw);
-
-          if (data.format !== 1) throw new Error("Unknown ingestion snapshot format");
-
-          entries = new Map(data.entries);
-          dirty = new Map(data.dirty);
-          values = new Map(data.values);
-        }
-
-        loaded = true;
-      }
-
+      await ready();
       return fn();
     });
     tail = work.then(
@@ -608,7 +615,10 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
       });
     }
     return {
-      chunks: () => serial(async () => structuredClone(entries.get(key)?.chunks ?? [])),
+      chunks: async () => {
+        await ready();
+        return structuredClone(entries.get(key)?.chunks ?? []);
+      },
       upsert: (input: (ChunkInput & { id: string }) | readonly (ChunkInput & { id: string })[]) =>
         edit((parts) => {
           for (const part of Array.isArray(input) ? input : [input]) {
@@ -687,7 +697,7 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
 
       return [...new Set(typeof ids === "string" ? [ids] : ids)].map((id) => scoped(id, scope));
     },
-    ready: () => serial(async () => {}),
+    ready,
     forget: <T>(ids: readonly string[], remove: (previous: PriorRecords<M>[]) => Promise<T>) =>
       serial(async () => {
         const records = ids.flatMap(previous);

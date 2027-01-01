@@ -396,3 +396,16 @@ it("keeps known chunk ids when deleting mixed ids after reopening", async () => 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it("serves committed neighbors before the batch source finishes", async () => {
+  const { model, store } = setup();
+  const index = createVectorIndex({ model, store, chunking: chunk.fixed({ maxSize: 1 }) });
+  async function* stream() {
+    yield { id: "first", text: "ab" };
+    const [hit] = await index.retrieve("a", { neighbors: 1 });
+    expect(hit?.neighbors?.map((c) => c.text)).toEqual(["b"]);
+    expect(await index.document("first").chunks()).toHaveLength(2);
+    yield { id: "second", text: "cd" };
+  }
+  await index.ingestBatches(stream(), { batchSize: 1 });
+});

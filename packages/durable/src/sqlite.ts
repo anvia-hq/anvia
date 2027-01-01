@@ -664,7 +664,7 @@ export class SqliteDurableStore implements DurableStore {
         return this.database
           .prepare("SELECT record FROM anvia_durable_operations WHERE run_id = ? ORDER BY rowid")
           .all(runId)
-          .map((row) => parseOperation(readStored(String(row.record))));
+          .map((row) => parseOperation(histories.unpack(readStored(String(row.record)))));
       },
       putOperation: (runId, operation) => {
         assertActive();

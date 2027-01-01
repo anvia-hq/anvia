@@ -96,3 +96,15 @@ describe("createBm25Model", () => {
     expect(() => createBm25Model(options)).toThrow(RangeError);
   });
 });
+
+it("isolates custom tokenizers unless callers provide a shared version", () => {
+  const tokenize = (text: string) => text.split("|");
+  const key = (tokenizerVersion: string) =>
+    createBm25Model({ tokenize, tokenizerVersion }).cacheKey;
+  expect(createBm25Model().cacheKey).toBe(createBm25Model().cacheKey);
+  expect(createBm25Model({ tokenize }).cacheKey).not.toBe(createBm25Model({ tokenize }).cacheKey);
+  expect(key("1")).toBe(key("1"));
+  expect(key("1")).not.toBe(key("2"));
+  expect(key("1")).not.toBe(createBm25Model().cacheKey);
+  expect(() => key(" ")).toThrow("tokenizerVersion");
+});

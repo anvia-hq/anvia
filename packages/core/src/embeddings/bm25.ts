@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SparseEmbedding, SparseEmbeddingModel } from "./types";
 
 export type Bm25ModelOptions = {
@@ -9,6 +10,8 @@ export type Bm25ModelOptions = {
   averageDocumentLength?: number | undefined;
   /** Terms to ignore, in lowercase. Defaults to common English words; pass `[]` to keep every term. */
   stopwords?: Iterable<string> | undefined;
+  /** Stable identity for custom tokenization. Change it when the tokenizer changes. */
+  tokenizerVersion?: string;
   /** Splits text into terms. Supply one for stemming or for languages written without spaces. */
   tokenize?: ((text: string) => string[]) | undefined;
 };
@@ -38,6 +41,12 @@ export function createBm25Model(options: Bm25ModelOptions = {}): SparseEmbedding
   if (!Number.isFinite(averageDocumentLength) || averageDocumentLength <= 0)
     throw new RangeError("BM25 averageDocumentLength must be a positive number.");
 
+  if (options.tokenizerVersion !== undefined && !options.tokenizerVersion.trim())
+    throw new TypeError("tokenizerVersion must be non-empty");
+
+  const tokenizerKey = options.tokenize
+    ? ["custom", options.tokenizerVersion ?? randomUUID()]
+    : ["default", 1];
   const stopwords = new Set(options.stopwords ?? defaultStopwords.split(" "));
 
   function termIndices(text: string): number[] {
@@ -63,7 +72,7 @@ export function createBm25Model(options: Bm25ModelOptions = {}): SparseEmbedding
   return {
     provider: "anvia",
     modelId: "bm25",
-    cacheKey: JSON.stringify([k1, b, averageDocumentLength, [...stopwords].sort()]),
+    cacheKey: JSON.stringify([k1, b, averageDocumentLength, [...stopwords].sort(), tokenizerKey]),
     requiresIdf: true,
     async embedTexts(texts) {
       return texts.map(embedPassage);

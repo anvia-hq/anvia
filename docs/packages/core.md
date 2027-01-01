@@ -1298,7 +1298,9 @@ Other vector-store adapters may use different opaque cursor formats.
 `createBm25Model()` from `@anvia/core/embeddings` is a dependency-free `SparseEmbeddingModel` for the
 keyword side of hybrid search. Pass it as `models.sparse` with a dense model. It matches whole words
 without stemming and ignores common English words. Set `stopwords` or `tokenize` for other languages;
-text written without spaces, such as Chinese or Japanese, needs a custom `tokenize`. Use the same
+text written without spaces, such as Chinese or Japanese, needs a custom `tokenize`. Custom
+tokenizers have a per-instance cache key by default. Set `tokenizerVersion` to reuse cached sparse
+vectors across restarts and change the version whenever tokenization changes. Use the same
 options for indexing and querying. The vector store must apply inverse document frequency (IDF), which
 the model declares with `requiresIdf`. Pass the model to the store too, such as `sparse` in
 `@anvia/qdrant`, and it is set up for you. Custom `searchHybrid()` implementations should throw when a

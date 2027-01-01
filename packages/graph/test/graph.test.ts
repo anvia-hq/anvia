@@ -322,6 +322,15 @@ describe("provider-neutral graph primitives", () => {
     expect(extractMock).toHaveBeenCalledTimes(1);
     expect(upsert).toHaveBeenCalledTimes(2);
     const scoped = await kg.ingest(input, { scope: "blog" });
+    const before = replaceDocuments.mock.calls.length;
+    const request = { scope: "blog", vectorStore: { upsert } };
+    const replacement = [{ id: "b", text: "new" }];
+    await expect(kg.sync(replacement, request)).rejects.toThrow("vectorStore.delete");
+    await expect(
+      kg.ingestBatches(replacement, { ...request, sync: true, batchSize: 1 }),
+    ).rejects.toThrow("vectorStore.delete");
+    expect(replaceDocuments).toHaveBeenCalledTimes(before);
+    expect(upsert).toHaveBeenCalledTimes(3);
     await kg.delete("a", { scope: "blog" });
     expect(remove).toHaveBeenCalledWith(
       expect.objectContaining({ documentIds: scoped.receipt.documentIds }),

@@ -270,6 +270,9 @@ export function buildVectorIndex<Metadata extends VectorMetadata = VectorMetadat
       parts.map((c) => [embeddingText(c), keywordText(c)]),
     ],
     remove,
+    validatePruning() {
+      if (!store.delete) throw new TypeError("Sync pruning requires vector store delete().");
+    },
     validate({ documents, chunks }, o) {
       const granularity = o.granularity ?? options.granularity ?? "document";
       for (const doc of documents) validateVectorMetadata(doc.metadata, doc.id, granularity);

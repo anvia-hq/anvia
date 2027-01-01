@@ -357,3 +357,25 @@ it("budgets serialized artifacts in UTF-8 bytes and keeps the newest entries in 
   expect(snapshotValues(values, budget - 1)).toBe(JSON.stringify(["c", "recent"]));
   expect(snapshotValues(values, 0)).toBe("");
 });
+
+it("rejects sync pruning before writing to a vector store without delete support", async () => {
+  const { model, store } = setup();
+  const upsert = vi.fn(store.upsert.bind(store));
+  const index = createVectorIndex({
+    model,
+    store: {
+      ensure: store.ensure.bind(store),
+      validate: store.validate.bind(store),
+      upsert,
+      search: store.search.bind(store),
+    },
+  });
+  const opts = { scope: "blog" };
+  await index.ingest({ id: "old", text: "before" }, opts);
+  const docs = [{ id: "new", text: "after" }];
+  await expect(index.sync(docs, opts)).rejects.toThrow("requires vector store delete");
+  await expect(index.ingestBatches(docs, { ...opts, sync: true, batchSize: 1 })).rejects.toThrow(
+    "requires vector store delete",
+  );
+  expect(upsert).toHaveBeenCalledTimes(1);
+});

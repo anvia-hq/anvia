@@ -227,22 +227,27 @@ export function createKnowledgeGraph<
         ]),
       )
     : undefined;
-  async function remove(
-    documentIds: string | readonly string[],
-    deleteOptions: KnowledgeGraphDeleteOptions = {},
-  ) {
-    if (!isDocumentDeleter(options.graph)) {
-      throw new TypeError("The configured graph registration does not support delete().");
-    }
+  function deletionTargets(deleteOptions: KnowledgeGraphDeleteOptions) {
+    const graph = options.graph;
 
-    pending = undefined;
-    const ids = [...new Set(typeof documentIds === "string" ? [documentIds] : documentIds)];
+    if (!isDocumentDeleter(graph))
+      throw new TypeError("The configured graph registration does not support delete().");
+
     const vectorStore = deleteOptions.vectorStore ?? options.vectorStore;
 
     if (vectorStore && !vectorStore.delete)
       throw new TypeError("Mirrored document deletion requires vectorStore.delete()");
 
-    const result = await options.graph.deleteDocuments({
+    return { graph, vectorStore };
+  }
+  async function remove(
+    documentIds: string | readonly string[],
+    deleteOptions: KnowledgeGraphDeleteOptions = {},
+  ) {
+    const { graph, vectorStore } = deletionTargets(deleteOptions);
+    pending = undefined;
+    const ids = [...new Set(typeof documentIds === "string" ? [documentIds] : documentIds)];
+    const result = await graph.deleteDocuments({
       documentIds: ids,
       orphanEntities: deleteOptions.orphanEntities ?? options.orphanEntities ?? "delete",
       abortSignal: deleteOptions.abortSignal,
@@ -265,6 +270,7 @@ export function createKnowledgeGraph<
     chunking: options.chunking ?? (options.autoEnsure ? {} : false),
     layout: () => "graph",
     reconcileTogether: true,
+    validatePruning: deletionTargets,
     fingerprint: (o, parts) => {
       const model = o.extractionModel ?? options.extractionModel;
       return [

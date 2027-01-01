@@ -265,6 +265,7 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
   ingestion?: IngestionConfig | undefined;
   chunking?: Chunking | undefined;
   reconcileTogether?: boolean;
+  validatePruning?: (options: O) => void;
   validate?: (batch: IngestionBatch<M>, options: O) => void;
   layout: (options: O) => string;
   fingerprint: (options: O, chunks: IndexedChunk<M>[]) => unknown;
@@ -564,6 +565,8 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
     batch.revision = hash(batch.documents.map((doc) => next.get(doc.id)?.signature));
     const affected = batch.documents.map((d) => d.id).concat(batch.removed);
 
+    if (batch.removed.length && !options.dryRun) config.validatePruning?.(options);
+
     config.validate?.(batch, options);
 
     if (!options.dryRun && affected.length) await begin(affected, next);
@@ -642,6 +645,8 @@ export function createIngestion<M extends VectorMetadata, O extends IngestionOpt
           throw new RangeError("Expected a positive batchSize");
 
         if (options.sync && !options.scope?.trim()) throw new TypeError("Sync requires a scope");
+
+        if (options.sync && !options.dryRun) config.validatePruning?.(options);
 
         const keep = options.sync ? new Set<string>() : undefined;
         const start = performance.now();

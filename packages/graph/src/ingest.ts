@@ -1,6 +1,8 @@
-import type { CompletionModel, JsonObject, RetrySetting, Usage } from "@anvia/core";
+import { type CompletionModel, type JsonObject, type RetrySetting, Usage } from "@anvia/core";
 import {
   chunkTextDocuments,
+  type IndexedChunk,
+  type ArtifactCache,
   type TextDocument,
   type TextDocumentChunk,
   type TextDocumentChunkingOptions,
@@ -34,6 +36,12 @@ export type GraphIngestionProgressEvent =
       count: number;
     }>;
 
+type PreparedInputs = {
+  preparedChunks?: readonly IndexedChunk<TextDocumentMetadata>[];
+  cache?: ArtifactCache;
+  embeddingText?: ((chunk: IndexedChunk<TextDocumentMetadata>) => string) | undefined;
+  extractionText?: ((chunk: IndexedChunk<TextDocumentMetadata>) => string) | undefined;
+};
 type GraphPreparationOptions<
   Schema extends GraphSchemaLike,
   ExtractionModel extends CompletionModel,
@@ -112,6 +120,11 @@ export type GraphIngestionReceipt = Readonly<{
 }>;
 
 export type GraphVectorWriter = Readonly<{
+  delete?(options: {
+    documentIds: readonly string[];
+    abortSignal?: AbortSignal | undefined;
+    providerOptions?: JsonObject | undefined;
+  }): Promise<void>;
   upsert(options: {
     documents: Array<EmbeddedDocument<TextDocument<TextDocumentMetadata>, TextDocumentMetadata>>;
     providerOptions?: JsonObject | undefined;
@@ -133,6 +146,7 @@ export type IngestGraphTextToStoresOptions<
 > = Omit<IngestGraphDocumentsToStoresOptions<Schema, ExtractionModel>, "documents"> &
   Readonly<{ document: TextDocument<TextDocumentMetadata> }>;
 
+export const failedMirrorWrites = new WeakMap<Error, IngestGraphDocumentsResult<GraphSchemaLike>>();
 export class GraphIngestionStageError extends Error {
   readonly code = "GRAPH_INGESTION_STAGE_FAILED" as const;
   readonly stage = "vector" as const;
@@ -179,7 +193,15 @@ export async function ingestGraphDocuments<
 >(
   options: IngestGraphDocumentsOptions<Schema, ExtractionModel>,
 ): Promise<IngestGraphDocumentsResult<Schema>> {
-  const prepared = await prepareGraphDocuments(options);
+  return runIngestGraphDocuments(options);
+}
+export async function runIngestGraphDocuments<
+  Schema extends GraphSchemaLike,
+  ExtractionModel extends CompletionModel,
+>(
+  options: IngestGraphDocumentsOptions<Schema, ExtractionModel> & PreparedInputs,
+): Promise<IngestGraphDocumentsResult<Schema>> {
+  const prepared = await runPrepareGraphDocuments(options);
   const write = await options.graph.replaceDocuments({
     documents: prepared.documents,
     chunks: prepared.chunks,
@@ -213,7 +235,32 @@ export async function ingestGraphDocumentsToStores<
 >(
   options: IngestGraphDocumentsToStoresOptions<Schema, ExtractionModel>,
 ): Promise<IngestGraphDocumentsResult<Schema>> {
-  const result = await ingestGraphDocuments(options);
+  return runIngestGraphDocumentsToStores(options);
+}
+export async function runIngestGraphDocumentsToStores<
+  Schema extends GraphSchemaLike,
+  ExtractionModel extends CompletionModel,
+>(
+  options: IngestGraphDocumentsToStoresOptions<Schema, ExtractionModel> & PreparedInputs,
+): Promise<IngestGraphDocumentsResult<Schema>> {
+  /** A hybrid store needs keyword vectors, which graph ingestion does not make. */
+  if ((options.vectorStore as { mode?: unknown }).mode === "hybrid") {
+    throw new TypeError(
+      "Graph ingestion cannot write to a hybrid vector store. Use a dense vector store, or ingest the documents into a searchIndex() separately.",
+    );
+  }
+
+  const result = await runIngestGraphDocuments(options);
+  return writeGraphVectors(result, options);
+}
+export async function writeGraphVectors<Schema extends GraphSchemaLike>(
+  result: IngestGraphDocumentsResult<Schema>,
+  options: {
+    vectorStore: GraphVectorWriter;
+    vectorProviderOptions?: JsonObject | undefined;
+    onProgress?: ((event: GraphIngestionProgressEvent) => void) | undefined;
+  },
+) {
   try {
     await options.vectorStore.upsert({
       documents: [...result.vectorDocuments],
@@ -221,14 +268,16 @@ export async function ingestGraphDocumentsToStores<
     });
     options.onProgress?.({ stage: "write-vector", count: result.vectorDocuments.length });
   } catch (error) {
-    throw new GraphIngestionStageError(
+    const failure = new GraphIngestionStageError(
       { ...result.receipt, vectorWrite: { status: "failed" } },
       error,
     );
+    failedMirrorWrites.set(failure, result);
+    throw failure;
   }
   return {
     ...result,
-    receipt: { ...result.receipt, vectorWrite: { status: "completed" } },
+    receipt: { ...result.receipt, vectorWrite: { status: "completed" as const } },
   };
 }
 
@@ -237,6 +286,14 @@ export async function prepareGraphDocuments<
   ExtractionModel extends CompletionModel,
 >(
   options: PrepareGraphDocumentsOptions<Schema, ExtractionModel>,
+): Promise<PreparedGraphDocuments<Schema>> {
+  return runPrepareGraphDocuments(options);
+}
+export async function runPrepareGraphDocuments<
+  Schema extends GraphSchemaLike,
+  ExtractionModel extends CompletionModel,
+>(
+  options: PrepareGraphDocumentsOptions<Schema, ExtractionModel> & PreparedInputs,
 ): Promise<PreparedGraphDocuments<Schema>> {
   if (options.revision !== undefined && options.revision.trim().length === 0) {
     throw new TypeError("Graph ingestion revision must be a non-empty string.");
@@ -250,11 +307,14 @@ export async function prepareGraphDocuments<
   }
 
   validatePortableMetadata(options.documents);
-  const chunks = chunkTextDocuments({
-    documents: options.documents,
-    chunking: options.chunking,
-  });
+  const chunks =
+    options.preparedChunks ??
+    chunkTextDocuments({
+      documents: options.documents,
+      chunking: options.chunking,
+    });
   options.onProgress?.({ stage: "chunk", count: chunks.length });
+  const inputs = options.preparedChunks;
   const graphChunks: GraphChunk<TextDocumentMetadata>[] = chunks.map((chunk) => graphChunk(chunk));
   const entityText = options.entityText ?? defaultGraphEntityText;
   const maxEntityTextLength = options.maxEntityTextLength;
@@ -263,23 +323,30 @@ export async function prepareGraphDocuments<
       ? entityText
       : (entity: GraphEntity<Schema>) => entityText(entity).slice(0, maxEntityTextLength);
   const [facts, embeddedChunks] = await Promise.all([
-    extractGraphFacts({
-      model: options.extractionModel,
-      schema: options.graph.schema,
-      chunks: graphChunks,
-      instructions: options.instructions,
-      retries: options.retries,
-      concurrency: options.concurrency,
-      abortSignal: options.abortSignal,
-      conflicts: options.factConflicts,
-      onInvalidFact: options.onInvalidFact,
-      onProgress: options.onProgress,
-    }),
+    extractGraphFacts(
+      {
+        model: options.extractionModel,
+        schema: options.graph.schema,
+        chunks:
+          inputs && options.extractionText
+            ? inputs.map((c) => ({ ...graphChunk(c), text: options.extractionText!(c) }))
+            : graphChunks,
+        instructions: options.instructions,
+        retries: options.retries,
+        concurrency: options.concurrency,
+        abortSignal: options.abortSignal,
+        conflicts: options.factConflicts,
+        onInvalidFact: options.onInvalidFact,
+        onProgress: options.onProgress,
+      },
+      options.cache,
+    ),
     embedDocuments({
       model: options.embeddingModel,
       documents: graphChunks,
       id: (chunk) => chunk.id,
-      content: (chunk) => chunk.text,
+      content: (chunk, index) =>
+        inputs && options.embeddingText ? options.embeddingText(inputs[index]!) : chunk.text,
       metadata: (chunk) => chunk.metadata,
       retries: options.retries,
       concurrency: options.concurrency,
@@ -297,6 +364,11 @@ export async function prepareGraphDocuments<
     abortSignal: options.abortSignal,
   });
   options.onProgress?.({ stage: "embed-entities", count: embeddedEntities.documents.length });
+
+  if (inputs && options.embeddingText)
+    for (const record of embeddedChunks.documents)
+      for (const embedding of record.embeddings) embedding.document = record.document.text;
+
   const vectorDocuments = groupVectorDocuments(options.documents, embeddedChunks.documents);
   return {
     documents: options.documents.map((document) => graphDocument(document)),
@@ -440,4 +512,32 @@ function formatGraphProperty(value: GraphProperties[string]): string {
   }
 
   return String(value);
+}
+
+export function emptyGraphIngestion<Schema extends GraphSchemaLike>(
+  revision?: string,
+): IngestGraphDocumentsResult<Schema> {
+  const counts = { created: 0, updated: 0, deleted: 0, unchanged: 0 };
+  const write = {
+    documents: counts,
+    chunks: counts,
+    entities: counts,
+    relationships: counts,
+    mentions: counts,
+  };
+  const prepared = {
+    documents: [],
+    chunks: [],
+    vectorDocuments: [],
+    entities: [],
+    relationships: [],
+    mentions: [],
+    usage: Usage.empty(),
+    warnings: [],
+  };
+  return {
+    ...prepared,
+    write,
+    receipt: ingestionReceipt<Schema>(prepared, write, revision, "not-requested"),
+  };
 }

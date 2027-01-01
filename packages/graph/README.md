@@ -61,3 +61,10 @@ Plain `z.object()` schemas are automatically tightened to strict objects and mus
 - [Usage guide](https://github.com/anvia-hq/anvia/blob/main/docs/packages/graph.md)
 - [Anvia overview](https://github.com/anvia-hq/anvia/blob/main/README.md)
 - [Contributing](https://github.com/anvia-hq/anvia/blob/main/CONTRIBUTING.md)
+
+## Incremental ingestion
+
+Knowledge graph handles support the [same document lifecycle](../../docs/packages/core.md#incremental-ingestion)
+as vector indexes. Supply a stable document ID. Anvia reuses extraction output for unchanged
+inputs, reconciles facts across the replacement chunks, and reuses entity embeddings by input.
+Use `extractionText` and `embeddingText` to add context while preserving the original evidence.

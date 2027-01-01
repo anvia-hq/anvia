@@ -14,13 +14,16 @@ import {
   formatGraphContext,
   ingestGraphText,
   ingestGraphTextToStores,
+  mergeGraphSearchInput,
   prepareGraphDocuments,
   resolveGraphExploreOptions,
   resolveGraphRetrieveOptions,
 } from "../src/index.js";
 
 describe("provider-neutral graph primitives", () => {
-  beforeEach(() => extractMock.mockReset());
+  beforeEach(() => {
+    extractMock.mockReset();
+  });
 
   const schema = defineGraphSchema({
     nodes: {
@@ -177,6 +180,157 @@ describe("provider-neutral graph primitives", () => {
     expect(events).toEqual([{ stage: "extract", completed: 1, total: 1, chunkId: "chunk-1" }]);
   });
 
+  it("reuses raw facts and embeddings while replacing the complete evidence set", async () => {
+    extractMock.mockResolvedValue({
+      output: { entities: [], relationships: [] },
+      usage: Usage.empty(),
+    });
+    const embedTexts = vi.fn(async (texts: string[]) =>
+      texts.map((document) => ({ document, vector: [1, 0] })),
+    );
+    const count = { created: 0, deleted: 0, updated: 0, unchanged: 0 };
+    const replaceDocuments = vi.fn(async () => ({
+      documents: count,
+      chunks: count,
+      entities: count,
+      relationships: count,
+      mentions: count,
+    }));
+    const kg = createKnowledgeGraph({
+      graph: {
+        schema,
+        evidenceCapability: "chunks",
+        replaceDocuments,
+        retrieve: async () => ({ seeds: [], nodes: [], relationships: [], evidence: [] }),
+      },
+      embeddingModel: { provider: "test", modelId: "test", embedTexts },
+      extractionModel: {} as never,
+      extractionText: (c) => "context " + c.text,
+    });
+    const input = {
+      id: "a",
+      chunks: [
+        { id: "first", text: "a" },
+        { id: "second", text: "b" },
+      ],
+    };
+    await kg.ingest(input, { dryRun: true });
+    expect(extractMock).not.toHaveBeenCalled();
+    await kg.ingest(input);
+    await kg.ingest(input);
+    expect(replaceDocuments).toHaveBeenCalledTimes(1);
+    await kg.document("a").upsert({ id: "second", text: "c" });
+    expect(extractMock).toHaveBeenCalledTimes(3);
+    expect(extractMock.mock.calls[2]?.[0].text).toBe("context c");
+    expect(embedTexts.mock.calls[1]?.[0]).toEqual(["c"]);
+    await kg.document("a").delete("first");
+    expect(extractMock).toHaveBeenCalledTimes(3);
+    expect(replaceDocuments).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        chunks: [
+          expect.objectContaining({ document: expect.objectContaining({ text: "c", index: 0 }) }),
+        ],
+      }),
+    );
+  });
+
+  it("reconciles changed facts against unchanged batch members in input order", async () => {
+    extractMock.mockImplementation(async ({ text }: { text: string }) => ({
+      output: {
+        entities: [
+          { ref: "p", type: "Product", properties: { id: "1", name: text.split(" ")[0] } },
+        ],
+        relationships: [],
+      },
+      usage: Usage.empty(),
+    }));
+    const count = { created: 0, deleted: 0, updated: 0, unchanged: 0 };
+    const replaceDocuments = vi.fn(async () => ({
+      documents: count,
+      chunks: count,
+      entities: count,
+      relationships: count,
+      mentions: count,
+    }));
+    const kg = createKnowledgeGraph({
+      graph: {
+        schema,
+        evidenceCapability: "chunks",
+        replaceDocuments,
+        retrieve: async () => ({ seeds: [], nodes: [], relationships: [], evidence: [] }),
+      },
+      embeddingModel: {
+        provider: "test",
+        modelId: "test",
+        embedTexts: async (texts: string[]) =>
+          texts.map((document) => ({ document, vector: [1, 0] })),
+      },
+      extractionModel: {} as never,
+    });
+    const original = [
+      { id: "a", text: "Alice A" },
+      { id: "b", text: "Alice B" },
+    ];
+    const changed = [original[0]!, { id: "b", text: "Bob B" }];
+    await kg.ingest(original);
+    await expect(kg.ingest(changed)).rejects.toMatchObject({ name: "GraphFactConflictError" });
+    expect(replaceDocuments).toHaveBeenCalledTimes(1);
+    const opts = { factConflicts: { entity: { default: "prefer-first" as const } } };
+    const result = await kg.ingest(changed, opts);
+    expect(result.entities[0]?.document.properties.name).toBe("Alice");
+    expect(extractMock).toHaveBeenCalledTimes(3);
+    expect((await kg.ingest(changed, { ...opts, force: true })).entities).toEqual(result.entities);
+  });
+
+  it("resumes failed mirror writes without replacing the graph twice", async () => {
+    extractMock.mockResolvedValue({
+      output: { entities: [], relationships: [] },
+      usage: Usage.empty(),
+    });
+    const count = { created: 0, deleted: 0, updated: 0, unchanged: 0 };
+    const write = {
+      documents: count,
+      chunks: count,
+      entities: count,
+      relationships: count,
+      mentions: count,
+    };
+    const replaceDocuments = vi.fn(async () => write);
+    const upsert = vi.fn(async () => {}).mockRejectedValueOnce(new Error("offline"));
+    const remove = vi.fn(async () => {});
+    const kg = createKnowledgeGraph({
+      graph: {
+        schema,
+        evidenceCapability: "chunks",
+        replaceDocuments,
+        deleteDocuments: async () => write,
+        retrieve: async () => ({ seeds: [], nodes: [], relationships: [], evidence: [] }),
+      },
+      embeddingModel: {
+        provider: "test",
+        modelId: "test",
+        embedTexts: async (texts: string[]) =>
+          texts.map((document) => ({ document, vector: [1, 0] })),
+      },
+      extractionModel: {} as never,
+      vectorStore: { upsert, delete: remove },
+    });
+    const input = { id: "a", text: "hello" };
+    await expect(kg.ingest(input)).rejects.toMatchObject({ stage: "vector" });
+    await kg.ingest(input);
+    expect(replaceDocuments).toHaveBeenCalledTimes(1);
+    expect(extractMock).toHaveBeenCalledTimes(1);
+    expect(upsert).toHaveBeenCalledTimes(2);
+    const scoped = await kg.ingest(input, { scope: "blog" });
+    await kg.delete("a", { scope: "blog" });
+    expect(remove).toHaveBeenCalledWith(
+      expect.objectContaining({ documentIds: scoped.receipt.documentIds }),
+    );
+    expect(await kg.document("a").chunks()).toHaveLength(1);
+    expect(await kg.document("a", { scope: "blog" }).chunks()).toHaveLength(0);
+    await kg.delete("a");
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({ documentIds: ["a"] }));
+  });
   it("defaults ingestion policies, retrieval options, search tool, graph context, and facade", async () => {
     extractMock.mockResolvedValue({
       output: {
@@ -743,5 +897,96 @@ describe("provider-neutral graph primitives", () => {
         maxDepth: 5,
       }),
     ).toThrow("between 1 and 4");
+  });
+
+  it("sets up once before ingesting, retries failed setup, and deletes documents", async () => {
+    extractMock.mockResolvedValue({
+      output: { entities: [], relationships: [] },
+      usage: Usage.empty(),
+    });
+    const counts = { created: 0, updated: 0, deleted: 0, unchanged: 0 };
+    const written = {
+      documents: counts,
+      chunks: counts,
+      entities: counts,
+      relationships: counts,
+      mentions: counts,
+    };
+    const ensure = vi.fn(async () => undefined).mockRejectedValueOnce(new Error("offline"));
+    const graph = {
+      schema,
+      evidenceCapability: "chunks" as const,
+      ensure,
+      replaceDocuments: vi.fn(async () => written),
+      deleteDocuments: vi.fn(async () => written),
+      retrieve: vi.fn(async () => ({ seeds: [], nodes: [], relationships: [], evidence: [] })),
+    };
+    const embeddingModel = {
+      provider: "test",
+      modelId: "test",
+      async embedTexts(texts: string[]) {
+        return texts.map((document) => ({ document, vector: [1, 0] }));
+      },
+    };
+    const index = createKnowledgeGraph({
+      graph,
+      embeddingModel,
+      extractionModel: {} as never,
+      autoEnsure: true,
+      search: { type: "hybrid" },
+    });
+
+    await expect(index.ingest("one")).rejects.toThrow("offline");
+    expect(extractMock).not.toHaveBeenCalled();
+    await Promise.all([index.ingest("one"), index.ingest("two")]);
+    expect(ensure).toHaveBeenCalledTimes(2);
+
+    await index.delete(["one", "one"]);
+    expect(graph.deleteDocuments).toHaveBeenCalledWith({
+      documentIds: ["one"],
+      orphanEntities: "delete",
+      abortSignal: undefined,
+    });
+
+    await index.retrieve("query", { search: { topK: 3 } });
+    expect(graph.retrieve).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: expect.objectContaining({ type: "hybrid", topK: 3 }) }),
+    );
+
+    const readOnly = createKnowledgeGraph({
+      graph: { schema, evidenceCapability: "none" as const, retrieve: graph.retrieve },
+      embeddingModel,
+    });
+    await expect(readOnly.ensure()).rejects.toThrow("does not support ensure()");
+    await expect(readOnly.delete("one")).rejects.toThrow("does not support delete()");
+  });
+
+  it("applies search settings on top of the defaults", () => {
+    const hybrid = { type: "hybrid", seeds: ["chunks"], rrfK: 10 } as const;
+    expect(mergeGraphSearchInput(hybrid, undefined)).toBe(hybrid);
+    expect(mergeGraphSearchInput(undefined, { topK: 3 })).toEqual({ topK: 3 });
+    expect(mergeGraphSearchInput(hybrid, { topK: 3 })).toEqual({ ...hybrid, topK: 3 });
+    expect(mergeGraphSearchInput(hybrid, { minScore: 0.5 })).toEqual({ minScore: 0.5 });
+    expect(mergeGraphSearchInput(hybrid, { type: "vector" })).toEqual({ type: "vector" });
+    expect(mergeGraphSearchInput({ type: "vector", seeds: ["chunks"] }, { minScore: 0.5 })).toEqual(
+      { type: "vector", seeds: ["chunks"], minScore: 0.5 },
+    );
+  });
+});
+
+describe("graph ingestion into a hybrid vector store", () => {
+  it("fails before anything is extracted or written", async () => {
+    const replaceDocuments = vi.fn();
+    const upsert = vi.fn();
+
+    await expect(
+      ingestGraphTextToStores({
+        graph: { replaceDocuments },
+        document: { id: "doc", text: "text" },
+        vectorStore: { mode: "hybrid", upsert },
+      } as never),
+    ).rejects.toThrow("cannot write to a hybrid vector store");
+    expect(replaceDocuments).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { createTool, createToolkit, type Toolkit } from "@anvia/core/tool";
 import { z } from "zod";
+import { markNonRepeatable } from "../../internal/non-repeatable";
 import type { EmailOptions, EmailToolName } from "./types";
 
 export { resend, type ResendProviderOptions } from "./providers";
@@ -141,10 +142,11 @@ export function email(options: EmailOptions): Toolkit {
     },
   });
 
-  return createToolkit<EmailToolName>(
+  const toolkit = createToolkit<EmailToolName>(
     { name: "email", tools: [sendTool], instructions: DEFAULT_INSTRUCTIONS },
     options,
   );
+  return markNonRepeatable(toolkit, ["send_email"], options.prefix);
 }
 
 function isValidAddress(address: string): boolean {

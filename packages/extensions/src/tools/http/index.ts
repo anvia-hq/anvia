@@ -1,5 +1,6 @@
 import { createTool, createToolkit, type Toolkit, type ToolkitOptions } from "@anvia/core/tool";
 import { z } from "zod";
+import { markNonRepeatable } from "../../internal/non-repeatable";
 import { truncateText } from "../../internal/truncate";
 import { parseHttpUrl, safeFetch, type UrlSafetyOptions } from "../../internal/url-safety";
 
@@ -156,13 +157,16 @@ export function httpClient(options: HttpClientOptions): Toolkit {
     },
   });
 
-  return createToolkit<HttpClientToolName>(
+  const toolkit = createToolkit<HttpClientToolName>(
     {
       name: "http-client",
       tools: [requestTool],
       instructions: DEFAULT_INSTRUCTIONS,
     },
     options,
+  );
+  return markNonRepeatable(toolkit, ["http_request"], options.prefix, (args) =>
+    /^(?:POST|PATCH)$/i.test(String((args as { method?: unknown } | undefined)?.method)),
   );
 }
 

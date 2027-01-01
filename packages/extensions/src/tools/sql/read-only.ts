@@ -48,7 +48,11 @@ const FORBIDDEN_KEYWORDS = new Set([
 const FORBIDDEN_FUNCTIONS =
   /\b(pg_sleep|pg_read_file|pg_read_binary_file|pg_ls_dir|lo_import|lo_export|load_file|dblink\w*|set_config|pg_terminate_backend|pg_cancel_backend)\s*\(/i;
 
-type Masked = { masked: string };
+type Masked = {
+  masked: string;
+  /** Like `masked`, but simple quoted identifiers stay readable: `"pg_sleep"(1)` is still a call. */
+  calls: string;
+};
 
 /**
  * Postgres identifiers may continue with letters, digits, `_` and `$`, while dollar quoting only
@@ -62,12 +66,16 @@ function isIdentifierChar(ch: string | undefined): boolean {
 /** Replaces strings, quoted identifiers, and comments with spaces. Throws on anything ambiguous. */
 function mask(sql: string): Masked {
   let out = "";
+  let calls = "";
   let i = 0;
   const n = sql.length;
 
-  const blank = (from: number, to: number) => {
-    out += " ".repeat(to - from);
+  const emit = (text: string, callText = text) => {
+    out += text;
+    calls += callText;
   };
+
+  const blank = (from: number, to: number) => emit(" ".repeat(to - from));
 
   while (i < n) {
     const ch = sql[i]!;
@@ -137,8 +145,12 @@ function mask(sql: string): Masked {
 
       if (!closed) throw new Error("Unterminated quoted string or identifier in SQL.");
 
-      out += ch === "'" ? "''" : '""';
-      out += " ".repeat(j - i - 2);
+      const content = sql.slice(i + 1, j - 1);
+      const padding = " ".repeat(j - i - 2);
+
+      if (ch === "'") emit(`''${padding}`);
+      else emit(`""${padding}`, /^[\w$]+$/.test(content) ? ` ${content} ` : `""${padding}`);
+
       i = j;
       continue;
     }
@@ -152,23 +164,24 @@ function mask(sql: string): Masked {
         if (close === -1) throw new Error("Unterminated dollar-quoted string in SQL.");
 
         const j = close + tag[0].length;
-        out += "''";
-        out += " ".repeat(j - i - 2);
+        emit(`''${" ".repeat(j - i - 2)}`);
         i = j;
         continue;
       }
     }
 
-    out += ch;
+    emit(ch);
     i++;
   }
 
-  return { masked: out };
+  return { masked: out, calls };
 }
 
-function splitMasked(sql: string): { statement: string; masked: string }[] {
-  const { masked } = mask(sql);
-  const parts: { statement: string; masked: string }[] = [];
+type StatementPart = { statement: string; masked: string; calls: string };
+
+function splitMasked(sql: string): StatementPart[] {
+  const { masked, calls } = mask(sql);
+  const parts: StatementPart[] = [];
   let start = 0;
 
   for (let i = 0; i <= masked.length; i++) {
@@ -176,7 +189,9 @@ function splitMasked(sql: string): { statement: string; masked: string }[] {
       const statement = sql.slice(start, i).trim();
       const maskedPart = masked.slice(start, i).trim();
 
-      if (maskedPart.length > 0) parts.push({ statement, masked: maskedPart });
+      if (maskedPart.length > 0) {
+        parts.push({ statement, masked: maskedPart, calls: calls.slice(start, i) });
+      }
 
       start = i + 1;
     }
@@ -199,7 +214,7 @@ export function assertSingleSqlStatement(raw: string): string {
 /** Returns the statement when it is provably read-only by the rules above; throws otherwise. */
 export function assertReadOnlySql(raw: string): string {
   const statement = assertSingleSqlStatement(raw);
-  const { masked } = splitMasked(statement)[0]!;
+  const { masked, calls } = splitMasked(statement)[0]!;
   const words = masked.toUpperCase().match(/[A-Z_][A-Z0-9_]*/g) ?? [];
   const first = words[0];
 
@@ -217,7 +232,7 @@ export function assertReadOnlySql(raw: string): string {
     }
   }
 
-  if (FORBIDDEN_FUNCTIONS.test(masked)) {
+  if (FORBIDDEN_FUNCTIONS.test(calls)) {
     throw new Error("Read-only SQL must not call side-effecting or file-access functions.");
   }
 

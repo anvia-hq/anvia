@@ -6,6 +6,7 @@ import {
   type ToolkitOptions,
 } from "@anvia/core/tool";
 import { z } from "zod";
+import { markNonRepeatable } from "../../internal/non-repeatable";
 import { truncateText } from "../../internal/truncate";
 import { assertReadOnlySql, assertSingleSqlStatement } from "./read-only";
 
@@ -214,7 +215,8 @@ export function sql(options: SqlOptions): Toolkit {
     toolkitOptions.requiresApproval = options.requiresApproval;
   }
 
-  return createToolkit({ name: "sql", tools }, toolkitOptions);
+  const toolkit = createToolkit({ name: "sql", tools }, toolkitOptions);
+  return markNonRepeatable(toolkit, ["sql_execute"], options.prefix);
 }
 
 function assertIdentifier(raw: string, label: string): string {

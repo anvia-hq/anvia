@@ -3,7 +3,9 @@ import path from "node:path";
 import { createTool, createToolkit, type Toolkit, type ToolkitOptions } from "@anvia/core/tool";
 import { z } from "zod";
 import { executeChildProcess } from "../../internal/child-process";
-import { truncateText } from "../../internal/truncate";
+import { markNonRepeatable } from "../../internal/non-repeatable";
+import { truncateMiddle } from "../../internal/truncate";
+import { buildBatchCommandArgs, findWindowsBatchFile } from "../../internal/windows-batch";
 import { resolveCanonicalRoot, resolveSafePath, toRelativePosixPath } from "../fs/path-safety";
 
 export type ShellToolName = "run_command";
@@ -24,9 +26,9 @@ export type ShellOptions = ToolkitOptions<ShellToolName> & {
   env?: Record<string, string> | undefined;
   /** Inherit the parent `process.env`. Default false to prevent leaking API keys or secrets. */
   inheritEnv?: boolean | undefined;
-  /** Maximum combined stdout/stderr bytes collected from the child process. Default 256_000. */
+  /** Maximum combined stdout/stderr bytes collected, split between the start and the end. Default 256_000. */
   maxOutputBytes?: number | undefined;
-  /** Maximum characters returned for each of stdout and stderr. Default 16_000. */
+  /** Maximum characters returned for each of stdout and stderr; the middle is cut first. Default 16_000. */
   maxOutputChars?: number | undefined;
 };
 
@@ -176,20 +178,22 @@ export function shell(options: ShellOptions): Toolkit {
       }
 
       const env = buildCommandEnv(inheritEnv, options.env);
-      const spawnSpec = resolveSpawnSpec(mode, commandText, rawArgs);
+      const spawnSpec = await resolveSpawnSpec(mode, commandText, rawArgs, cwd, env);
 
       const execution = await executeChildProcess({
         file: spawnSpec.file,
         args: spawnSpec.args,
+        windowsVerbatimArguments: spawnSpec.windowsVerbatimArguments,
         cwd,
         env,
         timeoutMs,
         maxOutputBytes,
+        keepOutputTail: true,
         abortSignal: context?.abortSignal,
       });
 
-      const stdout = truncateText(execution.stdout, maxOutputChars);
-      const stderr = truncateText(execution.stderr, maxOutputChars);
+      const stdout = truncateMiddle(execution.stdout, maxOutputChars);
+      const stderr = truncateMiddle(execution.stderr, maxOutputChars);
 
       return {
         command: commandText,
@@ -220,13 +224,8 @@ export function shell(options: ShellOptions): Toolkit {
     toolkitOptions.requiresApproval = options.requiresApproval;
   }
 
-  return createToolkit(
-    {
-      name: "shell",
-      tools: [runCommandTool],
-    },
-    toolkitOptions,
-  );
+  const toolkit = createToolkit({ name: "shell", tools: [runCommandTool] }, toolkitOptions);
+  return markNonRepeatable(toolkit, ["run_command"], options.prefix);
 }
 
 type CompiledAllowPolicy = {
@@ -350,19 +349,37 @@ function hasControlChar(text: string): boolean {
   return false;
 }
 
-function resolveSpawnSpec(
+async function resolveSpawnSpec(
   mode: ShellExecutionMode,
   commandText: string,
   args: readonly string[] | undefined,
-): { file: string; args: readonly string[] } {
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{
+  file: string;
+  args: readonly string[];
+  windowsVerbatimArguments?: boolean | undefined;
+}> {
+  const commandProcessor = process.env.COMSPEC ?? "cmd.exe";
+
   if (mode === "execFile") {
-    return { file: commandText, args: args ?? [] };
+    const batchFile =
+      process.platform === "win32" ? await findWindowsBatchFile(commandText, cwd, env) : undefined;
+
+    if (batchFile === undefined) return { file: commandText, args: args ?? [] };
+
+    return {
+      file: commandProcessor,
+      args: buildBatchCommandArgs(batchFile, args ?? []),
+      windowsVerbatimArguments: true,
+    };
   }
 
   if (process.platform === "win32") {
     return {
-      file: process.env.COMSPEC ?? "cmd.exe",
-      args: ["/d", "/s", "/c", commandText],
+      file: commandProcessor,
+      args: ["/d", "/s", "/c", `"${commandText}"`],
+      windowsVerbatimArguments: true,
     };
   }
 

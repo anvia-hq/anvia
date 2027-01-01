@@ -13,6 +13,38 @@ pnpm add @anvia/milvus @anvia/core @anvia/openai
 
 ## Quickstart
 
+`searchIndex()` is the shortest way in. The first `ingest()` sets up the database, and the vector
+size comes from the embedding model.
+
+```ts
+import { OpenAIClient } from "@anvia/openai";
+import { MilvusVectorClient } from "@anvia/milvus";
+
+const openai = new OpenAIClient({ apiKey: process.env.OPENAI_API_KEY! });
+const client = new MilvusVectorClient({ address: "localhost:19530" });
+const search = client.searchIndex({
+  name: "support_docs",
+  embeddingModel: openai.embeddingModel({ modelId: "text-embedding-3-small" }),
+});
+
+await search.ingest({
+  id: "password-reset",
+  text: "Reset links expire after 30 minutes.",
+  metadata: { team: "auth" },
+});
+const results = await search.retrieve("How long does a reset link last?", { topK: 3 });
+// For an Agent: search.asTool({ name: "search_support" }) or search.asContext()
+await client.close();
+```
+
+Names may contain only letters, numbers, and underscores.
+
+This adapter searches by meaning only. For keyword and meaning search together, use `@anvia/qdrant`,
+`@anvia/neo4j`, or `@anvia/memgraph`. Call `search.ensure()` to set up the database at deploy time
+instead of on the first `ingest()`.
+
+## Using the vector store directly
+
 Start Milvus at `localhost:19530` and set `OPENAI_API_KEY`.
 
 ```ts

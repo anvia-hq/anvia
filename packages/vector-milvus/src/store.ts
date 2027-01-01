@@ -14,6 +14,7 @@ import {
   milvusRows,
   parseQueryResults,
   validateMilvusCollection,
+  assertMilvusSuccess,
 } from "./helpers.js";
 import { documentIdFieldName, type MilvusMetric, type MilvusVectorStoreOptions } from "./types.js";
 
@@ -53,7 +54,10 @@ export class MilvusVectorStore<
       );
     }
 
-    await client.loadCollection({ collection_name: this.options.collectionName });
+    assertMilvusSuccess(
+      await client.loadCollection({ collection_name: this.options.collectionName }),
+      "load collection",
+    );
   }
 
   async upsert(options: VectorStoreUpsertOptions<T, Metadata>): Promise<void> {
@@ -63,18 +67,24 @@ export class MilvusVectorStore<
 
     const client = await this.owner.nativeClient();
     const ids = options.documents.map((document) => JSON.stringify(document.id)).join(", ");
-    await client.delete({
-      collection_name: this.options.collectionName,
-      filter: `${documentIdFieldName} in [${ids}]`,
-    });
+    assertMilvusSuccess(
+      await client.delete({
+        collection_name: this.options.collectionName,
+        filter: `${documentIdFieldName} in [${ids}]`,
+      }),
+      "delete",
+    );
     const data = options.documents.flatMap((document) => milvusRows(document));
 
     if (data.length > 0)
-      await client.insert({
-        ...options.providerOptions,
-        collection_name: this.options.collectionName,
-        data,
-      });
+      assertMilvusSuccess(
+        await client.insert({
+          ...options.providerOptions,
+          collection_name: this.options.collectionName,
+          data,
+        }),
+        "insert",
+      );
   }
 
   async delete(options: VectorStoreDeleteOptions): Promise<void> {
@@ -84,11 +94,14 @@ export class MilvusVectorStore<
     if (ids.length === 0) return;
 
     const client = await this.owner.nativeClient();
-    await client.delete({
-      ...options.providerOptions,
-      collection_name: this.options.collectionName,
-      filter: `${documentIdFieldName} in [${ids.map((id) => JSON.stringify(id)).join(", ")}]`,
-    });
+    assertMilvusSuccess(
+      await client.delete({
+        ...options.providerOptions,
+        collection_name: this.options.collectionName,
+        filter: `${documentIdFieldName} in [${ids.map((id) => JSON.stringify(id)).join(", ")}]`,
+      }),
+      "delete",
+    );
   }
 
   async search(request: VectorSearchRequest): Promise<Array<VectorSearchResult<T, Metadata>>> {
@@ -104,6 +117,7 @@ export class MilvusVectorStore<
         filter: filterToMilvusExpr(request.filter),
         output_fields: ["*"],
       });
+      assertMilvusSuccess(response, "search");
       throwIfAborted(request.abortSignal);
       const unfiltered = parseQueryResults<T, Metadata>(
         response,

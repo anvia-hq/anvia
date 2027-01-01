@@ -135,7 +135,7 @@ export async function ensureCollection(
     return;
   }
 
-  await client.createCollection({
+  const created = await client.createCollection({
     collection_name: collectionName,
     enable_dynamic_field: true,
     fields: [
@@ -146,14 +146,35 @@ export async function ensureCollection(
     ],
     metric_type: metric,
   });
+  assertMilvusSuccess(created, "create collection");
 
-  await client.createIndex({
+  const indexed = await client.createIndex({
     collection_name: collectionName,
     field_name: "vector",
     index_type: "HNSW",
     metric_type: metric,
     params: { M: 16, efConstruction: 256 },
   });
+  assertMilvusSuccess(indexed, "create index");
+}
+
+/** The Milvus SDK resolves failed requests, with the failure in the response. */
+export function assertMilvusSuccess(response: unknown, action: string): void {
+  const body = response as
+    | { status?: { error_code?: unknown; reason?: unknown } }
+    | { error_code?: unknown; reason?: unknown }
+    | undefined;
+  const status = body !== undefined && "status" in body ? body.status : body;
+  const failure = status as { error_code?: unknown; reason?: unknown } | undefined;
+
+  if (
+    failure?.error_code === undefined ||
+    failure.error_code === 0 ||
+    failure.error_code === "Success"
+  )
+    return;
+
+  throw new Error(`Milvus ${action} failed: ${String(failure.reason ?? failure.error_code)}`);
 }
 
 export function validateMilvusCollection(
@@ -195,9 +216,18 @@ export function validateMilvusCollection(
 function metadataFromRow<Metadata extends VectorMetadata>(
   row: Record<string, unknown>,
 ): Metadata | undefined {
-  const skipKeys = new Set(["id", "score", documentIdFieldName, documentFieldName, "vector"]);
+  const skipKeys = new Set([
+    "id",
+    "score",
+    documentIdFieldName,
+    documentFieldName,
+    "vector",
+    "$meta",
+  ]);
+  /** Milvus returns dynamic fields, which hold the metadata, inside `$meta`. */
+  const fields = { ...row, ...(row.$meta as Record<string, unknown> | undefined) };
   const metadata = Object.fromEntries(
-    Object.entries(row).filter(
+    Object.entries(fields).filter(
       ([key]) => !skipKeys.has(key) && !key.startsWith(reservedFieldPrefix),
     ),
   ) as Metadata;

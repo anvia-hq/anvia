@@ -17,7 +17,7 @@ Start Memgraph locally and set `OPENAI_API_KEY`. Set `MEMGRAPH_URI` and authenti
 variables if your server uses a different address or requires credentials.
 
 ```ts
-import { defineGraphSchema, ingestGraphText } from "@anvia/graph";
+import { defineGraphSchema } from "@anvia/graph";
 import { MemgraphClient } from "@anvia/memgraph";
 import { OpenAIClient } from "@anvia/openai";
 import { z } from "zod";
@@ -39,21 +39,17 @@ const client = new MemgraphClient({
     password: process.env.MEMGRAPH_PASSWORD ?? "",
   },
 });
-const graph = client.managedKnowledgeGraph({
+const search = client.searchIndex({
   name: "support",
   schema,
-  dimensions: 1536,
+  extractionModel: models.completionModel({ modelId: "gpt-5.6", api: "responses" }),
+  embeddingModel: models.embeddingModel({ modelId: "text-embedding-3-small" }),
 });
 
 try {
-  await graph.ensure();
-  const result = await ingestGraphText({
-    graph,
-    document: { id: "products", text: "The product with ID anvia is named Anvia." },
-    extractionModel: models.completionModel({ modelId: "gpt-5.6", api: "responses" }),
-    embeddingModel: models.embeddingModel({ modelId: "text-embedding-3-small" }),
-  });
-  console.log(result.write);
+  await search.ingest({ id: "products", text: "The product with ID anvia is named Anvia." });
+  const context = await search.retrieve("What is Anvia?");
+  console.log(context.evidence);
 } finally {
   await client.close();
 }
@@ -61,6 +57,7 @@ try {
 
 ## What you can build
 
+- Search by meaning, keywords, and connections in one call with `client.searchIndex()`.
 - Managed graphs with explicit provisioning and document-scoped replacement.
 - Vector and hybrid retrieval with bounded traversal and source chunk evidence.
 - Agent search tools through `createGraphSearchTool()` from `@anvia/graph`.

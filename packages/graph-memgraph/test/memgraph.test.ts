@@ -613,3 +613,74 @@ describe("MemgraphClient", () => {
     expect(queries.some((query) => query.includes("MATCH path ="))).toBe(false);
   });
 });
+
+describe("Memgraph search index", () => {
+  const embeddingModel: EmbeddingModel = {
+    provider: "test",
+    modelId: "embed",
+    defaultDimensions: 2,
+    embedTexts: async (texts) => texts.map((document) => ({ document, vector: [1, 0] })),
+  };
+
+  it("turns keywords on by default and leaves them out on request", () => {
+    const client = new MemgraphClient({ driver: fakeDriver().value });
+    const options = { name: "docs", schema, embeddingModel };
+    const hybrid = client.searchIndex(options).graph.resources.indexes;
+    expect(hybrid.chunks.vector.dimensions).toBe(2);
+    expect(hybrid.chunks.text).toBeDefined();
+    expect(hybrid.entities.text).toBeDefined();
+    const dense = client.searchIndex({ ...options, keywords: false }).graph.resources.indexes;
+    expect(dense.chunks.text).toBeUndefined();
+  });
+
+  it("quotes every word of a question and skips questions without words", async () => {
+    const queries: unknown[] = [];
+    const driver = fakeDriver(async (query, parameters) => {
+      if (query.includes("text_search.search_all")) queries.push(parameters.query);
+
+      return { records: [] };
+    });
+    const index = new MemgraphClient({ driver: driver.value }).searchIndex({
+      name: "docs",
+      schema,
+      embeddingModel,
+    });
+    await index.retrieve('it\'s "broken": why NOT PAY-4021 ?');
+    expect(queries).toEqual(Array(2).fill('("it\'s" "\\"broken\\":" "why" "NOT" "PAY-4021")'));
+    await index.retrieve("???");
+    expect(queries).toHaveLength(2);
+  });
+
+  it("explains a missing index", async () => {
+    const driver = fakeDriver(async () => {
+      throw new Error("vector_search.search: Vector index docs_chunks_vector does not exist.");
+    });
+    const index = new MemgraphClient({ driver: driver.value }).searchIndex({
+      name: "docs",
+      schema,
+      embeddingModel,
+    });
+    await expect(index.retrieve("checkout")).rejects.toThrow(
+      "Ingest documents or call ensure() first",
+    );
+  });
+
+  it("retries a write that lost a conflict, but not other failures", async () => {
+    const failures = [new Error("Cannot resolve conflicting transactions.")];
+    const driver = fakeDriver(async (query) => {
+      const failure = failures.shift();
+
+      if (failure !== undefined) throw failure;
+
+      return { records: query.includes("AS chunkIds") ? [record({ chunkIds: [] })] : [] };
+    });
+    const graph = managed(new MemgraphClient({ driver: driver.value }));
+    const options = { documentIds: ["one"], orphanEntities: "delete" as const };
+    await expect(graph.deleteDocuments(options)).resolves.toBeDefined();
+    expect(driver.rollback).toHaveBeenCalledTimes(1);
+
+    failures.push(new Error("offline"));
+    await expect(graph.deleteDocuments(options)).rejects.toThrow("offline");
+    expect(driver.commit).toHaveBeenCalledTimes(1);
+  });
+});

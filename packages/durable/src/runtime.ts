@@ -239,6 +239,10 @@ export class DurableRuntime implements DurableSubmitClient {
 
     if (worker !== undefined) runtime.startWorkerHeartbeat(worker);
 
+    // Recover runs left unsettled by a prior crash (running, retry_wait,
+    // pending, needs_attention) so hosts do not have to call resume() manually.
+    await runtime.resume();
+
     return runtime;
   }
 

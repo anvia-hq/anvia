@@ -1,5 +1,37 @@
 # @anvia/core
 
+## 1.30.0
+
+### Minor Changes
+
+- afebec1: Add `searchIndex()` to the Qdrant client and its tenant handles. `qdrant.searchIndex({ name, embeddingModel })` gives you vector and keyword search in one call, and the first `ingest()` creates the collection. Pass `keywords: false` for vector search only.
+
+  For more control, `createBm25Model()` from `@anvia/core/embeddings` is a built-in keyword model for hybrid search. Pass it as `sparse` to a Qdrant store and as `models.sparse` to `createVectorIndex()`. A collection or store that is not set up for the model throws an error instead of returning poorly ranked results. Stores that use `mode: "hybrid"` work as before.
+
+  `createVectorIndex()` accepts `autoEnsure: true` to prepare the store before the first `ingest()`. Qdrant searches now explain when a collection is missing or does not fit the store.
+
+- afebec1: Embedding models report their usual vector size as `defaultDimensions`, so you no longer need to look it up when creating a search index. `resolveEmbeddingDimensions()` from `@anvia/core/embeddings` returns the size to use. Requests and embedding checks still use only the `dimensions` you set.
+- afebec1: Search indexes now reconcile documents by stable ID, reuse embeddings and extracted facts,
+  and remove obsolete chunk records. Add composable chunkers, typed source mapping, scoped
+  sync, structured chunk edits, dry runs, bounded batches and optional local snapshots.
+  High-level auto-provisioned indexes split long text recursively by default. Pass
+  `chunking: false` to keep one passage per document.
+- afebec1: Add `recallAtK()` and `reciprocalRank()` to `@anvia/core/evals`, which score search results against the document ids you expect. They need no model, and work with `compareEvalTargets()` to compare search settings such as vector-only and hybrid.
+- afebec1: Add `searchIndex()` to the Chroma, LanceDB, Milvus, pgvector, Pinecone, Redis, and Weaviate clients. `client.searchIndex({ name, embeddingModel })` finds documents by meaning, reads the vector size from the model, and sets up the database on the first `ingest()`. These adapters have no keyword search, so `keywords: true` throws. `@anvia/core/vector-store` exports `createDenseSearchIndex()` for other adapters.
+
+  Fixes:
+
+  - Weaviate search works against a real server. Every search used to fail with `no such prop with name '*'`.
+  - Weaviate uses field tokenization for exact record IDs. Reindex legacy word-tokenized collections before writing.
+  - Weaviate collection names that start with a lowercase letter work.
+  - Milvus returns metadata as the keys you stored, not wrapped in `$meta`.
+  - Milvus failures, including rejected inserts, now throw instead of being ignored.
+  - Graph ingestion given a hybrid vector store now fails before writing the graph.
+
+- 2afbfdc: Keep to-do lists and notes separate for each session. `todo()` and `scratchpad()` kept one list for the whole agent, so users of the same agent could read each other's data. They now keep one for each session, or for each run without a session. To share one list across runs as before, pass a store object as `store`. To separate users in a custom store, pass a function that returns the store for a tool call.
+
+  Tools now receive the run's session as `context.session`, and `context.originRunId`, which stays the same when a run resumes after an approval or question.
+
 ## 1.29.1
 
 ### Patch Changes

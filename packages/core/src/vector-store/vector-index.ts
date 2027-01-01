@@ -201,6 +201,7 @@ export function buildVectorIndex<Metadata extends VectorMetadata = VectorMetadat
       granularity?: VectorIngestGranularity | undefined;
     } = {},
     previous: readonly {
+      id: string;
       layout: string;
       pendingIds?: string[];
       chunks: IndexedChunk<Metadata>[];
@@ -218,31 +219,33 @@ export function buildVectorIndex<Metadata extends VectorMetadata = VectorMetadat
       return;
     }
 
-    let recordIds: readonly string[] = ids;
+    const recordIds = new Set(ids);
+    const known = new Set<string>();
+    for (const entry of previous) {
+      if (entry.layout !== "pending") known.add(entry.id);
+
+      if (entry.layout === "chunk") for (const part of entry.chunks) recordIds.add(part.id);
+
+      for (const id of entry.pendingIds ?? []) recordIds.add(id);
+    }
+    const unknown = ids.filter((id) => !known.has(id));
     const deleteAsChunks =
       deleteOptions.granularity === "chunk" ||
       (deleteOptions.granularity === undefined && usesChunkGranularity);
 
-    if (previous.length === ids.length) {
-      recordIds = previous
-        .flatMap((entry) => (entry.layout === "chunk" ? entry.chunks.map((c) => c.id) : []))
-        .concat(
-          ids,
-          previous.flatMap((entry) => entry.pendingIds ?? []),
-        );
-    } else if (deleteAsChunks) {
+    if (unknown.length && deleteAsChunks) {
       if (store.inspect === undefined) {
         throw new TypeError(
           "Deleting by document id on a chunk-granularity vector index requires a store that implements inspect(); call store.delete() directly with chunk record ids instead.",
         );
       }
 
-      const chunkIds = await collectChunkRecordIds(store, ids, deleteOptions);
-      recordIds = [...new Set([...ids, ...chunkIds])];
+      for (const id of await collectChunkRecordIds(store, unknown, deleteOptions))
+        recordIds.add(id);
     }
 
     await store.delete({
-      documentIds: recordIds,
+      documentIds: [...recordIds],
       providerOptions: deleteOptions.providerOptions,
       abortSignal: deleteOptions.abortSignal,
     });

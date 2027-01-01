@@ -379,3 +379,20 @@ it("rejects sync pruning before writing to a vector store without delete support
   );
   expect(upsert).toHaveBeenCalledTimes(1);
 });
+
+it("keeps known chunk ids when deleting mixed ids after reopening", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "anvia-delete-"));
+  try {
+    const { model, store } = setup();
+    const open = () =>
+      createVectorIndex({ model, store, ingestion: { path: join(dir, "manifest.json") } });
+    await open().ingest(
+      { id: "known", text: "abc" },
+      { granularity: "chunk", chunking: chunk.fixed({ maxSize: 1 }) },
+    );
+    await open().delete(["known", "unknown"]);
+    expect(store.len()).toBe(0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

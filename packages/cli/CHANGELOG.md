@@ -1,5 +1,11 @@
 # @anvia/cli
 
+## 1.10.2
+
+### Patch Changes
+
+- afebec1: Update the bundled RAG skill and checker for incremental ingestion, scoped sync, hybrid search, and graph recovery.
+
 ## 1.10.1
 
 ### Patch Changes

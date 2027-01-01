@@ -1,5 +1,39 @@
 # @anvia/graph
 
+## 1.4.0
+
+### Minor Changes
+
+- afebec1: Search indexes now reconcile documents by stable ID, reuse embeddings and extracted facts,
+  and remove obsolete chunk records. Add composable chunkers, typed source mapping, scoped
+  sync, structured chunk edits, dry runs, bounded batches and optional local snapshots.
+  High-level auto-provisioned indexes split long text recursively by default. Pass
+  `chunking: false` to keep one passage per document.
+- afebec1: Add `searchIndex()` to the Neo4j client and its tenant handles. `neo4j.searchIndex({ name, embeddingModel, extractionModel, schema })` finds documents by meaning and keywords and follows the connections between them. The first `ingest()` sets up the database.
+
+  `createKnowledgeGraph()` handles now have `ensure()` and `delete()`, and accept `autoEnsure: true`. Passing `search: { topK }` to `retrieve()`, `asTool()`, or `asContext()` now keeps the handle's default search type instead of switching to vector search.
+
+  Neo4j fixes:
+
+  - Tenant graphs can create their vector indexes on databases that default to Cypher 5, where setup used to fail.
+  - Questions containing uppercase `AND`, `OR`, or `NOT` no longer fail or exclude results in hybrid search.
+  - Setup and writes are retried when several workers conflict, instead of failing with a deadlock.
+  - `nodeTypeConstraints: false` lets several managed graphs in one database share node types.
+  - Searching before setup, and opening a graph with the wrong vector size, now explain the problem.
+
+### Patch Changes
+
+- afebec1: Add `searchIndex()` to the Chroma, LanceDB, Milvus, pgvector, Pinecone, Redis, and Weaviate clients. `client.searchIndex({ name, embeddingModel })` finds documents by meaning, reads the vector size from the model, and sets up the database on the first `ingest()`. These adapters have no keyword search, so `keywords: true` throws. `@anvia/core/vector-store` exports `createDenseSearchIndex()` for other adapters.
+
+  Fixes:
+
+  - Weaviate search works against a real server. Every search used to fail with `no such prop with name '*'`.
+  - Weaviate uses field tokenization for exact record IDs. Reindex legacy word-tokenized collections before writing.
+  - Weaviate collection names that start with a lowercase letter work.
+  - Milvus returns metadata as the keys you stored, not wrapped in `$meta`.
+  - Milvus failures, including rejected inserts, now throw instead of being ignored.
+  - Graph ingestion given a hybrid vector store now fails before writing the graph.
+
 ## 1.3.1
 
 ### Patch Changes

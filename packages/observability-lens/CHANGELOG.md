@@ -1,5 +1,13 @@
 # @anvia/lens
 
+## 1.3.5
+
+### Patch Changes
+
+- 3d9644f: Allow `require()` of every entrypoint, so CommonJS code such as an Electron main process can load the packages on Node.js 22.12 or newer.
+- Updated dependencies [3d9644f]
+  - @anvia/otel@1.4.3
+
 ## 1.3.4
 
 ### Patch Changes

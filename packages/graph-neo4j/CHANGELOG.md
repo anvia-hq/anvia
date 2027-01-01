@@ -1,5 +1,12 @@
 # @anvia/neo4j
 
+## 1.2.2
+
+### Patch Changes
+
+- Updated dependencies [3d9644f]
+  - @anvia/graph@1.3.1
+
 ## 1.2.1
 
 ### Patch Changes

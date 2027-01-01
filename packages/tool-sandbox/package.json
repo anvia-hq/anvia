@@ -1,6 +1,6 @@
 {
   "name": "@anvia/sandbox",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "Sandboxed workspace tools for Anvia agents.",
   "author": "anvia",
   "license": "MIT",

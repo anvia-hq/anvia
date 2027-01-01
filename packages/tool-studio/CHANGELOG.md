@@ -1,5 +1,16 @@
 # @anvia/studio
 
+## 1.11.4
+
+### Patch Changes
+
+- 3d9644f: Allow `require()` of every entrypoint, so CommonJS code such as an Electron main process can load the packages on Node.js 22.12 or newer.
+- Updated dependencies [3d9644f]
+  - @anvia/client@1.12.2
+  - @anvia/graph@1.3.1
+  - @anvia/react@1.6.3
+  - @anvia/server@1.5.2
+
 ## 1.11.3
 
 ### Patch Changes

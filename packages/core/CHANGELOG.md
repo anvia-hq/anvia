@@ -1,5 +1,11 @@
 # @anvia/core
 
+## 1.29.1
+
+### Patch Changes
+
+- 3d9644f: Fix esbuild bundles of `@anvia/core` and packages that depend on it failing when the optional `@valibot/to-json-schema` peer dependency is not installed.
+
 ## 1.29.0
 
 ### Minor Changes

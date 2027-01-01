@@ -1,5 +1,15 @@
 # @anvia/extensions
 
+## 0.11.0
+
+### Minor Changes
+
+- 9ed424a: Add a `searchapi()` provider to `webSearch`, backed by SearchApi's Google engine.
+
+### Patch Changes
+
+- 3d9644f: Allow `require()` of every entrypoint, so CommonJS code such as an Electron main process can load the packages on Node.js 22.12 or newer.
+
 ## 0.10.0
 
 ### Minor Changes

@@ -1135,7 +1135,7 @@ multiple prompts. Trace parent propagation and prompt identity are independent.
 ## Documents
 
 Applications own file discovery, file reads, document parsing, source metadata, and per-file error
-policy. Core only provides deterministic in-memory text chunking:
+policy. Use core to split text in memory:
 
 ```ts
 import { readFile } from "node:fs/promises";
@@ -1156,7 +1156,112 @@ separator order and falls back to fixed-size splitting when none of those separa
 oversized section. Chunk offsets use JavaScript string indices and always identify the exact source
 slice.
 
-For the common vector ingestion path, embed and upsert raw text with one call:
+### Incremental ingestion
+
+Use a stable source ID for editable documents. Plain strings and objects without an ID use a
+content-derived ID, so editing them creates a new document. IDs beginning with `@anvia/` or
+containing `:chunk:` are reserved by the high-level index.
+
+```ts
+import { chunk, defineSource } from "@anvia/core/documents";
+import { createVectorIndex } from "@anvia/core/vector-store";
+
+const index = createVectorIndex({
+  store,
+  model: embeddingModel,
+  chunking: chunk.markdown({ split: chunk.recursive({ maxSize: 1200 }) }),
+  embeddingText: ({ text, metadata }) => [metadata?.heading, text].filter(Boolean).join("\n"),
+  ingestion: { path: "./private/docs.json", version: "1" },
+});
+
+const preview = await index.ingest({ id: "guide", text }, { dryRun: true });
+console.log(preview.summary);
+await index.ingest({ id: "guide", text });
+const matches = await index.retrieve("installation", { neighbors: 1 });
+```
+
+The shared `summary` counts added, updated, unchanged and deleted documents, added, updated,
+reused and removed chunk occurrences, actual generated and reused model inputs, and elapsed
+milliseconds. Dry runs split and compare inputs without setup, model calls or writes. Computation
+counters are zero during previews. Detailed results contain work performed in this call.
+Use `force: true` to regenerate model outputs and rewrite the supplied documents.
+
+Auto-provisioned indexes use recursive 1,000-character splitting with zero overlap by default.
+Pass `chunking: false` for whole documents. Lower-level indexes without auto-setup retain the
+whole-document default. Use `chunk.fixed()`, `chunk.recursive()`, `chunk.markdown()`,
+`chunk.sentences()`, `chunk.none()` or `chunk.contentDefined({ minSize, targetSize, maxSize })`.
+Markdown uses ATX headings outside fenced blocks. `chunk.tokens({ maxTokens, overlap, tokenizer })`
+takes a tokenizer returning lossless string segments. A custom sync or async function may return
+chunks with text, optional IDs, metadata and exact source offsets. Use pure callbacks. The index
+matches repeated passages individually and keeps ordering separate from identity. Use
+`index.document(id).chunks()` to inspect IDs, hashes, metadata and available offsets.
+Vector `granularity: "chunk"` stores independent records. Use this layout for neighbors
+on adapters that omit matched text. Grouped hits return no neighbors when a passage cannot
+be identified uniquely. The default groups passage embeddings
+by document. Hybrid indexes accept `keywordText` separately from `embeddingText`.
+
+For application-owned boundaries, supply the full ordered list with stable keys. Upserts
+preserve existing positions and append new keys. Delete the document to remove the last chunk.
+
+```ts
+await index.ingest({
+  id: "faq",
+  chunks: [
+    { id: "install", text: "Install with Bun." },
+    { id: "update", text: "Run bun update." },
+  ],
+});
+const faq = index.document("faq");
+await faq.upsert({ id: "install", text: "Install with Bun or npm." });
+await faq.delete("update");
+```
+
+Pass `id`, `text` and optional `metadata` callbacks directly to `ingest(rows, options)` or reuse a
+typed source. Both sync and async iterables work.
+
+```ts
+const articles = defineSource<{ slug: string; body: string }>({
+  id: (row) => row.slug,
+  text: (row) => row.body,
+  chunking: chunk.markdown(),
+});
+await index.sync(articles.from(rows), { scope: "blog" });
+const summary = await index.ingestBatches(articles.from(stream), {
+  scope: "blog",
+  sync: true,
+  batchSize: 100,
+});
+```
+
+`sync` requires explicit IDs and a nonempty scope. It deletes missing documents previously
+tracked in that scope after enumeration and writes succeed. Empty sync requires
+`allowEmpty: true`. A scope namespaces storage IDs. Use the same scope for subsequent
+`ingest`, `document`, and `delete` calls, for example `index.delete("post", { scope: "blog" })`. Scope does not restrict retrieval or enforce authorization.
+`ingest` and `sync` collect the input. `ingestBatches` commits successive batches and returns
+only the summary. Earlier batches survive an interruption. Pruning waits for the final batch.
+
+#### State and recovery
+
+By default each handle owns an in-memory manifest. To resume across restarts, set
+`ingestion.path` to a private JSON snapshot in an existing directory. Use a distinct file for
+each index and tenant, with one writer and no out-of-band mutations. Anvia serializes mutations
+on one handle and replaces the snapshot by rename. It retains the manifest, source text and
+up to `maxArtifacts` cached outputs (default 10,000). Protect the file like the source data.
+Removed content can remain in cached outputs until eviction. Set `maxArtifacts: 0` to disable
+retention of model outputs between successful calls. The manifest remains proportional to the
+corpus. Snapshots are rewritten as a whole and are intended for single-writer workloads.
+
+Sync, neighboring passages, chunk edits and reuse depend on this manifest. Without it a
+reopened handle cannot discover past scope membership. Chunk record cleanup can also use
+`store.inspect()` when available. Keep the same layout and snapshot for stores without inspection.
+Use a fresh snapshot when rebuilding a database. Retry interrupted writes with the same input.
+Separate store operations are not atomic. Bump `ingestion.version` when changing custom
+processing behavior that cannot be inferred from inputs, or set a model's `cacheKey` to
+distinguish encoding settings sharing a model ID.
+
+### Low-level vector ingestion
+
+Embed and upsert raw text with one call:
 
 ```ts
 import { ingestVectorText } from "@anvia/core/vector-store";
@@ -1189,6 +1294,15 @@ are rejected. An omitted cursor starts at zero. `parseVectorInspectCursor()` and
 `VectorInspectCursorError` are exported from `@anvia/core/vector-store`; invalid cursors throw
 this `RangeError` subclass, identifiable with `VectorInspectCursorError.isCursorError(error)`.
 Other vector-store adapters may use different opaque cursor formats.
+
+`createBm25Model()` from `@anvia/core/embeddings` is a dependency-free `SparseEmbeddingModel` for the
+keyword side of hybrid search. Pass it as `models.sparse` with a dense model. It matches whole words
+without stemming and ignores common English words. Set `stopwords` or `tokenize` for other languages;
+text written without spaces, such as Chinese or Japanese, needs a custom `tokenize`. Use the same
+options for indexing and querying. The vector store must apply inverse document frequency (IDF), which
+the model declares with `requiresIdf`. Pass the model to the store too, such as `sparse` in
+`@anvia/qdrant`, and it is set up for you. Custom `searchHybrid()` implementations should throw when a
+request has `requiresIdf: true` and they do not apply IDF.
 
 `embedTexts()`, `embedSparseTexts()`, and `embedDocuments()` require exactly one embedding per
 requested text in every provider batch. Short and long batches reject before results are flattened
@@ -1316,6 +1430,15 @@ Text and structural metrics do not call a model:
 - `matches`, `doesNotMatch`, `maxLength`, and `requiredFields`
 
 `semanticSimilarity` calls an embedding model to compare meanings.
+
+Search metrics score retrieval without calling a model. Set `case.expected` to the document ids that
+should be found, and return search results, such as `index.retrieve(query)`, from the target:
+
+- `recallAtK({ k })`: the share of expected documents in the top `k` results
+- `reciprocalRank()`: how high the first expected document ranks (`1` for first, `0.5` for second)
+
+Use them with `compareEvalTargets()` to compare search settings on your own questions. When the target
+returns something else, pass `retrieved` to select the ids.
 
 Judge metrics call a completion model and record their evaluation token usage:
 

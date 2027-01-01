@@ -15,6 +15,12 @@ import {
   type PineconeNamespaceLike,
   type PineconeVectorStoreOptions,
 } from "./types.js";
+function assertNonEmptyString(value: string, name: string): void {
+  if (value === "" || value.trim() === "") {
+    throw new TypeError(`${name} must be a non-empty string.`);
+  }
+}
+
 export class PineconeVectorStore<
   T,
   Metadata extends VectorMetadata = VectorMetadata,
@@ -24,6 +30,8 @@ export class PineconeVectorStore<
     readonly options: PineconeVectorStoreOptions,
   ) {
     assertDimensions(options.dimensions);
+    assertNonEmptyString(options.indexName, "indexName");
+    assertNonEmptyString(options.namespace ?? "", "namespace");
   }
   async ensure(): Promise<void> {
     const client = await this.owner.nativeClient();

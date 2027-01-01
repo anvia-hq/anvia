@@ -276,6 +276,17 @@ describe("Drizzle memory public API", () => {
     expect(db.errors).toHaveLength(0);
   });
 
+  it("ensure() validates configured tables through a non-mutating read path", async () => {
+    const db = new FakeDrizzleDb();
+    const store = new DrizzleMemoryStore({ db });
+
+    await expect(store.ensure()).resolves.toBeUndefined();
+    expect(db.events).toEqual([]);
+    expect(db.sessions.size).toBe(0);
+    expect(db.messages).toHaveLength(0);
+    expect(db.errors).toHaveLength(0);
+  });
+
   it("rejects databases without transaction support", () => {
     const db = new FakeDrizzleDb();
     const withoutTransactions = {

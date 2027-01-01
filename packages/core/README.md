@@ -138,3 +138,10 @@ const outcome = await stream.result;
 
 For HTTP adapters whose consumption starts later, pass the stream without reading
 its final promises first; capture terminal outcome events while forwarding events.
+
+## Incremental ingestion
+
+Use a stable ID to replace a document. `index.ingest({ id, text })` skips unchanged documents.
+Use `index.sync(documents, { scope: "docs" })` for a complete collection. The
+[ingestion guide](../../docs/packages/core.md#incremental-ingestion) covers chunkers, snapshots,
+individual chunk edits and batch processing.

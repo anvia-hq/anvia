@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import type { TextDocument } from "../src/documents";
+import type { VectorMetadata } from "../src/embeddings";
 import {
   Agent,
   createContextSource,
@@ -1025,6 +1027,18 @@ describe("vector stores and retrieval", () => {
         granularity: "chunk",
       }),
     ).rejects.toThrow(/reserved key "chunkIndex"/);
+  });
+
+  it("prepares the store before the first ingest only when autoEnsure is set", async () => {
+    const store = new InMemoryVectorStore<TextDocument<VectorMetadata>>();
+    const ensure = vi.spyOn(store, "ensure");
+    await createVectorIndex({ model: new KeywordModel(), store }).ingest("cat");
+    expect(ensure).not.toHaveBeenCalled();
+    const index = createVectorIndex({ model: new KeywordModel(), store, autoEnsure: true });
+    ensure.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(index.ingest("cat")).rejects.toThrow("unavailable");
+    await Promise.all([index.ingest("cat"), index.ingest("dog")]);
+    expect(ensure).toHaveBeenCalledTimes(2);
   });
 
   it("formats TextDocument vector context cleanly and supports ContextSource on Agent", async () => {

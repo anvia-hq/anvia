@@ -1,16 +1,29 @@
-import { createHash } from "node:crypto";
+import {
+  createIngestion,
+  chunkTextInput,
+  type IngestionConfig,
+  type IngestionOptions,
+  type IngestionMethods,
+  type IndexedChunk,
+  type Chunking,
+  type SourceDocument,
+  type DocumentStream,
+} from "../documents";
+import { embedTexts, embedSparseTexts, type EmbeddedDocument } from "../embeddings";
 import { createVectorContext, type VectorContext } from "../agent/vector-context";
 import type { Document, JsonObject } from "../completion";
-import type { TextDocument, TextDocumentChunkingOptions } from "../documents";
+import type { TextDocument } from "../documents";
 import type { EmbeddingModel, SparseEmbeddingModel, VectorMetadata } from "../embeddings";
 import { throwIfAborted } from "../internal/abort";
 import type { RetrySetting } from "../retry";
 import type { Tool } from "../tool/tool";
 import {
-  ingestVectorDocuments,
+  validateVectorMetadata,
+  collectChunkRecordIds,
   type IngestVectorDocumentsResult,
   type VectorIngestGranularity,
 } from "./ingest";
+import { matchesVectorFilter } from "./filter";
 import { retrieveDocuments } from "./retrieve";
 import type {
   HybridVectorStore,
@@ -23,28 +36,27 @@ import type {
 } from "./types";
 
 export type VectorIndexDocumentInput<Metadata extends VectorMetadata = VectorMetadata> =
-  | string
-  | Readonly<{
-      id?: string | undefined;
-      text: string;
-      metadata?: Metadata | undefined;
-    }>;
-
+  SourceDocument<Metadata>;
 export type VectorIndexIngestInput<Metadata extends VectorMetadata = VectorMetadata> =
   | VectorIndexDocumentInput<Metadata>
-  | readonly VectorIndexDocumentInput<Metadata>[];
-
-export type VectorIndexIngestOptions = Readonly<{
-  chunking?: TextDocumentChunkingOptions | undefined;
-  granularity?: VectorIngestGranularity | undefined;
-  retries?: RetrySetting | undefined;
-  concurrency?: number | undefined;
-  providerOptions?: JsonObject | undefined;
-  abortSignal?: AbortSignal | undefined;
-}>;
+  | DocumentStream<VectorIndexDocumentInput<Metadata>>;
+export type VectorIndexIngestOptions = IngestionOptions &
+  Readonly<{
+    onProgress?: (event: {
+      stage: "chunk" | "embed" | "write";
+      completed: number;
+      total: number;
+    }) => void;
+    granularity?: VectorIngestGranularity | undefined;
+    retries?: RetrySetting | undefined;
+    concurrency?: number | undefined;
+    providerOptions?: JsonObject | undefined;
+    abortSignal?: AbortSignal | undefined;
+  }>;
 
 export type VectorIndexRetrieveOptions<Metadata extends VectorMetadata = VectorMetadata> =
   Readonly<{
+    neighbors?: number;
     topK?: number | undefined;
     minScore?: number | undefined;
     filter?: VectorFilterInput | undefined;
@@ -79,7 +91,10 @@ export type VectorIndexContextOptions<Metadata extends VectorMetadata = VectorMe
 }>;
 
 type VectorIndexBaseOptions<Metadata extends VectorMetadata = VectorMetadata> = Readonly<{
-  chunking?: TextDocumentChunkingOptions | undefined;
+  chunking?: Chunking | undefined;
+  ingestion?: IngestionConfig;
+  embeddingText?: (chunk: IndexedChunk<Metadata>) => string;
+  keywordText?: (chunk: IndexedChunk<Metadata>) => string;
   granularity?: VectorIngestGranularity | undefined;
   topK?: number | undefined;
   minScore?: number | undefined;
@@ -88,6 +103,8 @@ type VectorIndexBaseOptions<Metadata extends VectorMetadata = VectorMetadata> = 
   candidateTopK?: number | undefined;
   retries?: RetrySetting | undefined;
   concurrency?: number | undefined;
+  /** Call `store.ensure()` before the first `ingest()`. Defaults to `false`. */
+  autoEnsure?: boolean | undefined;
 }>;
 
 export type CreateDenseVectorIndexOptions<Metadata extends VectorMetadata = VectorMetadata> =
@@ -111,41 +128,39 @@ export type CreateVectorIndexOptions<Metadata extends VectorMetadata = VectorMet
   | CreateDenseVectorIndexOptions<Metadata>
   | CreateHybridVectorIndexOptions<Metadata>;
 
-export interface VectorIndex<Metadata extends VectorMetadata = VectorMetadata> {
+export interface VectorIndex<
+  Metadata extends VectorMetadata = VectorMetadata,
+> extends IngestionMethods<
+  Metadata,
+  VectorIndexIngestOptions,
+  IngestVectorDocumentsResult<Metadata>
+> {
   readonly store: VectorStore<TextDocument<Metadata>, Metadata>;
   ensure(): Promise<void>;
   validate(): Promise<void>;
   /**
-   * Ingest one or more documents into the vector index.
-   *
-   * Plain-string inputs and objects without an explicit `id` derive a deterministic
-   * content-hash id, so pass an explicit `{ id, text }` if you plan to replace or
-   * delete the document by id later.
-   */
-  ingest(
-    input: VectorIndexIngestInput<Metadata>,
-    options?: VectorIndexIngestOptions,
-  ): Promise<IngestVectorDocumentsResult<Metadata>>;
-  /**
    * Delete documents by id from the underlying store.
    *
-   * When the index uses `granularity: "chunk"`, document ids are resolved to their
-   * stored chunk record ids via `store.inspect()`. Always configure `granularity: "chunk"`
-   * on `createVectorIndex()` (or pass `{ granularity: "chunk" }` here) when attaching to
-   * a persistent store holding chunk-granularity records. Chunk-granularity deletion
-   * requires a store that implements `inspect()`; otherwise call `store.delete()` directly
-   * with chunk record ids.
+   * Chunk records are resolved from the manifest or via store.inspect().
+   * Reopen with the same ingestion path and granularity for persistent indexes.
    */
   delete(
     documentIds: string | readonly string[],
     options?: Omit<VectorStoreDeleteOptions, "documentIds"> & {
       granularity?: VectorIngestGranularity | undefined;
+      scope?: string;
     },
   ): Promise<void>;
   retrieve(
     query: string,
     options?: VectorIndexRetrieveOptions<Metadata>,
-  ): Promise<Array<VectorSearchResult<TextDocument<Metadata>, Metadata>>>;
+  ): Promise<
+    Array<
+      VectorSearchResult<TextDocument<Metadata>, Metadata> & {
+        neighbors?: readonly IndexedChunk<Metadata>[];
+      }
+    >
+  >;
   asTool(
     options: VectorIndexToolOptions<Metadata>,
   ): Tool<
@@ -170,69 +185,213 @@ export function buildVectorIndex<Metadata extends VectorMetadata = VectorMetadat
   const store = options.store ?? deps.createDefaultStore<Metadata>();
   const isHybrid = "models" in options && options.models !== undefined;
   let usesChunkGranularity = options.granularity === "chunk";
+  let ensured: Promise<void> | undefined;
 
+  function ensureOnce(): Promise<void> {
+    ensured ??= store.ensure().catch((error: unknown) => {
+      ensured = undefined;
+      throw error;
+    });
+    return ensured;
+  }
+
+  async function remove(
+    documentIds: string | readonly string[],
+    deleteOptions: Omit<VectorStoreDeleteOptions, "documentIds"> & {
+      granularity?: VectorIngestGranularity | undefined;
+    } = {},
+    previous: readonly {
+      layout: string;
+      pendingIds?: string[];
+      chunks: IndexedChunk<Metadata>[];
+    }[] = [],
+  ) {
+    if (store.delete === undefined) {
+      throw new TypeError("The configured vector store does not support delete().");
+    }
+
+    throwIfAborted(deleteOptions.abortSignal);
+    const rawIds = Array.isArray(documentIds) ? documentIds : [documentIds];
+    const ids = [...new Set(rawIds)];
+
+    if (ids.length === 0) {
+      return;
+    }
+
+    let recordIds: readonly string[] = ids;
+    const deleteAsChunks =
+      deleteOptions.granularity === "chunk" ||
+      (deleteOptions.granularity === undefined && usesChunkGranularity);
+
+    if (previous.length === ids.length) {
+      recordIds = previous
+        .flatMap((entry) => (entry.layout === "chunk" ? entry.chunks.map((c) => c.id) : []))
+        .concat(
+          ids,
+          previous.flatMap((entry) => entry.pendingIds ?? []),
+        );
+    } else if (deleteAsChunks) {
+      if (store.inspect === undefined) {
+        throw new TypeError(
+          "Deleting by document id on a chunk-granularity vector index requires a store that implements inspect(); call store.delete() directly with chunk record ids instead.",
+        );
+      }
+
+      const chunkIds = await collectChunkRecordIds(store, ids, deleteOptions);
+      recordIds = [...new Set([...ids, ...chunkIds])];
+    }
+
+    await store.delete({
+      documentIds: recordIds,
+      providerOptions: deleteOptions.providerOptions,
+      abortSignal: deleteOptions.abortSignal,
+    });
+  }
+  const dense = isHybrid ? options.models.dense : options.model;
+  const embeddingText = chunkTextInput(options.embeddingText);
+  const keywordText = chunkTextInput(options.keywordText);
+  const lifecycle = createIngestion<
+    Metadata,
+    VectorIndexIngestOptions,
+    IngestVectorDocumentsResult<Metadata>
+  >({
+    ingestion: options.ingestion,
+    chunking: options.chunking ?? (options.autoEnsure ? {} : false),
+    layout: (o) => o.granularity ?? options.granularity ?? "document",
+    fingerprint: (o, parts) => [
+      dense.provider,
+      dense.modelId,
+      dense.dimensions,
+      dense.cacheKey,
+      options.models?.sparse.provider,
+      options.models?.sparse.modelId,
+      options.models?.sparse.cacheKey,
+      o.providerOptions,
+      parts.map((c) => [embeddingText(c), keywordText(c)]),
+    ],
+    remove,
+    validate({ documents, chunks }, o) {
+      const granularity = o.granularity ?? options.granularity ?? "document";
+      for (const doc of documents) validateVectorMetadata(doc.metadata, doc.id, granularity);
+      for (const part of chunks)
+        validateVectorMetadata(part.metadata, part.documentId, granularity);
+    },
+    async write({ documents, chunks, previous, cache, changed }, o) {
+      const granularity = o.granularity ?? options.granularity ?? "document";
+      const progress = (stage: "chunk" | "embed" | "write") =>
+        o.onProgress?.({ stage, completed: chunks.length, total: chunks.length });
+      progress("chunk");
+
+      if (o.dryRun || !documents.length) return { documents: [] };
+
+      if (options.autoEnsure) await ensureOnce();
+
+      const byChunk = granularity === "chunk";
+      usesChunkGranularity ||= byChunk;
+      const obsolete = new Set<string>();
+
+      if (
+        byChunk ||
+        previous.some(
+          (entry) => entry.layout === "chunk" || entry.pendingIds.some((id) => id !== entry.id),
+        )
+      ) {
+        if (!store.delete) throw new Error("Chunk replacement requires delete()");
+
+        const ids = documents.map((doc) => doc.id);
+        const current = new Set(byChunk ? chunks.map((c) => c.id) : ids);
+        const known = previous
+          .filter((entry) => entry.layout === "chunk")
+          .flatMap((entry) => entry.chunks.map((c) => c.id));
+        const stored = new Set(known.concat(previous.flatMap((entry) => entry.pendingIds ?? [])));
+
+        if (store.inspect)
+          for (const id of await collectChunkRecordIds(store, ids, o)) stored.add(id);
+
+        for (const id of stored) if (!current.has(id)) obsolete.add(id);
+
+        if (byChunk)
+          for (const entry of previous) if (entry.layout === "document") obsolete.add(entry.id);
+      }
+
+      if (byChunk) chunks = chunks.filter((c) => changed.has(c.id));
+
+      const shared = {
+        concurrency: o.concurrency ?? options.concurrency,
+        retries: o.retries ?? options.retries,
+        abortSignal: o.abortSignal,
+      };
+      const [vectors, keywords] = await Promise.all([
+        embedTexts({
+          ...shared,
+          model: cache.dense(dense),
+          texts: chunks.map((c) => embeddingText(c)),
+        }),
+        isHybrid
+          ? embedSparseTexts({
+              ...shared,
+              model: cache.sparse(options.models.sparse),
+              texts: chunks.map((c) => keywordText(c)),
+            })
+          : undefined,
+      ]);
+      progress("embed");
+      const records = new Map<string, EmbeddedDocument<TextDocument<Metadata>, Metadata>>();
+      const sources = new Map(documents.map((doc) => [doc.id, doc]));
+      for (const [i, c] of chunks.entries()) {
+        const metadata = byChunk
+          ? ({
+              ...c.metadata,
+              documentId: c.documentId,
+              chunkIndex: c.index,
+            } as unknown as Metadata)
+          : sources.get(c.documentId)?.metadata;
+        const document = byChunk
+          ? { id: c.id, text: c.text, metadata }
+          : sources.get(c.documentId)!;
+        const record =
+          records.get(document.id) ??
+          ({
+            id: document.id,
+            document,
+            metadata,
+            embeddings: [],
+            sparseEmbeddings: keywords ? [] : undefined,
+          } as EmbeddedDocument<TextDocument<Metadata>, Metadata>);
+        record.embeddings.push({ ...vectors.embeddings[i]!, document: c.text });
+
+        if (keywords)
+          record.sparseEmbeddings!.push({ ...keywords.embeddings[i]!, document: c.text });
+
+        records.set(document.id, record);
+      }
+      const embedded = [...records.values()];
+      o.abortSignal?.throwIfAborted();
+
+      if (embedded.length)
+        await store.upsert({ documents: embedded, providerOptions: o.providerOptions });
+
+      if (obsolete.size)
+        await store.delete!({
+          documentIds: [...obsolete],
+          providerOptions: o.providerOptions,
+          abortSignal: o.abortSignal,
+        });
+
+      progress("write");
+      return { documents: embedded };
+    },
+  });
   return {
     store,
     ensure: () => store.ensure(),
     validate: () => store.validate(),
-    ingest: (input, ingestOptions = {}) => {
-      const documents = normalizeIngestDocuments(input);
-      const granularity = ingestOptions.granularity ?? options.granularity;
-
-      if (granularity === "chunk") {
-        usesChunkGranularity = true;
-      }
-
-      const shared = {
-        store,
-        documents,
-        chunking: ingestOptions.chunking ?? options.chunking,
-        granularity,
-        retries: ingestOptions.retries ?? options.retries,
-        concurrency: ingestOptions.concurrency ?? options.concurrency,
-        providerOptions: ingestOptions.providerOptions,
-        abortSignal: ingestOptions.abortSignal,
-      };
-      return isHybrid
-        ? ingestVectorDocuments({ ...shared, models: options.models })
-        : ingestVectorDocuments({ ...shared, model: options.model });
+    ...lifecycle.methods,
+    delete: async (ids, o) => {
+      const keys = lifecycle.resolveIds(ids, o?.scope);
+      return lifecycle.forget(keys, (prior) => remove(keys, o, prior));
     },
-    delete: async (documentIds, deleteOptions = {}) => {
-      if (store.delete === undefined) {
-        throw new TypeError("The configured vector store does not support delete().");
-      }
-
-      throwIfAborted(deleteOptions.abortSignal);
-      const rawIds = Array.isArray(documentIds) ? documentIds : [documentIds];
-      const ids = [...new Set(rawIds)];
-
-      if (ids.length === 0) {
-        return;
-      }
-
-      let recordIds: readonly string[] = ids;
-      const deleteAsChunks =
-        deleteOptions.granularity === "chunk" ||
-        (deleteOptions.granularity === undefined && usesChunkGranularity);
-
-      if (deleteAsChunks) {
-        if (store.inspect === undefined) {
-          throw new TypeError(
-            "Deleting by document id on a chunk-granularity vector index requires a store that implements inspect(); call store.delete() directly with chunk record ids instead.",
-          );
-        }
-
-        const chunkIds = await collectChunkRecordIds(store, ids, deleteOptions);
-        recordIds = [...new Set([...ids, ...chunkIds])];
-      }
-
-      await store.delete({
-        documentIds: recordIds,
-        providerOptions: deleteOptions.providerOptions,
-        abortSignal: deleteOptions.abortSignal,
-      });
-    },
-    retrieve: (query, retrieveOptions = {}) => {
+    retrieve: async (query, retrieveOptions = {}) => {
       const shared = {
         query,
         topK: retrieveOptions.topK ?? options.topK,
@@ -243,14 +402,37 @@ export function buildVectorIndex<Metadata extends VectorMetadata = VectorMetadat
         retries: retrieveOptions.retries ?? options.retries,
         abortSignal: retrieveOptions.abortSignal,
       };
-      return isHybrid
+      const results = await (isHybrid
         ? retrieveDocuments({
             ...shared,
             store: store as HybridVectorStore<TextDocument<Metadata>, Metadata>,
             models: options.models,
             fusion: retrieveOptions.fusion ?? options.fusion,
           })
-        : retrieveDocuments({ ...shared, store, model: options.model });
+        : retrieveDocuments({ ...shared, store, model: options.model }));
+
+      if (!retrieveOptions.neighbors) return results;
+
+      await lifecycle.ready();
+      return results.map((result) => {
+        const id =
+          typeof result.metadata?.documentId === "string" &&
+          result.id.startsWith(result.metadata.documentId + ":chunk:")
+            ? result.metadata.documentId
+            : result.id;
+        const index =
+          id === result.id
+            ? lifecycle.matchedIndex(id, result.matchedText)
+            : Number(result.metadata?.chunkIndex);
+
+        if (index === undefined || !Number.isSafeInteger(index))
+          return { ...result, neighbors: [] };
+
+        const neighbors = lifecycle
+          .neighbors(id, index, retrieveOptions.neighbors!)
+          .filter((c) => c.index !== index && matchesVectorFilter(c.metadata, shared.filter));
+        return { ...result, neighbors };
+      });
     },
     asTool: (toolOptions) => {
       const shared = {
@@ -314,96 +496,4 @@ export function buildVectorIndex<Metadata extends VectorMetadata = VectorMetadat
           });
     },
   };
-}
-
-const INSPECT_DELETE_BATCH_SIZE = 500;
-const INSPECT_DELETE_PAGE_SIZE = 1000;
-
-async function collectChunkRecordIds<Metadata extends VectorMetadata>(
-  store: VectorStore<TextDocument<Metadata>, Metadata>,
-  documentIds: readonly string[],
-  options: Omit<VectorStoreDeleteOptions, "documentIds">,
-): Promise<string[]> {
-  const inspect = store.inspect;
-
-  if (inspect === undefined) {
-    return [];
-  }
-
-  const chunkIds: string[] = [];
-  for (let start = 0; start < documentIds.length; start += INSPECT_DELETE_BATCH_SIZE) {
-    const batch = documentIds.slice(start, start + INSPECT_DELETE_BATCH_SIZE);
-    let cursor: string | undefined;
-    const seenCursors = new Set<string>();
-
-    do {
-      throwIfAborted(options.abortSignal);
-      const page = await inspect.call(store, {
-        limit: INSPECT_DELETE_PAGE_SIZE,
-        cursor,
-        filter: { type: "in", key: "documentId", values: batch },
-        providerOptions: options.providerOptions,
-        abortSignal: options.abortSignal,
-      });
-      for (const item of page.items) {
-        chunkIds.push(item.id);
-      }
-
-      if (page.nextCursor === undefined) {
-        break;
-      }
-
-      if (seenCursors.has(page.nextCursor)) {
-        throw new Error(
-          `Vector store inspect() returned a repeated cursor (${page.nextCursor}) while resolving chunk ids for deletion.`,
-        );
-      }
-
-      seenCursors.add(page.nextCursor);
-      cursor = page.nextCursor;
-    } while (cursor !== undefined);
-  }
-  return chunkIds;
-}
-
-function normalizeIngestDocuments<Metadata extends VectorMetadata>(
-  input: VectorIndexIngestInput<Metadata>,
-): TextDocument<Metadata>[] {
-  const items = Array.isArray(input) ? input : [input];
-  const documents: TextDocument<Metadata>[] = [];
-  const autoDerivedIndexById = new Map<string, number>();
-
-  for (const item of items) {
-    const isAutoId = typeof item === "string" || item.id === undefined;
-    let doc: TextDocument<Metadata>;
-
-    if (typeof item === "string") {
-      doc = { id: stableTextId(item), text: item };
-    } else {
-      const id = item.id ?? stableTextId(item.text);
-      doc =
-        item.metadata === undefined
-          ? { id, text: item.text }
-          : { id, text: item.text, metadata: item.metadata };
-    }
-
-    if (isAutoId) {
-      const existingIndex = autoDerivedIndexById.get(doc.id);
-
-      if (existingIndex !== undefined) {
-        documents[existingIndex] = doc;
-        continue;
-      }
-
-      autoDerivedIndexById.set(doc.id, documents.length);
-    }
-
-    documents.push(doc);
-  }
-
-  return documents;
-}
-
-function stableTextId(text: string): string {
-  return `doc_${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
 }

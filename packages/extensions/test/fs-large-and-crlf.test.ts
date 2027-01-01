@@ -37,6 +37,7 @@ describe("edit_file line endings", () => {
 
   it.each([
     ["a one-line match in a CRLF file", "a\r\nb\r\n", "a", "x\ny", "x\r\ny\r\nb\r\n"],
+    ["a CRLF file when the match starts at a line break", "a\r\nb\r\n", "\nb", "\nx", "a\r\nx\r\n"],
     ["an LF file", "a\nb\n", "a\nb", "x\ny", "x\ny\n"],
     ["CRLF input for an LF file", "a\nb\nc", "a\r\nb", "x", "x\nc"],
     ["the CRLF part of a mixed file", "a\nb\r\nc\r\nd\n", "b\nc", "x\ny", "a\nx\r\ny\r\nd\n"],

@@ -47,6 +47,7 @@ export function executeChildProcess(options: {
     let timedOut = false;
     let settled = false;
     let exited = false;
+    let closed = false;
     let terminating = false;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -59,28 +60,34 @@ export function executeChildProcess(options: {
     };
 
     const terminateChild = (): void => {
-      if (exited || terminating || child.pid === undefined) return;
+      if (closed || terminating || child.pid === undefined) return;
 
       terminating = true;
       const pid = child.pid;
 
       if (!useProcessGroup) {
+        /** taskkill finds descendants through the command itself, so it must still be running. */
+        if (exited) return;
+
         killWindowsProcessTree(pid, () => {
           if (!exited) child.kill();
         });
         return;
       }
 
+      /** The group outlives the command while background processes it started are running. */
       try {
-        process.kill(-pid, "SIGTERM");
+        process.kill(-pid, exited ? "SIGKILL" : "SIGTERM");
       } catch {
         return;
       }
 
+      if (exited) return;
+
       killTimer = setTimeout(() => {
         killTimer = undefined;
 
-        if (exited) return;
+        if (closed) return;
 
         try {
           process.kill(-pid, "SIGKILL");
@@ -96,7 +103,7 @@ export function executeChildProcess(options: {
       clearTimeout(closeTimer);
       options.abortSignal?.removeEventListener("abort", onAbort);
 
-      if (exited) {
+      if (closed) {
         clearKillTimer();
       }
     };
@@ -156,11 +163,11 @@ export function executeChildProcess(options: {
 
     child.once("exit", () => {
       exited = true;
-      clearKillTimer();
     });
 
     child.on("error", (error) => {
       exited = true;
+      closed = true;
       clearKillTimer();
 
       if (settled) return;
@@ -172,6 +179,7 @@ export function executeChildProcess(options: {
 
     child.on("close", (exitCode, signal) => {
       exited = true;
+      closed = true;
       clearKillTimer();
       finish(exitCode, signal);
     });

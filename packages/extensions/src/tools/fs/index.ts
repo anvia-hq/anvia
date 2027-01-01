@@ -505,9 +505,8 @@ function findLiteralLines(
 }
 
 /**
- * Replaces every occurrence of `oldText`. `read_file` returns `\n` line endings, so a block that
- * is not found as written is matched again with line endings ignored, and the file's own line
- * endings are kept in the replacement.
+ * Replaces every occurrence of `oldText`. `read_file` returns `\n` line endings, so `\r\n` and
+ * `\n` match each other, and the file's own line endings are kept in the replacement.
  */
 function replaceTextBlock(
   existing: string,
@@ -516,15 +515,6 @@ function replaceTextBlock(
 ): { updated: string; occurrences: number } {
   const usesCrlfOnly = existing.includes("\r\n") && !/(?:^|[^\r])\n/.test(existing);
   const crlfText = newText.replace(/\r?\n/g, "\r\n");
-  const exactParts = existing.split(oldText);
-
-  if (exactParts.length > 1) {
-    return {
-      updated: exactParts.join(usesCrlfOnly ? crlfText : newText),
-      occurrences: exactParts.length - 1,
-    };
-  }
-
   const needle = oldText.replace(/\r\n/g, "\n");
   const parts = existing.replace(/\r\n/g, "\n").split(needle);
   let updated = "";
@@ -538,7 +528,8 @@ function replaceTextBlock(
     if (index === parts.length - 1) break;
 
     const matchEnd = advancePastText(existing, position, needle);
-    updated += existing.slice(position, matchEnd).includes("\r\n") ? crlfText : newText;
+    const keepCrlf = usesCrlfOnly || existing.slice(position, matchEnd).includes("\r\n");
+    updated += keepCrlf ? crlfText : newText;
     position = matchEnd;
   }
 

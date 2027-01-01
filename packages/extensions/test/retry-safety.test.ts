@@ -1,7 +1,13 @@
 import { createTool, type ToolkitOptions } from "@anvia/core/tool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { withToolRetry, withToolTimeout, type ToolRetryOptions } from "../src/tools";
+import {
+  withToolCache,
+  withToolRetry,
+  withToolSummary,
+  withToolTimeout,
+  type ToolRetryOptions,
+} from "../src/tools";
 import { email, type EmailToolName } from "../src/tools/email";
 import { httpClient } from "../src/tools/http";
 
@@ -32,6 +38,14 @@ describe("withToolRetry default", () => {
   ])("sends an email once %s", async (_name, options) => {
     const { sent, toolkit } = failingEmail(options);
     const wrapped = withToolRetry(withToolTimeout(toolkit, { timeoutMs: 5_000 }), retry);
+
+    await expect(wrapped.tools[0]!.call(message)).rejects.toThrow(/connection lost/);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends an email once through the other wrappers", async () => {
+    const { sent, toolkit } = failingEmail({ requiresApproval: false });
+    const wrapped = withToolRetry(withToolSummary(withToolCache(toolkit, { ttlMs: 1_000 })), retry);
 
     await expect(wrapped.tools[0]!.call(message)).rejects.toThrow(/connection lost/);
     expect(sent).toHaveLength(1);

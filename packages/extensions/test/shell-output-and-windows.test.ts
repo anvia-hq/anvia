@@ -81,6 +81,38 @@ describe("command timeouts", () => {
   }, 25_000);
 });
 
+describe.skipIf(process.platform === "win32")("POSIX command timeouts", () => {
+  const isRunning = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it.each([
+    ["after the command itself exited", "", ""],
+    ["that ignores SIGTERM", "process.on('SIGTERM', () => {});", "setTimeout(() => {}, 30000);"],
+  ])(
+    "stops a background process %s",
+    async (_name, childSetup, parentWait) => {
+      const childCode = `${childSetup}setTimeout(() => {}, 30000)`;
+      const script = `const child = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(childCode)}], { stdio: "inherit" }); console.log(child.pid); child.unref(); ${parentWait}`;
+      const result = await run(
+        { command: process.execPath, args: ["-e", script] },
+        { timeoutMs: 1_500 },
+      );
+
+      expect(result.timedOut).toBe(true);
+      const pid = Number(result.stdout);
+      expect(pid).toBeGreaterThan(0);
+      await expect.poll(() => isRunning(pid), { timeout: 5_000 }).toBe(false);
+    },
+    20_000,
+  );
+});
+
 describe("buildBatchCommandArgs", () => {
   it("quotes every value and doubles trailing backslashes", () => {
     expect(buildBatchCommandArgs("C:\\bin\\npm.cmd", ["run", "a&b", "dir\\"])).toEqual([

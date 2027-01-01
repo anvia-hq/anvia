@@ -7,6 +7,7 @@ import {
   type Toolkit,
   type ToolRequiresApproval,
 } from "@anvia/core/tool";
+import { copyNonRepeatable } from "../internal/non-repeatable";
 
 export type ToolSummaryEvent = {
   toolName: string;
@@ -348,6 +349,8 @@ export function withToolSummary<T extends AnyTool | Toolkit>(
     if (sourceRecord[SKILL_TOOL_SYMBOL] === true) {
       Object.defineProperty(wrapped, SKILL_TOOL_SYMBOL, { value: true });
     }
+
+    copyNonRepeatable(tool, wrapped);
 
     return wrapped;
   };

@@ -90,13 +90,13 @@ function audioFromJson(value: unknown): Uint8Array {
   return new Uint8Array(Buffer.from(base64, "base64"));
 }
 
-function mediaTypeFromJson(value: unknown): string | undefined {
+function mediaTypeFromJson(value: unknown): string {
   if (!isObject(value)) {
-    return undefined;
+    return "audio/mpeg";
   }
 
-  const mediaType = value.media_type ?? value.mime_type;
-  return typeof mediaType === "string" ? mediaType : undefined;
+  const mediaType = value.media_type ?? value.mime_type ?? "audio/mpeg";
+  return typeof mediaType === "string" ? mediaType : "audio/mpeg";
 }
 
 function jsonObject(value: unknown, operation: string): JsonObject {

@@ -87,7 +87,8 @@ Most publishable packages expose `./dist/index.js` and `./dist/index.d.ts`.
 
 1. Add or update the source file.
 2. Update the package `build` command if a new tsdown entry is needed.
-3. Update `exports` in the package `package.json`.
+3. Update `exports` in the package `package.json`. Give each entrypoint `types`, `import`, and a
+   `default` equal to `import`, so `require()` can load it too.
 4. Update public re-exports from the relevant `src/index.ts` or subpath index.
 5. Add or update tests.
 6. Update package documentation and note any external documentation impact when public symbols

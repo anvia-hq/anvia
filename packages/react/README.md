@@ -88,5 +88,6 @@ matching response on your server. Provider credentials and Agent continuations s
 ## Learn more
 
 - [React guide](https://github.com/anvia-hq/anvia/blob/main/docs/packages/react.md)
+- [Desktop apps: Electron and Electrobun](https://github.com/anvia-hq/anvia/blob/main/docs/guides/desktop.md)
 - [Editable components CLI](https://github.com/anvia-hq/anvia/tree/main/packages/cli#readme)
 - [Server response helpers](https://github.com/anvia-hq/anvia/tree/main/packages/server#readme)

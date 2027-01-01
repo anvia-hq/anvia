@@ -142,19 +142,20 @@ type ValibotToJsonSchemaModule = {
 
 let valibotToJsonSchemaModule: Promise<ValibotToJsonSchemaModule> | undefined;
 
-async function loadValibotToJsonSchema(): Promise<ValibotToJsonSchemaModule> {
-  valibotToJsonSchemaModule ??=
-    import("@valibot/to-json-schema") as unknown as Promise<ValibotToJsonSchemaModule>;
-  try {
-    return await valibotToJsonSchemaModule;
-  } catch (error) {
+/**
+ * The `.catch()` sits directly on the `import()` call because that is how esbuild recognizes an
+ * optional dependency. Without it, browser bundles fail when the converter is not installed.
+ */
+function loadValibotToJsonSchema(): Promise<ValibotToJsonSchemaModule> {
+  valibotToJsonSchemaModule ??= import("@valibot/to-json-schema").catch((cause: unknown) => {
     valibotToJsonSchemaModule = undefined;
     throw new Error(
       'The structured output schema is a Valibot schema, but "@valibot/to-json-schema" is not installed. ' +
         "Install it to use Valibot schemas for structured output.",
-      { cause: error },
+      { cause },
     );
-  }
+  }) as unknown as Promise<ValibotToJsonSchemaModule>;
+  return valibotToJsonSchemaModule;
 }
 
 async function valibotToProviderJsonSchema(schema: StandardSchemaV1): Promise<JsonObject> {

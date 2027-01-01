@@ -72,6 +72,22 @@ describe("browser package boundary", () => {
     ).toEqual([]);
   }, 20_000);
 
+  it("bundles when the optional Valibot converter is not installed", async () => {
+    const result = await build({
+      alias: { "@valibot/to-json-schema": "anvia-test-package-that-is-not-installed" },
+      bundle: true,
+      entryPoints: [resolve("src/index.ts")],
+      external: ["react", "react/*", "react-dom", "react-dom/*"],
+      format: "esm",
+      logLevel: "silent",
+      platform: "browser",
+      tsconfig: resolve("tsconfig.json"),
+      write: false,
+    });
+
+    expect(result.errors).toEqual([]);
+  }, 20_000);
+
   it("tree-shakes heavy UI dependencies when importing hooks from src", async () => {
     const rootInputs = await bundledActiveInputs(
       'export { initialMessagesFromMemory, useChat, useCompletion, useDurableChat, useSmoothStreamItems, useSmoothStreamText } from "./src/index.ts";',

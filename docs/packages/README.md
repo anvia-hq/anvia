@@ -3,6 +3,8 @@
 Package READMEs provide installation instructions, a quickstart, and a short capability overview.
 These guides contain the longer API examples, configuration details, and operational notes.
 
+For apps that span several packages, see [Desktop apps: Electron and Electrobun](../guides/desktop.md).
+
 | Package                  | Overview                                                  | Guide                                |
 | ------------------------ | --------------------------------------------------------- | ------------------------------------ |
 | `@anvia/cli`             | [README](../../packages/cli/README.md)                    | [Guide](./cli.md)                    |

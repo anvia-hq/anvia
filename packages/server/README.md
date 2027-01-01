@@ -62,6 +62,7 @@ The lower-level `resumeStreamEvents()` throws `InvalidResumableAfterError` befor
 ## Learn more
 
 - [Server streaming guide](https://github.com/anvia-hq/anvia/blob/main/docs/packages/server.md)
+- [Desktop apps: Electron and Electrobun](https://github.com/anvia-hq/anvia/blob/main/docs/guides/desktop.md)
 - [Client protocol](https://github.com/anvia-hq/anvia/tree/main/packages/client#readme)
 - [React hooks](https://github.com/anvia-hq/anvia/tree/main/packages/react#readme)
 

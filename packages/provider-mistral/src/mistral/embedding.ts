@@ -9,10 +9,16 @@ export type MistralEmbeddingModelOptions = {
   maxBatchSize?: number | undefined;
 };
 
+const DEFAULT_DIMENSIONS: ReadonlyMap<string, number> = new Map([
+  ["mistral-embed", 1024],
+  ["mistral-embed-2312", 1024],
+]);
+
 export class MistralEmbeddingModel implements EmbeddingModel {
   readonly provider = "mistral";
   readonly modelId: MistralEmbeddingModelId;
   readonly dimensions: number | undefined;
+  readonly defaultDimensions: number | undefined;
   readonly maxBatchSize: number;
 
   constructor(
@@ -21,6 +27,7 @@ export class MistralEmbeddingModel implements EmbeddingModel {
   ) {
     this.modelId = options.modelId;
     this.dimensions = options.dimensions;
+    this.defaultDimensions = DEFAULT_DIMENSIONS.get(options.modelId);
     this.maxBatchSize = options.maxBatchSize ?? 1024;
   }
 

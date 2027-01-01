@@ -1,6 +1,6 @@
 import type { Embedding, EmbeddingModel, ModelCallOptions } from "@anvia/core/embeddings";
 import { pipeline as transformersPipeline } from "@huggingface/transformers";
-import { parseVectors } from "./helpers.js";
+import { hiddenSize, parseVectors } from "./helpers.js";
 import type {
   AdaptTransformersEmbeddingModelOptions,
   LoadedTransformersEmbeddingModel,
@@ -16,6 +16,7 @@ export const DEFAULT_TRANSFORMERS_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
 class TransformersEmbeddingModel implements EmbeddingModel {
   readonly provider = "transformers";
   readonly modelId: string;
+  readonly defaultDimensions: number | undefined;
   readonly maxBatchSize: number;
 
   private readonly pooling: TransformersPooling;
@@ -31,6 +32,7 @@ class TransformersEmbeddingModel implements EmbeddingModel {
     },
   ) {
     this.modelId = requireModelId(options.modelId);
+    this.defaultDimensions = hiddenSize(runtime);
     this.pooling = options.pooling ?? "mean";
     this.normalize = options.normalize ?? true;
     this.maxBatchSize = positiveSafeInteger(options.maxBatchSize ?? 16, "maxBatchSize");

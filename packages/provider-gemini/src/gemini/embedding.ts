@@ -23,10 +23,17 @@ export type GeminiEmbeddingModelOptions = {
   title?: string | undefined;
 };
 
+const DEFAULT_DIMENSIONS: ReadonlyMap<string, number> = new Map([
+  ["gemini-embedding-001", 3072],
+  ["gemini-embedding-2", 3072],
+  ["gemini-embedding-2-preview", 3072],
+]);
+
 export class GeminiEmbeddingModel implements EmbeddingModel {
   readonly provider = "gemini";
   readonly modelId: GeminiEmbeddingModelId;
   readonly dimensions: number | undefined;
+  readonly defaultDimensions: number | undefined;
   readonly maxBatchSize: number;
   private readonly taskType: GeminiEmbeddingTaskType | undefined;
   private readonly title: string | undefined;
@@ -37,6 +44,7 @@ export class GeminiEmbeddingModel implements EmbeddingModel {
   ) {
     this.modelId = options.modelId;
     this.dimensions = options.dimensions;
+    this.defaultDimensions = DEFAULT_DIMENSIONS.get(options.modelId);
     this.maxBatchSize = options.maxBatchSize ?? 100;
     this.taskType = options.taskType;
     this.title = options.title;

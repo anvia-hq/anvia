@@ -46,6 +46,12 @@ describe("Mistral embedding models", () => {
     ]);
   });
 
+  it("reports the usual vector size of known models", () => {
+    const client = new MistralClient({ client: {} as never });
+    const model = client.embeddingModel({ modelId: "mistral-embed" });
+    expect(model).toMatchObject({ dimensions: undefined, defaultDimensions: 1024 });
+  });
+
   it("returns no embeddings for empty input", async () => {
     const client = new MistralClient({
       client: {

@@ -17,18 +17,27 @@ export type SparseEmbedding = {
 };
 
 export interface EmbeddingModel {
+  /** Distinguishes encoding settings that share a model id. */
+  readonly cacheKey?: string;
   readonly provider: string;
   readonly modelId: string;
+  /** The vector size this model was configured to return. Every embedding is checked against it. */
   readonly dimensions?: number | undefined;
+  /** The model's usual vector size when `dimensions` is not set. Used only to size new stores. */
+  readonly defaultDimensions?: number | undefined;
   readonly maxBatchSize?: number | undefined;
   embedTexts(texts: string[], options?: ModelCallOptions | undefined): Promise<Embedding[]>;
 }
 
 /** Sparse lexical/neural encoder used for hybrid retrieval channels. */
 export interface SparseEmbeddingModel {
+  /** Distinguishes encoding settings that share a model id. */
+  readonly cacheKey?: string;
   readonly provider: string;
   readonly modelId: string;
   readonly maxBatchSize?: number | undefined;
+  /** `true` when the vector store must apply inverse document frequency (IDF), as BM25 needs. */
+  readonly requiresIdf?: boolean | undefined;
   /** Embed passage/document texts for indexing. */
   embedTexts(texts: string[], options?: ModelCallOptions | undefined): Promise<SparseEmbedding[]>;
   /** Embed a search query (may differ from passage encoding for models like SPLADE). */

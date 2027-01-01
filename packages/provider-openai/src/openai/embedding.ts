@@ -10,10 +10,17 @@ export type OpenAIEmbeddingModelOptions = {
   maxBatchSize?: number | undefined;
 };
 
+const DEFAULT_DIMENSIONS: ReadonlyMap<string, number> = new Map([
+  ["text-embedding-3-large", 3072],
+  ["text-embedding-3-small", 1536],
+  ["text-embedding-ada-002", 1536],
+]);
+
 export class OpenAIEmbeddingModel implements EmbeddingModel {
   readonly provider: string;
   readonly modelId: OpenAIEmbeddingModelId;
   readonly dimensions: number | undefined;
+  readonly defaultDimensions: number | undefined;
   readonly maxBatchSize: number;
   private readonly user: string | undefined;
 
@@ -25,6 +32,7 @@ export class OpenAIEmbeddingModel implements EmbeddingModel {
     this.provider = provider;
     this.modelId = options.modelId;
     this.dimensions = options.dimensions;
+    this.defaultDimensions = DEFAULT_DIMENSIONS.get(options.modelId);
     this.maxBatchSize = options.maxBatchSize ?? 1024;
     this.user = options.user;
   }

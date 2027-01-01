@@ -29,6 +29,8 @@ export type ResumeEventStreamResponseOptions<TEvent> = {
 
 export type JsonlStreamOptions<TEvent> = {
   serialize?: (event: TEvent | EventStreamErrorEvent) => string;
+  /** Maximum bytes per serialized line; throws if an event exceeds it. */
+  maxLineLength?: number;
 };
 
 export type SseStreamOptions<TEvent> = {
@@ -38,7 +40,10 @@ export type SseStreamOptions<TEvent> = {
   eventName?: string | ((event: TEvent | EventStreamErrorEvent) => string | undefined);
   serialize?: (event: TEvent | EventStreamErrorEvent) => string;
   retry?: number;
+  /** Maximum bytes per serialized line; throws if an event exceeds it. */
+  maxLineLength?: number;
 };
+
 
 export type ResumableStreamFinalStatus = "completed" | "error";
 export type ResumableStreamStatus = "running" | ResumableStreamFinalStatus | "missing";

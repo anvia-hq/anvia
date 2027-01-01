@@ -66,9 +66,10 @@ function formatSseEvent<TEvent>(
     lines.push(`event: ${name}`);
   }
 
-  for (const line of serialize(event).split(/\r?\n/)) {
-    lines.push(`data: ${line}`);
-  }
+    for (const line of serialize(event).split(/\r?\n/)) {
+      validateMaxLineLength(line, options.maxLineLength);
+      lines.push(`data: ${line}`);
+    }
 
   lines.push("", "");
   return lines.join("\n");
@@ -86,6 +87,23 @@ function validateSseOptions<TEvent>(options: SseStreamOptions<TEvent>): void {
   if (typeof options.eventName === "string") {
     validateSseEventName(options.eventName);
   }
+
+  if (options.maxLineLength !== undefined && !isValidLineLength(options.maxLineLength)) {
+    throw new TypeError("SSE maxLineLength must be a positive integer");
+  }
+}
+
+function validateMaxLineLength(line: string, maxLineLength: number | undefined): void {
+  if (maxLineLength !== undefined) {
+    const byteLength = new TextEncoder().encode(line).byteLength;
+    if (byteLength > maxLineLength) {
+      throw new Error(
+        `SSE event line exceeds maxLineLength (${byteLength} > ${maxLineLength})`,
+      );
+    }
+  }
+function isValidLineLength(value: number): boolean {
+  return Number.isFinite(value) && Number.isInteger(value) && value > 0;
 }
 
 function isValidRetry(value: number): boolean {

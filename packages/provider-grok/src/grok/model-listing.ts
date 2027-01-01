@@ -21,7 +21,7 @@ export async function listGrokModels(
       .filter(isListedModel);
     return { data };
   } catch (error) {
-    throw toModelListingError("grok", error);
+    throw toModelListingError("Grok", error);
   }
 }
 

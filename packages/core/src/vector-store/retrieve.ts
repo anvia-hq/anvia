@@ -78,6 +78,7 @@ export async function retrieveDocuments<T, Metadata extends VectorMetadata = Vec
         options.store.searchHybrid({
           vector: dense.vector,
           sparseVector: sparse.vector,
+          requiresIdf: options.models.sparse.requiresIdf,
           fusion: options.fusion,
           topK: searchTopK,
           minScore: options.minScore,

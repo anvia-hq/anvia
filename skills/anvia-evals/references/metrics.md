@@ -37,6 +37,28 @@ metrics: [
   build typed custom metrics when nothing fits — keep metrics pure so results stay
   reproducible.
 
+## Search metrics
+
+Score retrieval on its own before judging answers. `expected` holds the document
+ids that should be found; the target returns search results:
+
+```ts
+import { compareEvalTargets, recallAtK, reciprocalRank } from "@anvia/core/evals";
+
+const { comparisons } = await compareEvalTargets({
+  name: "search-quality",
+  cases: [{ id: "timeout", input: "Customer got PAY-4021", expected: ["pay-4021"] }],
+  targets: {
+    dense: (query) => dense.retrieve(query),
+    hybrid: (query) => hybrid.retrieve(query),
+  },
+  metrics: [recallAtK({ k: 3 }), reciprocalRank()],
+});
+```
+
+Write the cases from real user questions before looking at results, and measure
+both settings: hybrid search does not win on every dataset.
+
 ## Agent outputs & trajectory metrics
 
 Built-in text metrics automatically unwrap `AgentResponse.output`, and agent

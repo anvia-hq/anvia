@@ -17,6 +17,7 @@ export { defineMetric } from "./metric";
 export * from "./metrics";
 export * from "./outcome";
 export { defaultEvalTraceSelector, projectEvalOutcome, resolveEvalTraceRef } from "./reporting";
+export * from "./retrieval-metrics";
 export { EvalFailFastError, EvalReporterDispatchError, runEvalSuite } from "./runner";
 export { selectEvalCaseIds, selectPromptOutput } from "./selectors";
 export * from "./suite";

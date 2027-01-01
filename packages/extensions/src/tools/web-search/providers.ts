@@ -62,6 +62,16 @@ export type SerperProviderOptions = {
   fetch?: FetchLike | undefined;
 };
 
+/** Options for the `searchapi()` web search provider. */
+export type SearchApiProviderOptions = {
+  apiKey: string;
+  baseUrl?: string | undefined;
+  gl?: string | undefined;
+  hl?: string | undefined;
+  timeoutMs?: number | undefined;
+  fetch?: FetchLike | undefined;
+};
+
 export type PerplexityProviderOptions = {
   apiKey: string;
   baseUrl?: string | undefined;
@@ -171,6 +181,22 @@ const serperResponseSchema = z.object({
         link: z.string(),
         snippet: nullableString,
         date: z.string().nullish(),
+      }),
+    )
+    .nullish()
+    .transform((value) => value ?? []),
+});
+
+const searchapiResponseSchema = z.object({
+  error: z.string().nullish(),
+  organic_results: z
+    .array(
+      z.object({
+        title: nullableString,
+        link: nullableString,
+        snippet: nullableString,
+        date: z.string().nullish(),
+        domain: z.string().nullish(),
       }),
     )
     .nullish()
@@ -559,6 +585,68 @@ export function serper(options: SerperProviderOptions): WebSearchProvider {
   };
 }
 
+/** Creates a web search provider backed by SearchApi's Google engine. */
+export function searchapi(options: SearchApiProviderOptions): WebSearchProvider {
+  const apiKey = assertNonEmpty(options.apiKey, "SearchApi apiKey");
+  const baseUrl = normalizeBaseUrl(options.baseUrl ?? "https://www.searchapi.io/api/v1");
+  const timeoutMs = validateTimeoutMs(options.timeoutMs);
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+
+  return {
+    name: "searchapi",
+    async search({ query, maxResults, abortSignal }) {
+      const url = new URL(`${baseUrl}/search`);
+      url.searchParams.set("engine", "google");
+      url.searchParams.set("q", query);
+
+      if (options.gl !== undefined) url.searchParams.set("gl", options.gl);
+
+      if (options.hl !== undefined) url.searchParams.set("hl", options.hl);
+
+      const payload = await fetchAndParseJson(
+        fetchImpl,
+        url.toString(),
+        {
+          method: "GET",
+          headers: {
+            accept: "application/json",
+            authorization: `Bearer ${apiKey}`,
+          },
+        },
+        timeoutMs,
+        abortSignal,
+        "SearchApi",
+        searchapiResponseSchema,
+      );
+
+      if (payload.error && !isSearchApiNoResults(payload.error)) {
+        throw new Error(`SearchApi search failed: ${payload.error.slice(0, 300)}`);
+      }
+
+      const results: WebSearchResult[] = payload.organic_results
+        .filter((item) => item.link.length > 0)
+        .slice(0, maxResults)
+        .map((item) => {
+          const entry: WebSearchResult = {
+            title: item.title,
+            url: item.link,
+            snippet: item.snippet,
+          };
+
+          if (item.domain && isGoogleRedirect(item.link)) {
+            entry.title = `${item.title} (${item.domain})`.trim();
+          }
+
+          if (item.date) entry.publishedDate = item.date;
+
+          return entry;
+        });
+
+      return { results };
+    },
+  };
+}
+
 export function perplexity(options: PerplexityProviderOptions): WebSearchProvider {
   const apiKey = assertNonEmpty(options.apiKey, "Perplexity apiKey");
   const baseUrl = normalizeBaseUrl(options.baseUrl ?? "https://api.perplexity.ai");
@@ -813,6 +901,16 @@ async function readBoundedBody(
     offset += chunk.byteLength;
   }
   return new TextDecoder("utf-8", { fatal: false }).decode(combined);
+}
+
+/** SearchApi reports an empty search as a 200 with this message in `error`. */
+function isSearchApiNoResults(message: string): boolean {
+  return /return(ed)? any results/i.test(message);
+}
+
+/** Google redirect links hide the destination site, so callers name it in the title. */
+function isGoogleRedirect(link: string): boolean {
+  return /^https?:\/\/(www\.)?google\.[a-z.]+\/goto\?/i.test(link);
 }
 
 function nonEmptyOr(primary: string | null | undefined, fallback: string): string {

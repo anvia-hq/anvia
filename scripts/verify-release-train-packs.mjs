@@ -41,6 +41,40 @@ for (const pkg of packages.filter(({ packageJson }) =>
   console.info(`Verified packed internal versions for ${pkg.packageJson.name}.`);
 }
 
+assertEntrypointsRequire(packages);
+
+/** Loads every built entrypoint by name, so the `exports` map is part of what is checked. */
+function assertEntrypointsRequire(packages) {
+  const entrypoints = packages.flatMap(({ dir, packageJson }) =>
+    Object.entries(packageJson.exports ?? {})
+      .filter(([, target]) => target?.import !== undefined)
+      .map(([subpath]) => ({
+        from: path.join(dir, "package.json"),
+        specifier: packageJson.name + subpath.slice(1),
+      })),
+  );
+  const source = `
+    const { createRequire } = require("node:module");
+    const failures = [];
+    for (const { from, specifier } of ${JSON.stringify(entrypoints)}) {
+      try {
+        createRequire(from)(specifier);
+      } catch (error) {
+        failures.push(specifier + ": " + error.message);
+      }
+    }
+    if (failures.length > 0) console.error(failures.join("\\n"));
+    process.exit(failures.length > 0 ? 1 : 0);
+  `;
+  const loaded = spawnSync(process.execPath, ["-"], { encoding: "utf8", input: source });
+
+  if (loaded.status !== 0) {
+    throw new Error(`Entrypoints failed to load with require():\n${loaded.stderr}`);
+  }
+
+  console.info(`Loaded ${entrypoints.length} entrypoints with require().`);
+}
+
 export function assertPackedInternalVersions(manifest, packagesByName) {
   for (const field of DEPENDENCY_FIELDS) {
     for (const [name, range] of Object.entries(manifest[field] ?? {})) {

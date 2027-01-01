@@ -25,131 +25,163 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./tools": {
       "types": "./dist/tools/index.d.ts",
-      "import": "./dist/tools/index.js"
+      "import": "./dist/tools/index.js",
+      "default": "./dist/tools/index.js"
     },
     "./tools/web-search": {
       "types": "./dist/tools/web-search/index.d.ts",
-      "import": "./dist/tools/web-search/index.js"
+      "import": "./dist/tools/web-search/index.js",
+      "default": "./dist/tools/web-search/index.js"
     },
     "./tools/exa": {
       "types": "./dist/tools/exa/index.d.ts",
-      "import": "./dist/tools/exa/index.js"
+      "import": "./dist/tools/exa/index.js",
+      "default": "./dist/tools/exa/index.js"
     },
     "./tools/tavily": {
       "types": "./dist/tools/tavily/index.d.ts",
-      "import": "./dist/tools/tavily/index.js"
+      "import": "./dist/tools/tavily/index.js",
+      "default": "./dist/tools/tavily/index.js"
     },
     "./tools/web-fetch": {
       "types": "./dist/tools/web-fetch/index.d.ts",
-      "import": "./dist/tools/web-fetch/index.js"
+      "import": "./dist/tools/web-fetch/index.js",
+      "default": "./dist/tools/web-fetch/index.js"
     },
     "./tools/fs": {
       "types": "./dist/tools/fs/index.d.ts",
-      "import": "./dist/tools/fs/index.js"
+      "import": "./dist/tools/fs/index.js",
+      "default": "./dist/tools/fs/index.js"
     },
     "./tools/shell": {
       "types": "./dist/tools/shell/index.d.ts",
-      "import": "./dist/tools/shell/index.js"
+      "import": "./dist/tools/shell/index.js",
+      "default": "./dist/tools/shell/index.js"
     },
     "./tools/git": {
       "types": "./dist/tools/git/index.d.ts",
-      "import": "./dist/tools/git/index.js"
+      "import": "./dist/tools/git/index.js",
+      "default": "./dist/tools/git/index.js"
     },
     "./tools/datetime": {
       "types": "./dist/tools/datetime/index.d.ts",
-      "import": "./dist/tools/datetime/index.js"
+      "import": "./dist/tools/datetime/index.js",
+      "default": "./dist/tools/datetime/index.js"
     },
     "./tools/scratchpad": {
       "types": "./dist/tools/scratchpad/index.d.ts",
-      "import": "./dist/tools/scratchpad/index.js"
+      "import": "./dist/tools/scratchpad/index.js",
+      "default": "./dist/tools/scratchpad/index.js"
     },
     "./tools/math": {
       "types": "./dist/tools/math/index.d.ts",
-      "import": "./dist/tools/math/index.js"
+      "import": "./dist/tools/math/index.js",
+      "default": "./dist/tools/math/index.js"
     },
     "./tools/weather": {
       "types": "./dist/tools/weather/index.d.ts",
-      "import": "./dist/tools/weather/index.js"
+      "import": "./dist/tools/weather/index.js",
+      "default": "./dist/tools/weather/index.js"
     },
     "./tools/http": {
       "types": "./dist/tools/http/index.d.ts",
-      "import": "./dist/tools/http/index.js"
+      "import": "./dist/tools/http/index.js",
+      "default": "./dist/tools/http/index.js"
     },
     "./tools/todo": {
       "types": "./dist/tools/todo/index.d.ts",
-      "import": "./dist/tools/todo/index.js"
+      "import": "./dist/tools/todo/index.js",
+      "default": "./dist/tools/todo/index.js"
     },
     "./tools/reasoning": {
       "types": "./dist/tools/reasoning/index.d.ts",
-      "import": "./dist/tools/reasoning/index.js"
+      "import": "./dist/tools/reasoning/index.js",
+      "default": "./dist/tools/reasoning/index.js"
     },
     "./tools/user-feedback": {
       "types": "./dist/tools/user-feedback/index.d.ts",
-      "import": "./dist/tools/user-feedback/index.js"
+      "import": "./dist/tools/user-feedback/index.js",
+      "default": "./dist/tools/user-feedback/index.js"
     },
     "./tools/sql": {
       "types": "./dist/tools/sql/index.d.ts",
-      "import": "./dist/tools/sql/index.js"
+      "import": "./dist/tools/sql/index.js",
+      "default": "./dist/tools/sql/index.js"
     },
     "./tools/code-interpreter": {
       "types": "./dist/tools/code-interpreter/index.d.ts",
-      "import": "./dist/tools/code-interpreter/index.js"
+      "import": "./dist/tools/code-interpreter/index.js",
+      "default": "./dist/tools/code-interpreter/index.js"
     },
     "./tools/code-mode": {
       "types": "./dist/tools/code-mode/index.d.ts",
-      "import": "./dist/tools/code-mode/index.js"
+      "import": "./dist/tools/code-mode/index.js",
+      "default": "./dist/tools/code-mode/index.js"
     },
     "./tools/code-mode/quickjs": {
       "types": "./dist/tools/code-mode/quickjs.d.ts",
-      "import": "./dist/tools/code-mode/quickjs.js"
+      "import": "./dist/tools/code-mode/quickjs.js",
+      "default": "./dist/tools/code-mode/quickjs.js"
     },
     "./tools/email": {
       "types": "./dist/tools/email/index.d.ts",
-      "import": "./dist/tools/email/index.js"
+      "import": "./dist/tools/email/index.js",
+      "default": "./dist/tools/email/index.js"
     },
     "./tools/alpha-vantage": {
       "types": "./dist/tools/alpha-vantage/index.d.ts",
-      "import": "./dist/tools/alpha-vantage/index.js"
+      "import": "./dist/tools/alpha-vantage/index.js",
+      "default": "./dist/tools/alpha-vantage/index.js"
     },
     "./tools/youtube": {
       "types": "./dist/tools/youtube/index.d.ts",
-      "import": "./dist/tools/youtube/index.js"
+      "import": "./dist/tools/youtube/index.js",
+      "default": "./dist/tools/youtube/index.js"
     },
     "./tools/arxiv": {
       "types": "./dist/tools/arxiv/index.d.ts",
-      "import": "./dist/tools/arxiv/index.js"
+      "import": "./dist/tools/arxiv/index.js",
+      "default": "./dist/tools/arxiv/index.js"
     },
     "./tools/web-crawl": {
       "types": "./dist/tools/web-crawl/index.d.ts",
-      "import": "./dist/tools/web-crawl/index.js"
+      "import": "./dist/tools/web-crawl/index.js",
+      "default": "./dist/tools/web-crawl/index.js"
     },
     "./tools/twelve-data": {
       "types": "./dist/tools/twelve-data/index.d.ts",
-      "import": "./dist/tools/twelve-data/index.js"
+      "import": "./dist/tools/twelve-data/index.js",
+      "default": "./dist/tools/twelve-data/index.js"
     },
     "./tools/ui": {
       "types": "./dist/tools/ui/index.d.ts",
-      "import": "./dist/tools/ui/index.js"
+      "import": "./dist/tools/ui/index.js",
+      "default": "./dist/tools/ui/index.js"
     },
     "./tools/wikipedia": {
       "types": "./dist/tools/wikipedia/index.d.ts",
-      "import": "./dist/tools/wikipedia/index.js"
+      "import": "./dist/tools/wikipedia/index.js",
+      "default": "./dist/tools/wikipedia/index.js"
     },
     "./guardrails": {
       "types": "./dist/guardrails/index.d.ts",
-      "import": "./dist/guardrails/index.js"
+      "import": "./dist/guardrails/index.js",
+      "default": "./dist/guardrails/index.js"
     },
     "./middlewares": {
       "types": "./dist/middlewares/index.d.ts",
-      "import": "./dist/middlewares/index.js"
+      "import": "./dist/middlewares/index.js",
+      "default": "./dist/middlewares/index.js"
     },
     "./hooks": {
       "types": "./dist/hooks/index.d.ts",
-      "import": "./dist/hooks/index.js"
+      "import": "./dist/hooks/index.js",
+      "default": "./dist/hooks/index.js"
     }
   },
   "scripts": {

@@ -297,7 +297,7 @@ The page side also works in Electrobun: implement `start` with RPC messages inst
 
 ## CommonJS main processes
 
-`@anvia/core`, `@anvia/server`, and `@anvia/client` can be loaded with `require()` in Electron
-versions that ship Node.js 22.12 or newer. Releases before this was supported fail with
+Anvia packages, including the providers, can be loaded with `require()` in Electron versions that
+ship Node.js 22.12 or newer. Releases before this was supported fail with
 `ERR_PACKAGE_PATH_NOT_EXPORTED`; load those with `await import()`. A sandboxed preload script can
 only `require` Electron's own modules, so keep Anvia imports in the main process and the page.

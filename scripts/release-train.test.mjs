@@ -21,6 +21,7 @@ import {
   assertNoMajorVersionChanges,
   assertNoPendingChangesets,
   assertReleasableChangesets,
+  assertRequirableExports,
   assertStableReleaseState,
   assertWorkspaceInternalDependencies,
   createPreviewVersion,
@@ -120,6 +121,24 @@ test("workspace validation requires compatible peers and exact ordinary dependen
   assert.throws(
     () => assertWorkspaceInternalDependencies([a, b]),
     /dependencies.*must use workspace:\*/,
+  );
+});
+
+test("every entrypoint must be loadable with require", () => {
+  assert.doesNotThrow(() => assertRequirableExports(findPublicPackages(repositoryRoot)));
+  const entrypoint = { types: "./dist/index.d.ts", import: "./dist/index.js" };
+  const fixture = (exports) => [{ packageJson: { name: "@fixture/a", exports } }];
+  assert.doesNotThrow(() => assertRequirableExports(fixture(undefined)));
+  assert.doesNotThrow(() =>
+    assertRequirableExports(fixture({ ".": { ...entrypoint, default: "./dist/index.js" } })),
+  );
+  assert.throws(
+    () => assertRequirableExports(fixture({ "./sub": entrypoint })),
+    /@fixture\/a exports\["\.\/sub"\] must set "default" to \.\/dist\/index\.js/,
+  );
+  assert.throws(
+    () => assertRequirableExports(fixture({ ".": { ...entrypoint, default: "./other.js" } })),
+    /must set "default"/,
   );
 });
 

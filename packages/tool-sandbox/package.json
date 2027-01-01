@@ -26,15 +26,18 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./remote": {
       "types": "./dist/remote.d.ts",
-      "import": "./dist/remote.js"
+      "import": "./dist/remote.js",
+      "default": "./dist/remote.js"
     },
     "./daemon": {
       "types": "./dist/daemon.d.ts",
-      "import": "./dist/daemon.js"
+      "import": "./dist/daemon.js",
+      "default": "./dist/daemon.js"
     }
   },
   "scripts": {

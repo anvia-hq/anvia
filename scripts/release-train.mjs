@@ -94,6 +94,19 @@ export function assertWorkspaceInternalDependencies(packages) {
   }
 }
 
+/** `require()` ignores the `import` condition, so each entrypoint also needs a matching `default`. */
+export function assertRequirableExports(packages) {
+  for (const { packageJson } of packages) {
+    for (const [subpath, target] of Object.entries(packageJson.exports ?? {})) {
+      if (target?.import !== undefined && target.default !== target.import) {
+        throw new Error(
+          `${packageJson.name} exports["${subpath}"] must set "default" to ${target.import}.`,
+        );
+      }
+    }
+  }
+}
+
 export function assertStableReleaseState(root, packages = findPublicPackages(root)) {
   const invalid = packages
     .filter(({ packageJson }) => !stableVersionPattern.test(packageJson.version))

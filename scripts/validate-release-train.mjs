@@ -2,6 +2,7 @@ import {
   assertIndependentVersioning,
   assertNoMajorVersionChanges,
   assertReleasableChangesets,
+  assertRequirableExports,
   assertStableReleaseState,
   assertWorkspaceInternalDependencies,
   findPublicPackages,
@@ -15,6 +16,7 @@ const stable = process.argv.includes("--stable");
 
 assertIndependentVersioning(root, packages);
 assertWorkspaceInternalDependencies(packages);
+assertRequirableExports(packages);
 const baseRef =
   readOption("--base-ref") ??
   (process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : undefined);

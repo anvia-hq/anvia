@@ -1184,10 +1184,9 @@ describe("Anvia studio", () => {
         name: "Shape",
         run: ({ input }) => ({ reply: input.toUpperCase() }),
       });
-    const studioDbPath = join(studioDbDir ?? tmpdir(), "pipeline.sqlite");
     const runner = new Studio([pipeline], {
       stores: {
-        sessions: createTestSqliteStore({ path: studioDbPath }),
+        sessions: createTestSqliteStore({ path: ":memory:" }),
       },
     });
 
@@ -1331,27 +1330,6 @@ describe("Anvia studio", () => {
       }),
     );
     expect(missingReplay.status).toBe(404);
-
-    const db = new DatabaseSync(studioDbPath);
-    try {
-      const row = db
-        .prepare(
-          `SELECT pipeline_id, status, input_json, output_json
-           FROM anvia_studio_pipeline_runs
-           WHERE run_id = $runId`,
-        )
-        .get({ $runId: savedRun.runId }) as
-        | { pipeline_id: string; status: string; input_json: string; output_json: string }
-        | undefined;
-      expect(row).toMatchObject({
-        pipeline_id: "audit-pipeline",
-        status: "success",
-        input_json: JSON.stringify(" raw secret payload "),
-        output_json: JSON.stringify({ reply: "RAW SECRET PAYLOAD" }),
-      });
-    } finally {
-      db.close();
-    }
   });
 
   it("replays persisted pipeline runs outside the first runs page", async () => {
@@ -1360,9 +1338,7 @@ describe("Anvia studio", () => {
       name: "Shape",
       run: ({ input }) => ({ reply: input.toUpperCase() }),
     });
-    const store = createTestSqliteStore({
-      path: join(studioDbDir ?? tmpdir(), "replay.sqlite"),
-    });
+    const store = createTestSqliteStore({ path: ":memory:" });
     const runner = new Studio([pipeline], {
       stores: {
         sessions: store,
@@ -1394,13 +1370,11 @@ describe("Anvia studio", () => {
       pipelineId: "audit-pipeline",
       output: { reply: "SEED 0" },
     });
-  }, 30_000);
+  });
 
   it("loads pipeline runs by exact id from built-in stores", () => {
-    const stores = [
-      createInMemoryStudioStore(),
-      createTestSqliteStore({ path: join(studioDbDir ?? tmpdir(), "exact-run.sqlite") }),
-    ];
+    const path = join(studioDbDir ?? tmpdir(), "exact-run.sqlite");
+    const stores = [createInMemoryStudioStore(), createTestSqliteStore({ path })];
 
     for (const store of stores) {
       store.savePipelineRun({
@@ -1428,6 +1402,25 @@ describe("Anvia studio", () => {
       });
       expect(store.getPipelineRun({ pipelineId: "pipeline_b", runId: "run_1" })).toBeUndefined();
       expect(store.getPipelineRun({ pipelineId: "pipeline_a", runId: "missing" })).toBeUndefined();
+    }
+
+    const db = new DatabaseSync(path);
+    try {
+      const row = db
+        .prepare(
+          `SELECT pipeline_id, status, input_json, output_json
+           FROM anvia_studio_pipeline_runs
+           WHERE run_id = $runId`,
+        )
+        .get({ $runId: "run_1" });
+      expect(row).toMatchObject({
+        pipeline_id: "pipeline_a",
+        status: "success",
+        input_json: JSON.stringify("hello"),
+        output_json: JSON.stringify("HELLO"),
+      });
+    } finally {
+      db.close();
     }
   });
 
@@ -5107,6 +5100,7 @@ describe("Anvia studio", () => {
     const path = join(studioDbDir ?? tmpdir(), "normalized-metadata-migration.sqlite");
     const db = new DatabaseSync(path);
     db.exec(`
+      PRAGMA synchronous = OFF;
       PRAGMA foreign_keys = ON;
       CREATE TABLE anvia_studio_sessions (
         id TEXT PRIMARY KEY,

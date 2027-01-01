@@ -222,7 +222,8 @@ export function buildVectorIndex<Metadata extends VectorMetadata = VectorMetadat
     const recordIds = new Set(ids);
     const known = new Set<string>();
     for (const entry of previous) {
-      if (entry.layout !== "pending") known.add(entry.id);
+      if (entry.layout !== "pending" || (!store.inspect && entry.pendingIds?.length))
+        known.add(entry.id);
 
       if (entry.layout === "chunk") for (const part of entry.chunks) recordIds.add(part.id);
 

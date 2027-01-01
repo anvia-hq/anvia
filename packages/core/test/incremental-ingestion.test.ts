@@ -409,3 +409,27 @@ it("serves committed neighbors before the batch source finishes", async () => {
   }
   await index.ingestBatches(stream(), { batchSize: 1 });
 });
+
+it("uses pending IDs to clean up an unacknowledged first write without inspect", async () => {
+  const { model, store } = setup();
+  const index = createVectorIndex({
+    model,
+    granularity: "chunk",
+    store: {
+      ensure: store.ensure.bind(store),
+      validate: store.validate.bind(store),
+      delete: store.delete.bind(store),
+      search: store.search.bind(store),
+      async upsert(request) {
+        await store.upsert(request);
+        throw new Error("lost acknowledgement");
+      },
+    },
+  });
+  await expect(index.ingest({ id: "a", text: "body" })).rejects.toThrow("lost acknowledgement");
+  expect(store.len()).toBe(1);
+  await index.delete("a");
+  expect(store.len()).toBe(0);
+  await expect(index.delete("unknown")).rejects.toThrow("inspect");
+  await expect(index.delete("unknown")).rejects.toThrow("inspect");
+});

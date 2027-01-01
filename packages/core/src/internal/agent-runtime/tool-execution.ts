@@ -28,6 +28,7 @@ import { normalizeToolResultOutput, parseToolArgs } from "../../tool";
 import type { AgentMiddleware } from "../../agent/middleware";
 import { isQuestionTool } from "../../tool/question-tool";
 import { isSkillTool } from "../../tool/skill-tool-marker";
+import type { MemoryScope } from "../../memory/types";
 import { raceWithAbort, throwIfAborted } from "../abort";
 import { mapWithConcurrency } from "../concurrency";
 import type { ToolApprovalRequest } from "./approval-request";
@@ -99,6 +100,8 @@ export type ToolExecutionRunContext = {
   runId: string;
   sessionId?: string | undefined;
   metadata?: JsonObject | undefined;
+  session?: MemoryScope | undefined;
+  originRunId: string;
 };
 
 type ToolExecutionAgent = Pick<Agent, "id" | "getTool" | "callTool" | "middlewares">;
@@ -723,6 +726,8 @@ export class ToolCallExecutor {
       let settled = false;
       const toolContext: ToolCallContext = {
         ...context,
+        session: lifecycleSnapshot(this.runContext.session),
+        originRunId: this.runContext.originRunId,
         abortSignal: this.abortSignal,
         emitData: (event) => {
           if (settled || this.abortSignal.aborted) return;

@@ -26,6 +26,8 @@ export type AgentContinuationState = {
   remainingToolCalls: ToolCallPart[];
   steering: QueuedSteering[];
   memoryScope?: MemoryScope;
+  /** Set from the second interruption on; before that it equals the continuation's source run. */
+  originRunId?: string;
   loopContextCheckpoint?: LoopContextCheckpoint;
 };
 
@@ -51,6 +53,7 @@ export function parseContinuationState(
     "remainingToolCalls",
     "steering",
     "memoryScope",
+    "originRunId",
     "loopContextCheckpoint",
   ]);
 
@@ -105,6 +108,14 @@ export function parseContinuationState(
 
   if (value.memoryScope !== undefined) {
     state.memoryScope = parseOptionalJsonObject(value.memoryScope, "memoryScope") as MemoryScope;
+  }
+
+  if (value.originRunId !== undefined) {
+    if (typeof value.originRunId !== "string" || value.originRunId.length === 0) {
+      throw new TypeError("Agent continuation originRunId is invalid.");
+    }
+
+    state.originRunId = value.originRunId;
   }
 
   if (value.loopContextCheckpoint !== undefined) {

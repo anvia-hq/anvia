@@ -1,14 +1,34 @@
 import { assertNoReservedMetadata } from "../src/helpers.js";
+import {
+  createBm25Model,
+  type EmbeddingModel,
+  type SparseEmbeddingModel,
+} from "@anvia/core/embeddings";
+import { retrieveDocuments } from "@anvia/core/vector-store";
 import { describe, expect, it, vi } from "vitest";
 import { qdrantTenantScope } from "../src/store.js";
 import { type QdrantClientLike, QdrantVectorClient } from "../src/index.js";
 
-function collectionInfo(hybrid = false) {
+const dense: EmbeddingModel = {
+  provider: "test",
+  modelId: "dense",
+  embedTexts: async (texts) => texts.map((document) => ({ document, vector: [1, 0] })),
+};
+
+const learnedSparse: SparseEmbeddingModel = {
+  provider: "test",
+  modelId: "learned",
+  embedTexts: async (texts) =>
+    texts.map((document) => ({ document, vector: { indices: [1], values: [1] } })),
+  embedQuery: async (document) => ({ document, vector: { indices: [1], values: [1] } }),
+};
+
+function collectionInfo(hybrid = false, sparse: Record<string, unknown> = {}) {
   return {
     result: {
       config: {
         params: hybrid
-          ? { vectors: { dense: { size: 2, distance: "Cosine" } }, sparse_vectors: { sparse: {} } }
+          ? { vectors: { dense: { size: 2, distance: "Cosine" } }, sparse_vectors: { sparse } }
           : { vectors: { size: 2, distance: "Cosine" } },
       },
     },
@@ -206,6 +226,66 @@ describe("QdrantVectorClient", () => {
           }),
       ),
     ).toBe(true);
+  });
+
+  it("becomes hybrid and creates IDF weighting when the sparse model requires it", async () => {
+    const client = fixture(true);
+    client.collectionExists = vi.fn(async () => ({ exists: false }));
+    client.getCollection = vi.fn(async () => collectionInfo(true, { modifier: "idf" }));
+    const owner = new QdrantVectorClient({ client });
+    const options = { collectionName: "docs", dimensions: 2, sparse: createBm25Model() };
+    const store = owner.vectorStore(options);
+    const tenantStore = owner.tenant("user-a").vectorStore(options);
+    expect([store.mode, tenantStore.mode]).toEqual(["hybrid", "hybrid"]);
+    await store.ensure();
+    expect(client.createCollection).toHaveBeenCalledWith(
+      "docs",
+      expect.objectContaining({ sparse_vectors: { sparse: { modifier: "idf" } } }),
+    );
+    await expect(
+      retrieveDocuments({ store, models: { dense, sparse: options.sparse }, query: "cat" }),
+    ).resolves.toHaveLength(1);
+  });
+
+  it("creates no IDF weighting for other hybrid stores", async () => {
+    const client = fixture(true);
+    client.collectionExists = vi.fn(async () => ({ exists: false }));
+    const owner = new QdrantVectorClient({ client });
+    const options = { collectionName: "docs", dimensions: 2 };
+    await owner.vectorStore({ ...options, mode: "hybrid" }).ensure();
+    await owner.vectorStore({ ...options, sparse: learnedSparse }).ensure();
+    const calls = (client.createCollection as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls.map((call) => call[1].sparse_vectors)).toEqual([{ sparse: {} }, { sparse: {} }]);
+  });
+
+  it("rejects a collection whose IDF weighting does not fit the sparse model", async () => {
+    const options = { collectionName: "docs", dimensions: 2 };
+    const plain = new QdrantVectorClient({ client: fixture(true) });
+    await expect(
+      plain.vectorStore({ ...options, sparse: createBm25Model() }).ensure(),
+    ).rejects.toThrow("has no IDF weighting");
+    const client = fixture(true);
+    client.getCollection = vi.fn(async () => collectionInfo(true, { modifier: "idf" }));
+    const weighted = new QdrantVectorClient({ client });
+    await expect(
+      weighted.vectorStore({ ...options, sparse: learnedSparse }).ensure(),
+    ).rejects.toThrow("applies IDF weighting");
+    await expect(
+      weighted.vectorStore({ ...options, mode: "hybrid" }).ensure(),
+    ).resolves.toBeUndefined();
+  });
+
+  it("rejects a search with a BM25 model the store was not given", async () => {
+    const client = fixture(true);
+    const store = new QdrantVectorClient({ client }).vectorStore({
+      collectionName: "docs",
+      dimensions: 2,
+      mode: "hybrid",
+    });
+    await expect(
+      retrieveDocuments({ store, models: { dense, sparse: createBm25Model() }, query: "cat" }),
+    ).rejects.toThrow("Pass it to the store");
+    expect(client.query).not.toHaveBeenCalled();
   });
 
   it("normalizes Euclidean distance and translates minScore for Qdrant", async () => {

@@ -13,7 +13,9 @@ import type {
 import type { QdrantVectorClient } from "./client.js";
 import { filterToQdrantFilter } from "./filters.js";
 import {
+  isQdrantConflictError,
   isQdrantNotFoundError,
+  isQdrantRequestError,
   parseQueryResults,
   qdrantCollectionExists,
   qdrantDocumentFilter,
@@ -32,6 +34,9 @@ import {
   type QdrantMutationOptions,
   type QdrantVectorStoreOptions,
 } from "./types.js";
+
+const conflictCheckAttempts = 20;
+const conflictCheckDelayMs = 100;
 
 const tenantScopeBrand: unique symbol = Symbol("QdrantTenantScope");
 
@@ -71,7 +76,7 @@ export class QdrantVectorStore<
     this.namespace = tenantScope?.namespace;
     assertDimensions(options.dimensions);
     assertNonEmptyString(options.collectionName, "collectionName");
-    this.mode = options.mode ?? "dense";
+    this.mode = options.mode ?? (options.sparse === undefined ? "dense" : "hybrid");
     this.denseVectorName = options.denseVectorName ?? defaultDenseVectorName;
     this.sparseVectorName = options.sparseVectorName ?? defaultSparseVectorName;
   }
@@ -82,20 +87,22 @@ export class QdrantVectorStore<
     if (client.collectionExists !== undefined)
       exists = qdrantCollectionExists(await client.collectionExists(this.options.collectionName));
 
-    if (exists === false) await this.createCollection(client);
+    if (exists === false) await this.createMissingCollection(client);
     else if (exists === undefined) {
       try {
         await this.validate();
       } catch (error) {
         if (!isQdrantNotFoundError(error)) throw error;
 
-        await this.createCollection(client);
+        await this.createMissingCollection(client);
       }
     }
 
     await this.validate();
   }
+  private sparseValidation: Promise<void> | undefined;
   async validate(): Promise<void> {
+    this.sparseValidation = undefined;
     const response = await (
       await this.owner.nativeClient()
     ).getCollection(this.options.collectionName);
@@ -105,7 +112,10 @@ export class QdrantVectorStore<
       hybrid: this.mode === "hybrid",
       denseVectorName: this.denseVectorName,
       sparseVectorName: this.sparseVectorName,
+      requiresIdf:
+        this.options.sparse === undefined ? undefined : this.options.sparse.requiresIdf === true,
     });
+    this.sparseValidation = Promise.resolve();
   }
   async upsert(options: VectorStoreUpsertOptions<T, Metadata>): Promise<void> {
     validateDocuments(options.documents, this.options.dimensions, this.mode);
@@ -172,7 +182,9 @@ export class QdrantVectorStore<
       let response: unknown;
 
       if (client.query !== undefined) {
-        response = await client.query(this.options.collectionName, queryOptions);
+        response = await client
+          .query(this.options.collectionName, queryOptions)
+          .catch((error: unknown) => this.explainSearchError(error));
       } else if (client.search !== undefined) {
         response = await client.search(this.options.collectionName, {
           ...common,
@@ -207,10 +219,31 @@ export class QdrantVectorStore<
     request: HybridVectorSearchRequest,
   ): Promise<Array<VectorSearchResult<T, Metadata>>> {
     if (this.mode !== "hybrid")
-      throw new TypeError('Hybrid search requires vectorStore({ mode: "hybrid" }).');
+      throw new TypeError("Hybrid search requires vectorStore({ sparse }).");
+
+    if (request.requiresIdf === true && this.options.sparse?.requiresIdf !== true)
+      throw new TypeError(
+        "This sparse model needs IDF weighting. Pass it to the store as vectorStore({ sparse }).",
+      );
 
     validateSearchRequest(request, this.options.dimensions);
     validateSparseVector(request.sparseVector);
+
+    if (this.options.sparse) {
+      this.sparseValidation ??= this.validate().catch((error: unknown) => {
+        this.sparseValidation = undefined;
+
+        if (isQdrantNotFoundError(error))
+          throw new Error(
+            `Qdrant collection "${this.options.collectionName}" does not exist. Ingest documents or call ensure() first.`,
+            { cause: error },
+          );
+
+        throw error;
+      });
+      await this.sparseValidation;
+    }
+
     const client = await this.owner.nativeClient();
 
     if (client.query === undefined)
@@ -232,26 +265,28 @@ export class QdrantVectorStore<
         candidateLimit,
         Number(configuredPrefetchLimit ?? candidateLimit * 5),
       );
-      const response = await client.query(this.options.collectionName, {
-        ...providerOptions,
-        prefetch: [
-          {
-            query: request.vector,
-            using: this.denseVectorName,
-            limit: prefetchLimit,
-            filter: qdrantScopedFilter(this.namespace, filterToQdrantFilter(request.filter)),
-          },
-          {
-            query: request.sparseVector,
-            using: this.sparseVectorName,
-            limit: prefetchLimit,
-            filter: qdrantScopedFilter(this.namespace, filterToQdrantFilter(request.filter)),
-          },
-        ],
-        query: { fusion: request.fusion ?? "rrf" },
-        limit: candidateLimit,
-        with_payload: true,
-      });
+      const response = await client
+        .query(this.options.collectionName, {
+          ...providerOptions,
+          prefetch: [
+            {
+              query: request.vector,
+              using: this.denseVectorName,
+              limit: prefetchLimit,
+              filter: qdrantScopedFilter(this.namespace, filterToQdrantFilter(request.filter)),
+            },
+            {
+              query: request.sparseVector,
+              using: this.sparseVectorName,
+              limit: prefetchLimit,
+              filter: qdrantScopedFilter(this.namespace, filterToQdrantFilter(request.filter)),
+            },
+          ],
+          query: { fusion: request.fusion ?? "rrf" },
+          limit: candidateLimit,
+          with_payload: true,
+        })
+        .catch((error: unknown) => this.explainSearchError(error));
       throwIfAborted(request.abortSignal);
       const unfiltered = parseQueryResults<T, Metadata>(response, undefined);
       const results = selectResults(unfiltered, request);
@@ -319,6 +354,54 @@ export class QdrantVectorStore<
       return item === undefined ? [] : [item];
     });
   }
+  /** Tolerates another process creating the same collection first. */
+  private async createMissingCollection(
+    client: Awaited<ReturnType<QdrantVectorClient["nativeClient"]>>,
+  ): Promise<void> {
+    try {
+      await this.createCollection(client);
+    } catch (error) {
+      if (!(await this.appearsAfterConflict(client, error))) throw error;
+    }
+  }
+  /** Qdrant reports a conflict before the other process's collection is readable, so this waits. */
+  private async appearsAfterConflict(
+    client: Awaited<ReturnType<QdrantVectorClient["nativeClient"]>>,
+    error: unknown,
+  ): Promise<boolean> {
+    if (!isQdrantConflictError(error)) return false;
+
+    for (let attempt = 0; attempt < conflictCheckAttempts; attempt += 1) {
+      const exists = await client.getCollection(this.options.collectionName).then(
+        () => true,
+        () => false,
+      );
+
+      if (exists) return true;
+
+      await new Promise((resolve) => setTimeout(resolve, conflictCheckDelayMs));
+    }
+
+    return false;
+  }
+  /** Replaces an opaque server error with the reason when the collection is missing or unsuitable. */
+  private async explainSearchError(error: unknown): Promise<never> {
+    if (!isQdrantRequestError(error)) throw error;
+
+    try {
+      await this.validate();
+    } catch (reason) {
+      if (isQdrantNotFoundError(reason)) {
+        throw new Error(
+          `Qdrant collection "${this.options.collectionName}" does not exist. Ingest documents or call ensure() first.`,
+          { cause: error },
+        );
+      }
+
+      throw reason;
+    }
+    throw error;
+  }
   private async createCollection(
     client: Awaited<ReturnType<QdrantVectorClient["nativeClient"]>>,
   ): Promise<void> {
@@ -334,7 +417,10 @@ export class QdrantVectorStore<
     const collectionOptions = { vectors };
 
     if (this.mode === "hybrid") {
-      Object.assign(collectionOptions, { sparse_vectors: { [this.sparseVectorName]: {} } });
+      const sparseVector = this.options.sparse?.requiresIdf === true ? { modifier: "idf" } : {};
+      Object.assign(collectionOptions, {
+        sparse_vectors: { [this.sparseVectorName]: sparseVector },
+      });
     }
 
     await client.createCollection(this.options.collectionName, collectionOptions);

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { VectorMetadata } from "@anvia/core/embeddings";
+import type { VectorIndex } from "@anvia/core/vector-store";
 import { defaultQdrantClient } from "./helpers.js";
+import { createQdrantSearchIndex, type QdrantSearchIndexOptions } from "./search-index.js";
 import {
   QdrantHybridVectorStore,
   qdrantTenantScope,
@@ -31,9 +33,19 @@ export class QdrantVectorClient {
     options: QdrantVectorStoreOptions,
   ): QdrantVectorStore<T, Metadata> | QdrantHybridVectorStore<T, Metadata> {
     this.assertOpen();
-    return options.mode === "hybrid"
+    return isHybridOptions(options)
       ? new QdrantHybridVectorStore<T, Metadata>(this, options)
       : new QdrantVectorStore<T, Metadata>(this, options);
+  }
+  /**
+   * Creates a search index over one collection, with vector and keyword search by default.
+   *
+   * The first `ingest()` creates the collection if it does not exist.
+   */
+  searchIndex<Metadata extends VectorMetadata = VectorMetadata>(
+    options: QdrantSearchIndexOptions<Metadata>,
+  ): VectorIndex<Metadata> {
+    return createQdrantSearchIndex(this, options);
   }
   tenant(tenantId: string): QdrantTenant {
     this.assertOpen();
@@ -78,10 +90,23 @@ export class QdrantTenant {
   vectorStore<T, Metadata extends VectorMetadata = VectorMetadata>(
     options: QdrantVectorStoreOptions,
   ): QdrantVectorStore<T, Metadata> | QdrantHybridVectorStore<T, Metadata> {
-    return options.mode === "hybrid"
+    return isHybridOptions(options)
       ? new QdrantHybridVectorStore<T, Metadata>(this.owner, options, this.scope)
       : new QdrantVectorStore<T, Metadata>(this.owner, options, this.scope);
   }
+
+  /** Creates a search index whose documents are visible only through this tenant handle. */
+  searchIndex<Metadata extends VectorMetadata = VectorMetadata>(
+    options: QdrantSearchIndexOptions<Metadata>,
+  ): VectorIndex<Metadata> {
+    return createQdrantSearchIndex(this, options);
+  }
+}
+
+function isHybridOptions(
+  options: QdrantVectorStoreOptions,
+): options is QdrantHybridVectorStoreOptions {
+  return options.mode === "hybrid" || options.sparse !== undefined;
 }
 
 function tenantNamespace(tenantId: string): string {

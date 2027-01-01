@@ -319,6 +319,7 @@ export function validateQdrantCollection(
     hybrid: boolean;
     denseVectorName: string;
     sparseVectorName: string;
+    requiresIdf?: boolean | undefined;
   },
 ): void {
   const info = unwrapResult(response);
@@ -328,6 +329,12 @@ export function validateQdrantCollection(
 
   if (vectors === undefined) {
     return;
+  }
+
+  if (options.hybrid && typeof vectors.size === "number") {
+    throw new Error(
+      "Qdrant collection has no keyword vectors but hybrid search was requested. Ingest into a new collection, or use vector search only (searchIndex: keywords: false).",
+    );
   }
 
   let denseVector: Record<string, unknown> | undefined;
@@ -363,9 +370,20 @@ export function validateQdrantCollection(
   }
 
   const sparseVectors = recordValue(params, "sparse_vectors");
+  const sparseVector = recordValue(sparseVectors, options.sparseVectorName);
 
-  if (options.hybrid && recordValue(sparseVectors, options.sparseVectorName) === undefined) {
+  if (options.hybrid && sparseVector === undefined) {
     throw new Error(`Qdrant collection is missing sparse vector ${options.sparseVectorName}`);
+  }
+
+  const usesIdf = sparseVector?.modifier === "idf";
+
+  if (options.requiresIdf !== undefined && usesIdf !== options.requiresIdf) {
+    throw new Error(
+      options.requiresIdf
+        ? `Qdrant sparse vector ${options.sparseVectorName} has no IDF weighting, which the sparse model needs. Recreate the collection or set the vector's modifier to "idf".`
+        : `Qdrant sparse vector ${options.sparseVectorName} applies IDF weighting, which the sparse model does not expect. Use a different collection or set the vector's modifier to "none".`,
+    );
   }
 
   if (!options.hybrid && sparseVectors !== undefined && Object.keys(sparseVectors).length > 0) {
@@ -400,6 +418,17 @@ export function isQdrantNotFoundError(error: unknown): boolean {
     (typeof candidate.message === "string" &&
       /(?:\b404\b|not found|missing collection)/i.test(candidate.message))
   );
+}
+
+/** Whether another request created the collection first. */
+export function isQdrantConflictError(error: unknown): boolean {
+  return (error as { status?: unknown } | null | undefined)?.status === 409;
+}
+
+/** Whether the server rejected the request itself, rather than being busy or unreachable. */
+export function isQdrantRequestError(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  return status === 400 || isQdrantNotFoundError(error);
 }
 
 export async function defaultQdrantClient(

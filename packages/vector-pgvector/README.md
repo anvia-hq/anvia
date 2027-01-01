@@ -13,6 +13,38 @@ pnpm add @anvia/pgvector @anvia/core @anvia/openai
 
 ## Quickstart
 
+`searchIndex()` is the shortest way in. The first `ingest()` sets up the database, and the vector
+size comes from the embedding model.
+
+```ts
+import { OpenAIClient } from "@anvia/openai";
+import { PgVectorClient } from "@anvia/pgvector";
+
+const openai = new OpenAIClient({ apiKey: process.env.OPENAI_API_KEY! });
+const client = new PgVectorClient({ connectionString: process.env.DATABASE_URL! });
+const search = client.searchIndex({
+  name: "support_docs",
+  embeddingModel: openai.embeddingModel({ modelId: "text-embedding-3-small" }),
+});
+
+await search.ingest({
+  id: "password-reset",
+  text: "Reset links expire after 30 minutes.",
+  metadata: { team: "auth" },
+});
+const results = await search.retrieve("How long does a reset link last?", { topK: 3 });
+// For an Agent: search.asTool({ name: "search_support" }) or search.asContext()
+await client.close();
+```
+
+`name` is a Postgres table name: letters, numbers, and underscores. The database role needs permission to create the extension and table.
+
+This adapter searches by meaning only. For keyword and meaning search together, use `@anvia/qdrant`,
+`@anvia/neo4j`, or `@anvia/memgraph`. Call `search.ensure()` to set up the database at deploy time
+instead of on the first `ingest()`.
+
+## Using the vector store directly
+
 Set `DATABASE_URL` and `OPENAI_API_KEY`. Your Postgres server must provide the pgvector extension.
 The database role needs permission to create the extension and table when using `ensure()`.
 

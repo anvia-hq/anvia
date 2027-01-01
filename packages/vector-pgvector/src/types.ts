@@ -1,4 +1,5 @@
-import type { VectorMetric } from "@anvia/core/vector-store";
+import type { VectorMetadata } from "@anvia/core/embeddings";
+import type { VectorMetric, DenseSearchIndexOptions } from "@anvia/core/vector-store";
 
 export const reservedMetadataPrefix = "__anvia_";
 export type PgVectorDistance = "cosine" | "l2" | "innerProduct";
@@ -21,3 +22,6 @@ export type PgVectorStoreOptions = {
   dimensions: number;
   metric?: VectorMetric | undefined;
 };
+
+export type PgVectorSearchIndexOptions<Metadata extends VectorMetadata = VectorMetadata> =
+  DenseSearchIndexOptions<Metadata>;

@@ -1,4 +1,5 @@
-import type { VectorMetric } from "@anvia/core/vector-store";
+import type { VectorMetadata } from "@anvia/core/embeddings";
+import type { VectorMetric, DenseSearchIndexOptions } from "@anvia/core/vector-store";
 
 export const documentIdMetadataKey = "__anvia_document_id";
 export const reservedMetadataPrefix = "__anvia_";
@@ -30,3 +31,6 @@ export type ChromaVectorStoreOptions = {
   metadata?: Record<string, unknown> | undefined;
   configuration?: Record<string, unknown> | undefined;
 };
+
+export type ChromaSearchIndexOptions<Metadata extends VectorMetadata = VectorMetadata> =
+  DenseSearchIndexOptions<Metadata>;

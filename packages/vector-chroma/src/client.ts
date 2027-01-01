@@ -1,8 +1,11 @@
+import type { TextDocument } from "@anvia/core/documents";
+import { createDenseSearchIndex, type VectorIndex } from "@anvia/core/vector-store";
 import type { VectorMetadata } from "@anvia/core/embeddings";
 import { ChromaVectorStore } from "./store.js";
 import type {
   ChromaClientLike,
   ChromaVectorClientOptions,
+  ChromaSearchIndexOptions,
   ChromaVectorStoreOptions,
 } from "./types.js";
 
@@ -22,6 +25,17 @@ export class ChromaVectorClient {
     return new ChromaVectorStore<T, Metadata>(this, options);
   }
 
+  /**
+   * Opens a search index that finds documents by meaning. The first `ingest()` sets up the store.
+   */
+  searchIndex<Metadata extends VectorMetadata = VectorMetadata>(
+    options: ChromaSearchIndexOptions<Metadata>,
+  ): VectorIndex<Metadata> {
+    this.assertOpen();
+    return createDenseSearchIndex<Metadata>(options, ({ name, ...settings }) =>
+      this.vectorStore<TextDocument<Metadata>, Metadata>({ ...settings, collectionName: name }),
+    );
+  }
   nativeClient(): Promise<ChromaClientLike> {
     this.assertOpen();
     this.clientPromise ??=

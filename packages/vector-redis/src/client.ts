@@ -1,8 +1,11 @@
+import type { TextDocument } from "@anvia/core/documents";
+import { createDenseSearchIndex, type VectorIndex } from "@anvia/core/vector-store";
 import type { VectorMetadata } from "@anvia/core/embeddings";
 import { RedisVectorStore } from "./store.js";
 import type {
   RedisClientLike,
   RedisVectorClientOptions,
+  RedisSearchIndexOptions,
   RedisVectorStoreOptions,
 } from "./types.js";
 export class RedisVectorClient {
@@ -17,6 +20,23 @@ export class RedisVectorClient {
   ): RedisVectorStore<T, Metadata> {
     this.assertOpen();
     return new RedisVectorStore<T, Metadata>(this, options);
+  }
+  /**
+   * Opens a search index that finds documents by meaning. The first `ingest()` sets up the store.
+   */
+  searchIndex<Metadata extends VectorMetadata = VectorMetadata>(
+    options: RedisSearchIndexOptions<Metadata>,
+  ): VectorIndex<Metadata> {
+    this.assertOpen();
+    const { keyPrefix, metadataSchema, ...indexOptions } = options;
+    return createDenseSearchIndex<Metadata>(indexOptions, ({ name, ...settings }) =>
+      this.vectorStore<TextDocument<Metadata>, Metadata>({
+        ...settings,
+        indexName: name,
+        keyPrefix,
+        metadataSchema,
+      }),
+    );
   }
   nativeClient(): Promise<RedisClientLike> {
     this.assertOpen();

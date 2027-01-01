@@ -5,5 +5,6 @@ export type {
   ChromaClientLike,
   ChromaCollectionLike,
   ChromaVectorClientOptions,
+  ChromaSearchIndexOptions,
   ChromaVectorStoreOptions,
 } from "./types.js";

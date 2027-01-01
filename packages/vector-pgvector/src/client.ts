@@ -1,7 +1,14 @@
+import type { TextDocument } from "@anvia/core/documents";
+import { createDenseSearchIndex, type VectorIndex } from "@anvia/core/vector-store";
 import type { VectorMetadata } from "@anvia/core/embeddings";
 import { defaultPgClient } from "./helpers.js";
 import { PgVectorStore } from "./store.js";
-import type { PgClientLike, PgVectorClientOptions, PgVectorStoreOptions } from "./types.js";
+import type {
+  PgClientLike,
+  PgVectorClientOptions,
+  PgVectorSearchIndexOptions,
+  PgVectorStoreOptions,
+} from "./types.js";
 
 export class PgVectorClient {
   private readonly injected: PgClientLike | undefined;
@@ -15,6 +22,17 @@ export class PgVectorClient {
   ): PgVectorStore<T, Metadata> {
     this.assertOpen();
     return new PgVectorStore<T, Metadata>(this, options);
+  }
+  /**
+   * Opens a search index that finds documents by meaning. The first `ingest()` sets up the store.
+   */
+  searchIndex<Metadata extends VectorMetadata = VectorMetadata>(
+    options: PgVectorSearchIndexOptions<Metadata>,
+  ): VectorIndex<Metadata> {
+    this.assertOpen();
+    return createDenseSearchIndex<Metadata>(options, ({ name, ...settings }) =>
+      this.vectorStore<TextDocument<Metadata>, Metadata>({ ...settings, tableName: name }),
+    );
   }
   nativeClient(): Promise<PgClientLike> {
     this.assertOpen();

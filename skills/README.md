@@ -19,7 +19,7 @@ const skills = await loadSkills(skill.local("./skills"));
 | `anvia-channels` | Chat platforms — run agents on Discord/Slack/Telegram, proactive delivery, sessions, streaming        |
 | `anvia-mcp`      | Connect MCP servers — clients, transports, tool discovery, URL safety                                 |
 | `anvia-pipeline` | Deterministic multi-step work — steps, composition, parallel, batch, agent stages                     |
-| `anvia-rag`      | Retrieval over your data — chunking, embeddings, vector stores, knowledge graphs, search tools        |
+| `anvia-rag`      | Incremental ingestion, chunking, dense and hybrid search, graph retrieval, and agent tools            |
 | `anvia-studio`   | Run and inspect agents — serving, playground, traces, approvals, observability                        |
 | `anvia-durable`  | Recoverable workflows — main agents, owned subagents, tool/effect recovery, waits, graphs, operations |
 | `anvia-evals`    | Measure quality — deterministic metrics, LLM judges, RAG checks, CI runs                              |
